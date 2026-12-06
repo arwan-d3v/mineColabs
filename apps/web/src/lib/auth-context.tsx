@@ -1,13 +1,14 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { UserSummary } from '@minecolabs/shared';
+import { RoleCode, UserSummary } from '@minecolabs/shared';
 import { apiFetch, clearTokens, getAccessToken, getRefreshToken, setTokens } from './api';
 
 interface AuthContextValue {
   user: UserSummary | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  hasPermission: (permission: string) => boolean;
+  login: (email: string, password: string) => Promise<UserSummary>;
   logout: () => Promise<void>;
 }
 
@@ -33,6 +34,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setIsLoading(false));
   }, []);
 
+  const hasPermission = useCallback(
+    (permission: string) => {
+      if (!user) return false;
+      if (user.role === RoleCode.SUPER_ADMIN) return true;
+      return (user.permissions ?? []).includes(permission);
+    },
+    [user],
+  );
+
   const login = useCallback(async (email: string, password: string) => {
     const res = await apiFetch<{
       accessToken: string;
@@ -48,6 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
     setTokens(res.accessToken, res.refreshToken);
     setUser(res.user);
+    return res.user;
   }, []);
 
   const logout = useCallback(async () => {
@@ -68,7 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, isLoading, hasPermission, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

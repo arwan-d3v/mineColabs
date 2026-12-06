@@ -1,17 +1,17 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
-import { Roles } from '../common/decorators/roles.decorator';
+import { PERMISSIONS } from '@minecolabs/shared';
+import { Permissions } from '../common/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { AuditService } from './audit.service';
 
 @Controller('audit')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
   @Get()
-  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @Permissions(PERMISSIONS.AUDIT_READ)
   findRecent(
     @Query('limit') limit?: string,
     @Query('entityId') entityId?: string,

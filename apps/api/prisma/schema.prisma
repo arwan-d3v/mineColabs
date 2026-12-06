@@ -7,10 +7,29 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum UserRole {
-  TECHNICIAN
-  SUPERVISOR
+// 6 Operational/Admin Roles + 1 Public Guest Role
+enum RoleCode {
+  SUPER_ADMIN
   ADMIN
+  SUPERVISOR
+  FOREMAN
+  LEADER_TECHNICIAN
+  TECHNICIAN
+  GUEST
+}
+
+enum EmploymentType {
+  PERMANENT
+  CONTRACT
+  VENDOR
+  INTERN
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  ON_LEAVE
+  SUSPENDED
+  RESIGNED
 }
 
 enum TicketStatus {
@@ -32,6 +51,12 @@ enum AuditAction {
   USER_LOGIN
   USER_CREATED
   USER_ROLE_CHANGED
+  ROLE_PERMISSIONS_UPDATED
+  ORG_ENTITY_CREATED
+  ORG_ENTITY_UPDATED
+  EMPLOYEE_CREATED
+  EMPLOYEE_UPDATED
+  EMPLOYEE_STATUS_CHANGED
   TICKET_CREATED
   TICKET_UPDATED
   TICKET_ASSIGNED
@@ -41,16 +66,198 @@ enum AuditAction {
   TICKET_COMMENTED
 }
 
+// =============================================================================
+// RBAC 6 + 1 Public (Dynamic Role-Permission Matrix)
+// =============================================================================
+
+model Role {
+  id          String           @id @default(cuid())
+  code        RoleCode         @unique
+  name        String
+  description String?
+  level       Int              @default(10)
+  isSystem    Boolean          @default(true)
+  isPublic    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  permissions RolePermission[]
+  users       User[]
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  module      String
+  label       String
+  description String?
+  createdAt   DateTime         @default(now())
+
+  roles       RolePermission[]
+
+  @@index([module])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  assignedAt   DateTime   @default(now())
+
+  @@id([roleId, permissionId])
+}
+
+// =============================================================================
+// Organizational Structure (Site -> Department -> Section/Crew -> Position)
+// =============================================================================
+
+model Site {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  name        String
+  region      String?
+  address     String?
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  departments Department[]
+  employees   Employee[]
+}
+
+model Department {
+  id             String     @id @default(cuid())
+  code           String     @unique
+  name           String
+  description    String?
+  siteId         String?
+  site           Site?      @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  headEmployeeId String?
+  headEmployee   Employee?  @relation("DepartmentHead", fields: [headEmployeeId], references: [id], onDelete: SetNull)
+  isActive       Boolean    @default(true)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  sections       Section[]
+  positions      Position[]
+  employees      Employee[] @relation("EmployeeDepartment")
+
+  @@index([siteId])
+}
+
+model Section {
+  id             String     @id @default(cuid())
+  code           String     @unique
+  name           String
+  description    String?
+  departmentId   String
+  department     Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  leadEmployeeId String?
+  leadEmployee   Employee?  @relation("SectionLead", fields: [leadEmployeeId], references: [id], onDelete: SetNull)
+  isActive       Boolean    @default(true)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  employees      Employee[] @relation("EmployeeSection")
+
+  @@index([departmentId])
+}
+
+model Position {
+  id              String      @id @default(cuid())
+  code            String      @unique
+  title           String
+  gradeLevel      Int         @default(1)
+  defaultRoleCode RoleCode    @default(TECHNICIAN)
+  departmentId    String?
+  department      Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  employees       Employee[]
+
+  @@index([departmentId])
+}
+
+// =============================================================================
+// Employee Entity & Reporting Hierarchy (1-to-1 Optional Link to User Account)
+// =============================================================================
+
+model Employee {
+  id                    String           @id @default(cuid())
+  employeeCode          String           @unique
+  fullName              String
+  nickname              String?
+  email                 String?          @unique
+  phone                 String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+
+  employmentType        EmploymentType   @default(PERMANENT)
+  employmentStatus      EmploymentStatus @default(ACTIVE)
+  hireDate              DateTime?
+  terminationDate       DateTime?
+
+  // Roster & shift preview attributes (expanded in Phase 2 Roster/Attendance)
+  workPatternLabel      String?          @default("5:2")
+  defaultShiftLabel     String?          @default("SHIFT_PAGI")
+  isOnCallEligible      Boolean          @default(false)
+
+  // Structural placement
+  siteId                String?
+  site                  Site?            @relation(fields: [siteId], references: [id], onDelete: SetNull)
+
+  departmentId          String?
+  department            Department?      @relation("EmployeeDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+
+  sectionId             String?
+  section               Section?         @relation("EmployeeSection", fields: [sectionId], references: [id], onDelete: SetNull)
+
+  positionId            String?
+  position              Position?        @relation(fields: [positionId], references: [id], onDelete: SetNull)
+
+  // Reporting hierarchy (direct supervisor -> subordinates)
+  supervisorId          String?
+  supervisor            Employee?        @relation("EmployeeHierarchy", fields: [supervisorId], references: [id], onDelete: SetNull)
+  subordinates          Employee[]       @relation("EmployeeHierarchy")
+
+  // Structural leadership back-relations
+  headedDepartments     Department[]     @relation("DepartmentHead")
+  ledSections           Section[]        @relation("SectionLead")
+
+  // Optional 1-to-1 link to application login account
+  userId                String?          @unique
+  user                  User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([departmentId])
+  @@index([sectionId])
+  @@index([siteId])
+  @@index([supervisorId])
+  @@index([employmentStatus])
+}
+
+// =============================================================================
+// Application Authentication & Operational Ticketing
+// =============================================================================
+
 model User {
   id           String         @id @default(cuid())
   email        String         @unique
   fullName     String
   passwordHash String
-  role         UserRole       @default(TECHNICIAN)
+  role         RoleCode       @default(TECHNICIAN)
+  roleId       String?
+  roleRef      Role?          @relation(fields: [roleId], references: [id], onDelete: SetNull)
   isActive     Boolean        @default(true)
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
+  employee         Employee?
   refreshTokens    RefreshToken[]
   reportedTickets  Ticket[]        @relation("TicketReporter")
   assignedTickets  Ticket[]        @relation("TicketAssignee")
@@ -59,16 +266,17 @@ model User {
   auditLogs        AuditLog[]
 
   @@index([role])
+  @@index([roleId])
 }
 
 model RefreshToken {
-  id        String   @id @default(cuid())
-  tokenHash String   @unique
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   revokedAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@index([userId])
 }

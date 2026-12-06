@@ -61,10 +61,14 @@ Desktop (Chrome/Firefox) · Android (PWA/APK) · iOS (PWA)
 
 4. Open the dashboard at `http://localhost:3000` (API health: `http://localhost:4000/api/health`).
 
-### Seeded Local Accounts (Change Passwords Before Production!)
+### Seeded Local Accounts (6+1 Public Roles — Change Passwords Before Production!)
+- **Super Admin:** `superadmin@minecolabs.local` / `ChangeMe123!`
 - **Admin:** `admin@minecolabs.local` / `ChangeMe123!`
 - **Supervisor:** `supervisor@minecolabs.local` / `ChangeMe123!`
+- **Foreman:** `foreman@minecolabs.local` / `ChangeMe123!`
+- **Leader Technician:** `leader@minecolabs.local` / `ChangeMe123!`
 - **Technician:** `tech@minecolabs.local` / `ChangeMe123!`
+- **Guest (Public):** `guest@minecolabs.local` / `ChangeMe123!` (atau akses publik tanpa login di `/public`)
 
 ## Core Security & Operational Features
 

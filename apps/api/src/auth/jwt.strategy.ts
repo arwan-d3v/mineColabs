@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../prisma/prisma.service';
+import { RbacService } from '../rbac/rbac.service';
 
 export interface JwtPayload {
   sub: string;
@@ -15,6 +16,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     config: ConfigService,
     private readonly prisma: PrismaService,
+    private readonly rbac: RbacService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -32,6 +34,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         fullName: true,
         role: true,
         isActive: true,
+        employee: {
+          select: {
+            id: true,
+            employeeCode: true,
+            position: { select: { title: true } },
+            department: { select: { name: true } },
+          },
+        },
       },
     });
 
@@ -39,6 +49,22 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Account is inactive or not found');
     }
 
-    return user;
+    const permissions = await this.rbac.getPermissionsForRole(user.role);
+
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      permissions,
+      employee: user.employee
+        ? {
+            id: user.employee.id,
+            employeeCode: user.employee.employeeCode,
+            positionTitle: user.employee.position?.title ?? null,
+            departmentName: user.employee.department?.name ?? null,
+          }
+        : null,
+    };
   }
 }

@@ -5,10 +5,10 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, MapPin, Send, UserCheck } from 'lucide-react';
 import {
+  PERMISSIONS,
   SOCKET_EVENTS,
   TicketDto,
   TicketStatus,
-  UserRole,
   UserSummary,
 } from '@minecolabs/shared';
 import { AppShell } from '@/components/AppShell';
@@ -20,7 +20,7 @@ import { createRealtimeSocket } from '@/lib/socket';
 export default function TicketDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, hasPermission } = useAuth();
 
   const [ticket, setTicket] = useState<TicketDto | null>(null);
   const [users, setUsers] = useState<UserSummary[]>([]);
@@ -29,15 +29,18 @@ export default function TicketDetailPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canSupervise =
-    user?.role === UserRole.SUPERVISOR || user?.role === UserRole.ADMIN;
+  const canAssign = hasPermission(PERMISSIONS.TICKET_ASSIGN);
+  const canApprove = hasPermission(PERMISSIONS.TICKET_APPROVE);
+  const canClose = hasPermission(PERMISSIONS.TICKET_CLOSE);
+  const canUpdate = hasPermission(PERMISSIONS.TICKET_UPDATE);
+  const canComment = hasPermission(PERMISSIONS.TICKET_COMMENT);
 
   const loadData = useCallback(async () => {
     if (!params.id) return;
     try {
       const [t, u] = await Promise.all([
         apiFetch<TicketDto>(`/tickets/${params.id}`),
-        apiFetch<UserSummary[]>('/users'),
+        apiFetch<UserSummary[]>('/users').catch(() => [] as UserSummary[]),
       ]);
       setTicket(t);
       setUsers(u);
@@ -224,23 +227,25 @@ export default function TicketDetailPage() {
                 )}
               </div>
 
-              <form onSubmit={handleComment} className="flex gap-2">
-                <input
-                  type="text"
-                  value={commentBody}
-                  onChange={(e) => setCommentBody(e.target.value)}
-                  placeholder="Add an operational update or inspection note..."
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={busy || !commentBody.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Post
-                </button>
-              </form>
+              {canComment && (
+                <form onSubmit={handleComment} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={commentBody}
+                    onChange={(e) => setCommentBody(e.target.value)}
+                    placeholder="Add an operational update or inspection note..."
+                    className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !commentBody.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Post
+                  </button>
+                </form>
+              )}
             </div>
           </div>
 
@@ -252,7 +257,7 @@ export default function TicketDetailPage() {
               </h2>
 
               <div className="space-y-2">
-                {ticket.status === TicketStatus.OPEN && (
+                {canUpdate && ticket.status === TicketStatus.OPEN && (
                   <button
                     disabled={busy}
                     onClick={() => updateStatus(TicketStatus.IN_PROGRESS)}
@@ -262,18 +267,19 @@ export default function TicketDetailPage() {
                   </button>
                 )}
 
-                {(ticket.status === TicketStatus.OPEN ||
-                  ticket.status === TicketStatus.IN_PROGRESS) && (
-                  <button
-                    disabled={busy}
-                    onClick={() => updateStatus(TicketStatus.PENDING_APPROVAL)}
-                    className="w-full rounded-lg border border-purple-500/40 bg-purple-500/15 px-3 py-2 text-xs font-semibold text-purple-300 hover:bg-purple-500/25"
-                  >
-                    Submit for Supervisor Approval
-                  </button>
-                )}
+                {canUpdate &&
+                  (ticket.status === TicketStatus.OPEN ||
+                    ticket.status === TicketStatus.IN_PROGRESS) && (
+                    <button
+                      disabled={busy}
+                      onClick={() => updateStatus(TicketStatus.PENDING_APPROVAL)}
+                      className="w-full rounded-lg border border-purple-500/40 bg-purple-500/15 px-3 py-2 text-xs font-semibold text-purple-300 hover:bg-purple-500/25"
+                    >
+                      Submit for Supervisor Approval
+                    </button>
+                  )}
 
-                {canSupervise &&
+                {canApprove &&
                   ticket.status !== TicketStatus.APPROVED &&
                   ticket.status !== TicketStatus.CLOSED && (
                     <button
@@ -286,7 +292,7 @@ export default function TicketDetailPage() {
                     </button>
                   )}
 
-                {canSupervise && ticket.status !== TicketStatus.CLOSED && (
+                {canClose && ticket.status !== TicketStatus.CLOSED && (
                   <button
                     disabled={busy}
                     onClick={() => updateStatus(TicketStatus.CLOSED)}
@@ -307,7 +313,7 @@ export default function TicketDetailPage() {
               <div className="space-y-3">
                 <div>
                   <label className="mb-1 block text-slate-400">Assignee</label>
-                  {canSupervise ? (
+                  {canAssign ? (
                     <select
                       disabled={busy}
                       value={ticket.assignee?.id ?? ''}

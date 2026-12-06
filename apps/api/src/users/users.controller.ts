@@ -1,36 +1,37 @@
 import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { Request } from 'express';
+import { PERMISSIONS } from '@minecolabs/shared';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Permissions } from '../common/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { CreateUserDto, UpdateUserRoleDto } from './dto/users.dto';
 import { UsersService } from './users.service';
 
 @Controller('users')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
+  @Permissions(PERMISSIONS.USER_READ)
   findAll() {
     return this.usersService.findAll();
   }
 
   @Post()
-  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.USER_WRITE)
   create(
     @Body() dto: CreateUserDto,
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
-    return this.usersService.create(dto, actor.id, ip);
+    return this.usersService.create(dto, actor, ip);
   }
 
   @Patch(':id/role')
-  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.USER_WRITE)
   updateRole(
     @Param('id') id: string,
     @Body() dto: UpdateUserRoleDto,
@@ -38,6 +39,6 @@ export class UsersController {
     @Req() req: Request,
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
-    return this.usersService.updateRole(id, dto, actor.id, ip);
+    return this.usersService.updateRole(id, dto, actor, ip);
   }
 }

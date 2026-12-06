@@ -4,8 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AuditAction, TicketPriority, TicketStatus, UserRole } from '@prisma/client';
-import { SOCKET_EVENTS } from '@minecolabs/shared';
+import { AuditAction, RoleCode, TicketPriority, TicketStatus } from '@prisma/client';
+import { PERMISSIONS, SOCKET_EVENTS } from '@minecolabs/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -37,6 +37,11 @@ export class TicketsService {
     private readonly audit: AuditService,
     private readonly realtime: RealtimeGateway,
   ) {}
+
+  private hasPermission(actor: AuthenticatedUser, perm: string): boolean {
+    if (actor.role === RoleCode.SUPER_ADMIN) return true;
+    return (actor.permissions ?? []).includes(perm);
+  }
 
   private async generateCode(): Promise<string> {
     const count = await this.prisma.ticket.count();
@@ -114,9 +119,16 @@ export class TicketsService {
 
     if (
       dto.status === TicketStatus.APPROVED &&
-      actor.role === UserRole.TECHNICIAN
+      !this.hasPermission(actor, PERMISSIONS.TICKET_APPROVE)
     ) {
-      throw new ForbiddenException('Only supervisors or administrators can approve tickets');
+      throw new ForbiddenException('Missing permission to approve tickets');
+    }
+
+    if (
+      dto.status === TicketStatus.CLOSED &&
+      !this.hasPermission(actor, PERMISSIONS.TICKET_CLOSE)
+    ) {
+      throw new ForbiddenException('Missing permission to close tickets');
     }
 
     const updated = await this.prisma.ticket.update({

@@ -1,11 +1,12 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { AuditAction } from '@prisma/client';
+import { AuditAction, RoleCode } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { createHash } from 'crypto';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RbacService } from '../rbac/rbac.service';
 import { LoginDto } from './dto/auth.dto';
 
 @Injectable()
@@ -15,16 +16,28 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
     private readonly audit: AuditService,
+    private readonly rbac: RbacService,
   ) {}
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private async issueTokens(user: { id: string; email: string; fullName: string; role: string }) {
+  private async issueTokens(user: {
+    id: string;
+    email: string;
+    fullName: string;
+    role: RoleCode;
+    employee?: {
+      id: string;
+      employeeCode: string;
+      position?: { title: string } | null;
+      department?: { name: string } | null;
+    } | null;
+  }) {
     const payload = { sub: user.id, email: user.email, role: user.role };
 
-    const [accessToken, refreshToken] = await Promise.all([
+    const [accessToken, refreshToken, permissions] = await Promise.all([
       this.jwtService.signAsync(payload, {
         secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
         expiresIn: this.config.get<string>('JWT_ACCESS_EXPIRES_IN', '15m'),
@@ -33,6 +46,7 @@ export class AuthService {
         secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
         expiresIn: this.config.get<string>('JWT_REFRESH_EXPIRES_IN', '7d'),
       }),
+      this.rbac.getPermissionsForRole(user.role),
     ]);
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -52,6 +66,15 @@ export class AuthService {
         email: user.email,
         fullName: user.fullName,
         role: user.role,
+        permissions,
+        employee: user.employee
+          ? {
+              id: user.employee.id,
+              employeeCode: user.employee.employeeCode,
+              positionTitle: user.employee.position?.title ?? null,
+              departmentName: user.employee.department?.name ?? null,
+            }
+          : null,
       },
     };
   }
@@ -59,6 +82,16 @@ export class AuthService {
   async login(dto: LoginDto, ipAddress?: string) {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            employeeCode: true,
+            position: { select: { title: true } },
+            department: { select: { name: true } },
+          },
+        },
+      },
     });
 
     if (!user || !user.isActive) {
@@ -95,7 +128,20 @@ export class AuthService {
     const tokenHash = this.hashToken(refreshToken);
     const stored = await this.prisma.refreshToken.findUnique({
       where: { tokenHash },
-      include: { user: true },
+      include: {
+        user: {
+          include: {
+            employee: {
+              select: {
+                id: true,
+                employeeCode: true,
+                position: { select: { title: true } },
+                department: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!stored || stored.revokedAt || stored.expiresAt < new Date() || !stored.user.isActive) {

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Clock, MapPin, Plus, X } from 'lucide-react';
 import {
+  PERMISSIONS,
   SOCKET_EVENTS,
   TicketDto,
   TicketPriority,
@@ -17,7 +18,7 @@ import { useAuth } from '@/lib/auth-context';
 import { createRealtimeSocket } from '@/lib/socket';
 
 export default function DashboardPage() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, hasPermission } = useAuth();
   const router = useRouter();
 
   const [tickets, setTickets] = useState<TicketDto[]>([]);
@@ -33,11 +34,18 @@ export default function DashboardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const canReadTickets = hasPermission(PERMISSIONS.TICKET_READ);
+  const canCreateTickets = hasPermission(PERMISSIONS.TICKET_CREATE);
+
   useEffect(() => {
-    if (!isLoading && !user) {
-      router.replace('/login');
+    if (!isLoading) {
+      if (!user) {
+        router.replace('/login');
+      } else if (!canReadTickets) {
+        router.replace('/public');
+      }
     }
-  }, [isLoading, user, router]);
+  }, [isLoading, user, canReadTickets, router]);
 
   const loadTickets = useCallback(async () => {
     try {
@@ -49,7 +57,7 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !canReadTickets) return;
     loadTickets();
 
     const socket = createRealtimeSocket();
@@ -75,7 +83,7 @@ export default function DashboardPage() {
     return () => {
       socket.disconnect();
     };
-  }, [user, loadTickets]);
+  }, [user, canReadTickets, loadTickets]);
 
   const metrics = useMemo(() => {
     return {
@@ -122,7 +130,7 @@ export default function DashboardPage() {
     }
   };
 
-  if (isLoading || !user) {
+  if (isLoading || !user || !canReadTickets) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#090d16] text-sm text-slate-400">
         Loading workspace...
@@ -140,13 +148,15 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
-        >
-          <Plus className="h-4 w-4" />
-          New Ticket
-        </button>
+        {canCreateTickets && (
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
+          >
+            <Plus className="h-4 w-4" />
+            New Ticket
+          </button>
+        )}
       </div>
 
       {/* KPI Strip */}

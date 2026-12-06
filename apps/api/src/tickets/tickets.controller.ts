@@ -9,12 +9,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { TicketPriority, TicketStatus, UserRole } from '@prisma/client';
+import { TicketPriority, TicketStatus } from '@prisma/client';
 import { Request } from 'express';
+import { PERMISSIONS } from '@minecolabs/shared';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Permissions } from '../common/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../common/guards/roles.guard';
+import { PermissionsGuard } from '../common/guards/permissions.guard';
 import {
   AssignTicketDto,
   CreateCommentDto,
@@ -24,11 +25,12 @@ import {
 import { TicketsService } from './tickets.service';
 
 @Controller('tickets')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class TicketsController {
   constructor(private readonly ticketsService: TicketsService) {}
 
   @Get()
+  @Permissions(PERMISSIONS.TICKET_READ)
   findAll(
     @Query('status') status?: TicketStatus,
     @Query('priority') priority?: TicketPriority,
@@ -37,11 +39,13 @@ export class TicketsController {
   }
 
   @Get(':id')
+  @Permissions(PERMISSIONS.TICKET_READ)
   findOne(@Param('id') id: string) {
     return this.ticketsService.findOne(id);
   }
 
   @Post()
+  @Permissions(PERMISSIONS.TICKET_CREATE)
   create(
     @Body() dto: CreateTicketDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -52,6 +56,7 @@ export class TicketsController {
   }
 
   @Patch(':id')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
   update(
     @Param('id') id: string,
     @Body() dto: UpdateTicketDto,
@@ -63,7 +68,7 @@ export class TicketsController {
   }
 
   @Patch(':id/assign')
-  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @Permissions(PERMISSIONS.TICKET_ASSIGN)
   assign(
     @Param('id') id: string,
     @Body() dto: AssignTicketDto,
@@ -75,7 +80,7 @@ export class TicketsController {
   }
 
   @Post(':id/approve')
-  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @Permissions(PERMISSIONS.TICKET_APPROVE)
   approve(
     @Param('id') id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -86,6 +91,7 @@ export class TicketsController {
   }
 
   @Post(':id/comments')
+  @Permissions(PERMISSIONS.TICKET_COMMENT)
   addComment(
     @Param('id') id: string,
     @Body() dto: CreateCommentDto,

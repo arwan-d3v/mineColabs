@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
-import { AuditLogDto, SOCKET_EVENTS, UserRole } from '@minecolabs/shared';
+import { AuditLogDto, PERMISSIONS, SOCKET_EVENTS } from '@minecolabs/shared';
 import { AppShell } from '@/components/AppShell';
 import { RoleBadge } from '@/components/StatusBadges';
 import { apiFetch } from '@/lib/api';
@@ -11,24 +11,26 @@ import { useAuth } from '@/lib/auth-context';
 import { createRealtimeSocket } from '@/lib/socket';
 
 export default function AuditLogPage() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, hasPermission } = useAuth();
   const router = useRouter();
   const [logs, setLogs] = useState<AuditLogDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [liveConnected, setLiveConnected] = useState(false);
 
+  const canReadAudit = hasPermission(PERMISSIONS.AUDIT_READ);
+
   useEffect(() => {
     if (!isLoading) {
       if (!user) {
         router.replace('/login');
-      } else if (user.role === UserRole.TECHNICIAN) {
+      } else if (!canReadAudit) {
         router.replace('/');
       }
     }
-  }, [isLoading, user, router]);
+  }, [isLoading, user, canReadAudit, router]);
 
   useEffect(() => {
-    if (!user || user.role === UserRole.TECHNICIAN) return;
+    if (!user || !canReadAudit) return;
 
     apiFetch<AuditLogDto[]>('/audit?limit=100')
       .then((data) => setLogs(data))
@@ -46,9 +48,9 @@ export default function AuditLogPage() {
     return () => {
       socket.disconnect();
     };
-  }, [user]);
+  }, [user, canReadAudit]);
 
-  if (isLoading || !user) return null;
+  if (isLoading || !user || !canReadAudit) return null;
 
   return (
     <AppShell liveConnected={liveConnected}>
@@ -59,7 +61,7 @@ export default function AuditLogPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Operational Audit Log</h1>
           <p className="text-sm text-slate-400">
-            Immutable record of ticket creations, updates, assignments, approvals, and access events
+            Immutable record of ticket, employee, organization, RBAC, and access events
           </p>
         </div>
       </div>
