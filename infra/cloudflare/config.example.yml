@@ -1,0 +1,24 @@
+# ==============================================================================
+# Optional Locally-Managed Cloudflare Tunnel Ingress Reference
+#
+# Recommended approach: manage these public hostnames directly in the
+# Cloudflare Zero Trust dashboard (Networks -> Tunnels) using CLOUDFLARE_TUNNEL_TOKEN.
+#
+# If you prefer a locally-managed tunnel config, copy this file to
+# `infra/cloudflare/config.yml` and mount it into the `cloudflared` container.
+# ==============================================================================
+
+tunnel: YOUR-TUNNEL-UUID
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  # Next.js Web Dashboard & PWA
+  - hostname: app.example.com
+    service: http://web:3000
+
+  # NestJS REST API + Socket.IO WebSockets (Cloudflare proxies WS automatically)
+  - hostname: api.example.com
+    service: http://api:4000
+
+  # Catch-all required by cloudflared
+  - service: http_status:404

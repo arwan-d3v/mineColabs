@@ -1,0 +1,25 @@
+{
+  "name": "minecolabs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MineColabs — Operational collaboration, ticketing, and live dashboard platform",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run start:dev --workspace=@minecolabs/api",
+    "dev:web": "npm run dev --workspace=@minecolabs/web",
+    "build": "npm run build --workspace=@minecolabs/shared && npm run build --workspace=@minecolabs/api && npm run build --workspace=@minecolabs/web",
+    "db:generate": "npm run prisma:generate --workspace=@minecolabs/api",
+    "db:migrate": "npm run prisma:migrate --workspace=@minecolabs/api",
+    "db:seed": "npm run prisma:seed --workspace=@minecolabs/api",
+    "docker:dev": "docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build",
+    "docker:prod": "docker compose up -d --build",
+    "docker:down": "docker compose down"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
