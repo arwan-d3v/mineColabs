@@ -15,6 +15,7 @@ import {
 import { PERMISSIONS } from '@minecolabs/shared';
 import { useAuth } from '@/lib/auth-context';
 import { RoleBadge } from './StatusBadges';
+import { ThemeToggle } from './ThemeToggle';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -69,19 +70,25 @@ export function AppShell({ children, liveConnected = false }: AppShellProps) {
   ].filter((item) => item.show);
 
   return (
-    <div className="min-h-screen bg-[#090d16] text-slate-100">
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0f172a]/90 backdrop-blur">
+    <div className="min-h-screen bg-mc-bg text-mc-text">
+      {/* Top accent line from palette */}
+      <div className="h-1 w-full bg-gradient-to-r from-palette-navy via-palette-blue to-palette-sky" />
+
+      <header className="sticky top-0 z-30 border-b border-mc-border bg-mc-surface/95 shadow-sm backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-5">
-            <Link href={hasPermission(PERMISSIONS.TICKET_READ) ? '/' : '/public'} className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-500/60 bg-slate-900 font-bold text-amber-400">
+            <Link
+              href={hasPermission(PERMISSIONS.TICKET_READ) ? '/' : '/public'}
+              className="flex items-center gap-2.5"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-palette-blue to-palette-navy text-sm font-bold text-white shadow-sm">
                 M
               </div>
               <div>
-                <div className="text-sm font-semibold leading-tight text-white">
+                <div className="text-sm font-bold leading-tight text-mc-deep">
                   MineColabs
                 </div>
-                <div className="text-[11px] text-slate-400">Operations Platform</div>
+                <div className="text-[11px] text-mc-text-muted">Operations Platform</div>
               </div>
             </Link>
 
@@ -98,8 +105,8 @@ export function AppShell({ children, liveConnected = false }: AppShellProps) {
                     href={item.href}
                     className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                       active
-                        ? 'bg-slate-800 text-white'
-                        : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
+                        ? 'bg-mc-soft font-semibold text-mc-deep ring-1 ring-mc-border-strong/50'
+                        : 'text-mc-text-secondary hover:bg-mc-hover hover:text-mc-deep'
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -110,13 +117,13 @@ export function AppShell({ children, liveConnected = false }: AppShellProps) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             {user && hasPermission(PERMISSIONS.TICKET_READ) && (
               <div
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
                   liveConnected
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-slate-700 bg-slate-800/60 text-slate-400'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    : 'border-mc-border bg-mc-subtle text-mc-text-muted'
                 }`}
                 title="WebSocket Live Sync"
               >
@@ -131,13 +138,19 @@ export function AppShell({ children, liveConnected = false }: AppShellProps) {
               </div>
             )}
 
+            <ThemeToggle />
+
             {user ? (
               <>
-                <div className="hidden items-center gap-2 border-l border-slate-800 pl-3 lg:flex">
+                <div className="hidden items-center gap-2 border-l border-mc-border pl-3 lg:flex">
                   <div className="text-right">
-                    <div className="text-xs font-medium text-slate-200">{user.fullName}</div>
-                    <div className="text-[11px] text-slate-400">
-                      {user.employee?.employeeCode ? `${user.employee.employeeCode} · ` : ''}
+                    <div className="text-xs font-semibold text-mc-text">
+                      {user.fullName}
+                    </div>
+                    <div className="text-[11px] text-mc-text-muted">
+                      {user.employee?.employeeCode
+                        ? `${user.employee.employeeCode} · `
+                        : ''}
                       {user.email}
                     </div>
                   </div>
@@ -146,7 +159,7 @@ export function AppShell({ children, liveConnected = false }: AppShellProps) {
 
                 <button
                   onClick={handleLogout}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-mc-border bg-mc-surface px-2.5 py-1.5 text-xs font-medium text-mc-text-secondary transition hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Sign out</span>
@@ -155,7 +168,7 @@ export function AppShell({ children, liveConnected = false }: AppShellProps) {
             ) : (
               <Link
                 href="/login"
-                className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+                className="rounded-lg bg-mc-primary px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-mc-primary-hover"
               >
                 Sign In
               </Link>
@@ -164,7 +177,7 @@ export function AppShell({ children, liveConnected = false }: AppShellProps) {
         </div>
 
         {/* Mobile horizontal subnav */}
-        <div className="flex gap-1 overflow-x-auto border-t border-slate-800/80 px-3 py-2 md:hidden">
+        <div className="flex gap-1 overflow-x-auto border-t border-mc-border px-3 py-2 md:hidden">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active =
@@ -176,7 +189,9 @@ export function AppShell({ children, liveConnected = false }: AppShellProps) {
                 key={item.href}
                 href={item.href}
                 className={`flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
-                  active ? 'bg-slate-800 text-white' : 'text-slate-400'
+                  active
+                    ? 'bg-mc-soft font-semibold text-mc-deep'
+                    : 'text-mc-text-secondary'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />

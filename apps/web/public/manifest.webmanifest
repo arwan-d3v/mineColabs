@@ -4,8 +4,8 @@
   "description": "Real-time field ticketing, approvals, and operational collaboration dashboard",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090d16",
-  "theme_color": "#0f172a",
+  "background_color": "#E3F2FD",
+  "theme_color": "#0D47A1",
   "orientation": "portrait-primary",
   "icons": [
     {

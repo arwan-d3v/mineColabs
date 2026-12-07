@@ -2,12 +2,56 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+ * MineColabs Design System — Blue & White Palette + Palette-Derived Dark Mode
+ * Palette: #E3F2FD (Ice) · #90CAF9 (Sky) · #2196F3 (Primary) · #0D47A1 (Navy)
+ * ============================================================================ */
+
 :root {
+  color-scheme: light;
+  --mc-bg: #F4F9FE;
+  --mc-surface: #FFFFFF;
+  --mc-subtle: #E3F2FD;
+  --mc-hover: #EDF6FE;
+  --mc-border: #CBE4FB;
+  --mc-border-strong: #90CAF9;
+  --mc-text: #0A2540;
+  --mc-text-secondary: #2B4C73;
+  --mc-text-muted: #5A7A9E;
+  --mc-primary: #2196F3;
+  --mc-primary-hover: #1976D2;
+  --mc-deep: #0D47A1;
+  --mc-soft: #E3F2FD;
+  --mc-mid: #90CAF9;
+}
+
+.dark {
   color-scheme: dark;
+  --mc-bg: #06152E;
+  --mc-surface: #0B2247;
+  --mc-subtle: #0E2E61;
+  --mc-hover: #133A78;
+  --mc-border: #1A488C;
+  --mc-border-strong: #2196F3;
+  --mc-text: #E3F2FD;
+  --mc-text-secondary: #90CAF9;
+  --mc-text-muted: #6FA7DB;
+  --mc-primary: #2196F3;
+  --mc-primary-hover: #42A5F5;
+  --mc-deep: #90CAF9;
+  --mc-soft: rgba(33, 150, 243, 0.18);
+  --mc-mid: #90CAF9;
 }
 
 body {
-  background-color: #090d16;
-  color: #f1f5f9;
+  background-color: var(--mc-bg);
+  color: var(--mc-text);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+/* Crisp form inputs aligned with theme */
+select option {
+  background-color: var(--mc-surface);
+  color: var(--mc-text);
 }

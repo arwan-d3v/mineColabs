@@ -152,7 +152,7 @@ export default function TicketDetailPage() {
       <div className="mb-4">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-mc-text-secondary hover:text-mc-primary"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Operations Board
@@ -160,44 +160,44 @@ export default function TicketDetailPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
           {error}
         </div>
       )}
 
       {!ticket ? (
-        <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-8 text-center text-sm text-slate-400">
+        <div className="rounded-xl border border-mc-border bg-mc-surface p-8 text-center text-sm text-mc-text-muted shadow-sm">
           Loading ticket details...
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Main details & comments */}
           <div className="space-y-6 lg:col-span-2">
-            <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-6">
+            <div className="rounded-xl border border-mc-border bg-mc-surface p-6 shadow-sm">
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-semibold text-amber-400">
+                <span className="font-mono text-xs font-bold text-mc-primary">
                   {ticket.code}
                 </span>
                 <PriorityBadge priority={ticket.priority} />
                 <StatusBadge status={ticket.status} />
               </div>
 
-              <h1 className="text-xl font-bold text-white">{ticket.title}</h1>
+              <h1 className="text-xl font-bold text-mc-text">{ticket.title}</h1>
               {ticket.siteArea && (
-                <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-300">
-                  <MapPin className="h-3.5 w-3.5 text-amber-400" />
+                <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-mc-text-secondary">
+                  <MapPin className="h-3.5 w-3.5 text-mc-primary" />
                   {ticket.siteArea}
                 </div>
               )}
 
-              <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-slate-300">
+              <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-mc-text-secondary">
                 {ticket.description}
               </p>
             </div>
 
             {/* Comments */}
-            <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-6">
-              <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-slate-400">
+            <div className="rounded-xl border border-mc-border bg-mc-surface p-6 shadow-sm">
+              <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-mc-text-muted">
                 Field Notes &amp; Updates ({ticket.comments?.length ?? 0})
               </h2>
 
@@ -206,24 +206,24 @@ export default function TicketDetailPage() {
                   ticket.comments.map((c) => (
                     <div
                       key={c.id}
-                      className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5"
+                      className="rounded-xl border border-mc-border bg-mc-subtle/40 p-3.5"
                     >
                       <div className="mb-1.5 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-white">
+                          <span className="text-xs font-semibold text-mc-text">
                             {c.author.fullName}
                           </span>
                           <RoleBadge role={c.author.role} />
                         </div>
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-[11px] text-mc-text-muted">
                           {new Date(c.createdAt).toLocaleString()}
                         </span>
                       </div>
-                      <p className="text-sm text-slate-300">{c.body}</p>
+                      <p className="text-sm text-mc-text-secondary">{c.body}</p>
                     </div>
                   ))
                 ) : (
-                  <p className="text-xs text-slate-500">No field notes yet.</p>
+                  <p className="text-xs text-mc-text-muted">No field notes yet.</p>
                 )}
               </div>
 
@@ -234,12 +234,12 @@ export default function TicketDetailPage() {
                     value={commentBody}
                     onChange={(e) => setCommentBody(e.target.value)}
                     placeholder="Add an operational update or inspection note..."
-                    className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
+                    className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-3.5 py-2 text-sm text-mc-text placeholder-mc-text-muted focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
                   />
                   <button
                     type="submit"
                     disabled={busy || !commentBody.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-mc-primary px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-mc-primary-hover disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" />
                     Post
@@ -251,8 +251,8 @@ export default function TicketDetailPage() {
 
           {/* Workflow sidebar */}
           <div className="space-y-4">
-            <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-5">
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
+              <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-mc-text-muted">
                 Workflow Actions
               </h2>
 
@@ -261,7 +261,7 @@ export default function TicketDetailPage() {
                   <button
                     disabled={busy}
                     onClick={() => updateStatus(TicketStatus.IN_PROGRESS)}
-                    className="w-full rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
+                    className="w-full rounded-lg border border-mc-border-strong bg-mc-soft px-3 py-2 text-xs font-semibold text-mc-deep transition hover:bg-mc-primary hover:text-white"
                   >
                     Start Work (In Progress)
                   </button>
@@ -273,7 +273,7 @@ export default function TicketDetailPage() {
                     <button
                       disabled={busy}
                       onClick={() => updateStatus(TicketStatus.PENDING_APPROVAL)}
-                      className="w-full rounded-lg border border-purple-500/40 bg-purple-500/15 px-3 py-2 text-xs font-semibold text-purple-300 hover:bg-purple-500/25"
+                      className="w-full rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-400/40 dark:bg-indigo-500/20 dark:text-indigo-200 dark:hover:bg-indigo-500/30"
                     >
                       Submit for Supervisor Approval
                     </button>
@@ -285,7 +285,7 @@ export default function TicketDetailPage() {
                     <button
                       disabled={busy}
                       onClick={handleApprove}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500"
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       Approve Ticket
@@ -296,7 +296,7 @@ export default function TicketDetailPage() {
                   <button
                     disabled={busy}
                     onClick={() => updateStatus(TicketStatus.CLOSED)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                    className="w-full rounded-lg border border-mc-border bg-mc-subtle/50 px-3 py-2 text-xs font-semibold text-mc-text-secondary transition hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep"
                   >
                     Close Ticket
                   </button>
@@ -304,21 +304,21 @@ export default function TicketDetailPage() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-5 text-xs">
-              <h2 className="mb-3 flex items-center gap-1.5 font-semibold uppercase tracking-wider text-slate-400">
-                <UserCheck className="h-3.5 w-3.5" />
+            <div className="rounded-xl border border-mc-border bg-mc-surface p-5 text-xs shadow-sm">
+              <h2 className="mb-3 flex items-center gap-1.5 font-bold uppercase tracking-wider text-mc-text-muted">
+                <UserCheck className="h-3.5 w-3.5 text-mc-primary" />
                 Assignment &amp; Metadata
               </h2>
 
               <div className="space-y-3">
                 <div>
-                  <label className="mb-1 block text-slate-400">Assignee</label>
+                  <label className="mb-1 block font-medium text-mc-text-muted">Assignee</label>
                   {canAssign ? (
                     <select
                       disabled={busy}
                       value={ticket.assignee?.id ?? ''}
                       onChange={(e) => handleAssign(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
+                      className="w-full rounded-lg border border-mc-border bg-mc-bg px-2.5 py-2 text-xs text-mc-text focus:border-mc-primary focus:outline-none"
                     >
                       <option value="">Unassigned</option>
                       {users.map((u) => (
@@ -328,27 +328,27 @@ export default function TicketDetailPage() {
                       ))}
                     </select>
                   ) : (
-                    <div className="font-medium text-slate-200">
+                    <div className="font-semibold text-mc-text">
                       {ticket.assignee ? ticket.assignee.fullName : 'Unassigned'}
                     </div>
                   )}
                 </div>
 
                 <div>
-                  <div className="text-slate-400">Reported By</div>
-                  <div className="font-medium text-slate-200">
+                  <div className="text-mc-text-muted">Reported By</div>
+                  <div className="font-semibold text-mc-text">
                     {ticket.reporter.fullName}
                   </div>
                 </div>
 
                 {ticket.approver && (
                   <div>
-                    <div className="text-slate-400">Approved By</div>
-                    <div className="font-medium text-emerald-300">
+                    <div className="text-mc-text-muted">Approved By</div>
+                    <div className="font-semibold text-emerald-700 dark:text-emerald-300">
                       {ticket.approver.fullName}
                     </div>
                     {ticket.approvedAt && (
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-mc-text-muted">
                         {new Date(ticket.approvedAt).toLocaleString()}
                       </div>
                     )}
@@ -356,8 +356,8 @@ export default function TicketDetailPage() {
                 )}
 
                 <div>
-                  <div className="text-slate-400">Created</div>
-                  <div className="text-slate-300">
+                  <div className="text-mc-text-muted">Created</div>
+                  <div className="text-mc-text-secondary">
                     {new Date(ticket.createdAt).toLocaleString()}
                   </div>
                 </div>

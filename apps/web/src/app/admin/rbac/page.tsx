@@ -151,26 +151,26 @@ export default function RbacAdminPage() {
   return (
     <AppShell>
       <div className="mb-6 flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-500/40 bg-rose-500/15 text-rose-300">
-          <KeyRound className="h-5 w-5" />
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-mc-soft text-mc-deep ring-1 ring-mc-border">
+          <KeyRound className="h-5 w-5 text-mc-primary" />
         </div>
         <div>
-          <h1 className="text-2xl font-bold text-white">
+          <h1 className="text-2xl font-bold text-mc-text">
             RBAC 6+1 Public &amp; Manajemen Akun
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-mc-text-muted">
             Super Admin · Admin · Supervisor · Foreman · Leader Technician · Technician · Guest (Public)
           </p>
         </div>
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
           {error}
         </div>
       )}
       {message && (
-        <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
+        <div className="mb-4 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300">
           {message}
         </div>
       )}
@@ -181,15 +181,15 @@ export default function RbacAdminPage() {
           {matrix.roles.map((r) => (
             <div
               key={r.code}
-              className="rounded-xl border border-slate-800 bg-[#0f172a] p-4"
+              className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm"
             >
               <div className="flex items-center justify-between gap-2">
                 <RoleBadge role={r.code} />
-                <span className="font-mono text-[11px] text-slate-400">
+                <span className="font-mono text-[11px] text-mc-text-muted">
                   Lv.{r.level} · {r.userCount} user
                 </span>
               </div>
-              <p className="mt-2 text-xs text-slate-400">{r.description}</p>
+              <p className="mt-2 text-xs text-mc-text-secondary">{r.description}</p>
             </div>
           ))}
         </div>
@@ -197,13 +197,13 @@ export default function RbacAdminPage() {
 
       {/* Interactive Permission Matrix */}
       {matrix && (
-        <div className="mb-8 overflow-hidden rounded-xl border border-slate-800 bg-[#0f172a]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-4">
+        <div className="mb-8 overflow-hidden rounded-xl border border-mc-border bg-mc-surface shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-mc-border px-5 py-4">
             <div>
-              <h2 className="text-sm font-semibold text-white">
+              <h2 className="text-sm font-bold text-mc-deep">
                 Matriks Permission (6+1 Role)
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-mc-text-muted">
                 {canWriteRbac
                   ? 'Klik centang untuk mengubah hak akses role secara dinamis (Super Admin terkunci penuh).'
                   : 'Mode hanya-baca — hanya Super Admin yang dapat memodifikasi matriks permission.'}
@@ -217,7 +217,7 @@ export default function RbacAdminPage() {
                     key={rc}
                     disabled={savingRole === rc}
                     onClick={() => saveRolePermissions(rc as RoleCode)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-mc-primary-hover disabled:opacity-60"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {savingRole === rc
@@ -231,15 +231,15 @@ export default function RbacAdminPage() {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-900/80 text-slate-300">
+              <thead className="border-b border-mc-border bg-mc-subtle/70 text-mc-deep">
                 <tr>
-                  <th className="min-w-[220px] px-4 py-3">Modul / Permission</th>
+                  <th className="min-w-[220px] px-4 py-3 font-semibold">Modul / Permission</th>
                   {matrix.roles.map((r) => (
                     <th key={r.code} className="px-3 py-3 text-center">
                       <div className="flex flex-col items-center gap-1">
                         <RoleBadge role={r.code} />
                         {r.code === RoleCode.SUPER_ADMIN && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-500">
+                          <span className="inline-flex items-center gap-0.5 text-[10px] text-mc-text-muted">
                             <Lock className="h-2.5 w-2.5" /> Full
                           </span>
                         )}
@@ -248,18 +248,18 @@ export default function RbacAdminPage() {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-mc-border/60">
                 {groupedPermissions.map(([moduleName, perms]) =>
                   perms.map((perm, idx) => (
-                    <tr key={perm.code} className="hover:bg-slate-900/40">
+                    <tr key={perm.code} className="hover:bg-mc-hover/50">
                       <td className="px-4 py-2.5">
                         {idx === 0 && (
-                          <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                          <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-mc-primary">
                             {moduleName}
                           </div>
                         )}
-                        <div className="font-medium text-slate-200">{perm.label}</div>
-                        <div className="font-mono text-[10px] text-slate-500">
+                        <div className="font-semibold text-mc-text">{perm.label}</div>
+                        <div className="font-mono text-[10px] text-mc-text-muted">
                           {perm.code}
                         </div>
                       </td>
@@ -277,9 +277,9 @@ export default function RbacAdminPage() {
                               onClick={() => togglePermission(r.code, perm.code)}
                               className={`inline-flex h-6 w-6 items-center justify-center rounded border transition ${
                                 checked
-                                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
-                                  : 'border-slate-700 bg-slate-900 text-transparent'
-                              } ${disabled ? 'cursor-default opacity-75' : 'hover:border-amber-400'}`}
+                                  ? 'border-mc-primary bg-mc-primary text-white shadow-sm'
+                                  : 'border-mc-border bg-mc-bg text-transparent'
+                              } ${disabled ? 'cursor-default opacity-80' : 'hover:border-mc-deep'}`}
                               title={`${ROLE_META[r.code].label} — ${perm.code}`}
                             >
                               <Check className="h-3.5 w-3.5" />
@@ -297,48 +297,48 @@ export default function RbacAdminPage() {
       )}
 
       {/* User Account & Role Assignment Table */}
-      <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0f172a]">
-        <div className="flex items-center gap-2 border-b border-slate-800 px-5 py-4">
-          <Users className="h-4 w-4 text-amber-400" />
-          <h2 className="text-sm font-semibold text-white">
+      <div className="overflow-hidden rounded-xl border border-mc-border bg-mc-surface shadow-sm">
+        <div className="flex items-center gap-2 border-b border-mc-border px-5 py-4">
+          <Users className="h-4 w-4 text-mc-primary" />
+          <h2 className="text-sm font-bold text-mc-deep">
             Akun Pengguna Terdaftar ({users.length})
           </h2>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-800 bg-slate-900/80 uppercase tracking-wider text-slate-400">
+            <thead className="border-b border-mc-border bg-mc-subtle/70 uppercase tracking-wider text-mc-deep">
               <tr>
-                <th className="px-4 py-3">Pengguna</th>
-                <th className="px-4 py-3">Tautan Karyawan</th>
-                <th className="px-4 py-3">Role RBAC</th>
-                <th className="px-4 py-3">Status Akun</th>
+                <th className="px-4 py-3 font-semibold">Pengguna</th>
+                <th className="px-4 py-3 font-semibold">Tautan Karyawan</th>
+                <th className="px-4 py-3 font-semibold">Role RBAC</th>
+                <th className="px-4 py-3 font-semibold">Status Akun</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-mc-border/60">
               {users.map((u) => {
                 const lockedSuperAdmin =
                   u.role === RoleCode.SUPER_ADMIN &&
                   user.role !== RoleCode.SUPER_ADMIN;
                 return (
-                  <tr key={u.id} className="hover:bg-slate-900/40">
+                  <tr key={u.id} className="hover:bg-mc-hover/50">
                     <td className="px-4 py-3">
-                      <div className="font-medium text-white">{u.fullName}</div>
-                      <div className="text-[11px] text-slate-400">{u.email}</div>
+                      <div className="font-semibold text-mc-text">{u.fullName}</div>
+                      <div className="text-[11px] text-mc-text-muted">{u.email}</div>
                     </td>
-                    <td className="px-4 py-3 text-slate-300">
+                    <td className="px-4 py-3 text-mc-text-secondary">
                       {u.employee ? (
                         <div>
-                          <span className="font-mono text-amber-400">
+                          <span className="font-mono font-bold text-mc-primary">
                             {u.employee.employeeCode}
                           </span>{' '}
                           · {u.employee.positionTitle || '—'}
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-[11px] text-mc-text-muted">
                             {u.employee.departmentName || ''}
                           </div>
                         </div>
                       ) : (
-                        <span className="text-slate-500">Belum tertaut</span>
+                        <span className="text-mc-text-muted">Belum tertaut</span>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -353,7 +353,7 @@ export default function RbacAdminPage() {
                               u.isActive ?? true,
                             )
                           }
-                          className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-500 focus:outline-none"
+                          className="rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text focus:border-mc-primary focus:outline-none"
                         >
                           {Object.values(RoleCode).map((rc) => (
                             <option
@@ -379,16 +379,16 @@ export default function RbacAdminPage() {
                           onClick={() =>
                             handleUpdateUser(u, u.role, !(u.isActive ?? true))
                           }
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                             u.isActive
-                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                              : 'border-slate-700 bg-slate-800 text-slate-400'
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : 'border-mc-border bg-mc-subtle text-mc-text-muted'
                           }`}
                         >
                           {u.isActive ? 'Aktif' : 'Nonaktif'}
                         </button>
                       ) : (
-                        <span className="text-emerald-300">
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
                           {u.isActive ? 'Aktif' : 'Nonaktif'}
                         </span>
                       )}

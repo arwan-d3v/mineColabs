@@ -132,7 +132,7 @@ export default function DashboardPage() {
 
   if (isLoading || !user || !canReadTickets) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#090d16] text-sm text-slate-400">
+      <div className="flex min-h-screen items-center justify-center bg-mc-bg text-sm text-mc-text-muted">
         Loading workspace...
       </div>
     );
@@ -142,8 +142,8 @@ export default function DashboardPage() {
     <AppShell liveConnected={liveConnected}>
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold text-white">Live Operations Board</h1>
-          <p className="text-sm text-slate-400">
+          <h1 className="text-2xl font-bold text-mc-text">Live Operations Board</h1>
+          <p className="text-sm text-mc-text-muted">
             Real-time field tickets, assignments, and supervisor approvals
           </p>
         </div>
@@ -151,7 +151,7 @@ export default function DashboardPage() {
         {canCreateTickets && (
           <button
             onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-mc-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-mc-primary-hover"
           >
             <Plus className="h-4 w-4" />
             New Ticket
@@ -161,33 +161,35 @@ export default function DashboardPage() {
 
       {/* KPI Strip */}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
             <span>Open</span>
-            <Clock className="h-4 w-4 text-sky-400" />
+            <Clock className="h-4 w-4 text-mc-primary" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-white">{metrics.open}</div>
+          <div className="mt-2 text-2xl font-bold text-mc-deep">{metrics.open}</div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
             <span>In Progress</span>
-            <Clock className="h-4 w-4 text-amber-400" />
+            <Clock className="h-4 w-4 text-blue-600 dark:text-palette-sky" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-white">{metrics.inProgress}</div>
+          <div className="mt-2 text-2xl font-bold text-mc-deep">{metrics.inProgress}</div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
             <span>Pending Approval</span>
-            <CheckCircle2 className="h-4 w-4 text-purple-400" />
+            <CheckCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-white">{metrics.pendingApproval}</div>
+          <div className="mt-2 text-2xl font-bold text-mc-deep">{metrics.pendingApproval}</div>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="rounded-xl border border-red-200 bg-mc-surface p-4 shadow-sm dark:border-red-500/30">
+          <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
             <span>Active Critical</span>
-            <AlertTriangle className="h-4 w-4 text-red-400" />
+            <AlertTriangle className="h-4 w-4 text-red-500 dark:text-red-400" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-red-300">{metrics.critical}</div>
+          <div className="mt-2 text-2xl font-bold text-red-600 dark:text-red-300">
+            {metrics.critical}
+          </div>
         </div>
       </div>
 
@@ -197,10 +199,10 @@ export default function DashboardPage() {
           <button
             key={status}
             onClick={() => setStatusFilter(status)}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
               statusFilter === status
-                ? 'bg-amber-500 text-slate-950'
-                : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                ? 'bg-mc-primary text-white shadow-sm'
+                : 'border border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep'
             }`}
           >
             {status.replace(/_/g, ' ')}
@@ -210,11 +212,11 @@ export default function DashboardPage() {
 
       {/* Ticket List */}
       {loadingTickets ? (
-        <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-8 text-center text-sm text-slate-400">
+        <div className="rounded-xl border border-mc-border bg-mc-surface p-8 text-center text-sm text-mc-text-muted shadow-sm">
           Loading tickets...
         </div>
       ) : filteredTickets.length === 0 ? (
-        <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-8 text-center text-sm text-slate-400">
+        <div className="rounded-xl border border-mc-border bg-mc-surface p-8 text-center text-sm text-mc-text-muted shadow-sm">
           No tickets match the current filter.
         </div>
       ) : (
@@ -223,37 +225,37 @@ export default function DashboardPage() {
             <Link
               key={ticket.id}
               href={`/tickets/${ticket.id}`}
-              className="block rounded-xl border border-slate-800 bg-[#0f172a] p-4 transition hover:border-amber-500/40 hover:bg-slate-900/90"
+              className="block rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm transition hover:border-mc-primary hover:bg-mc-hover/60"
             >
               <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-amber-400">
+                    <span className="font-mono text-xs font-bold text-mc-primary">
                       {ticket.code}
                     </span>
                     <PriorityBadge priority={ticket.priority} />
                     <StatusBadge status={ticket.status} />
                   </div>
-                  <h2 className="text-base font-semibold text-white">{ticket.title}</h2>
-                  <p className="line-clamp-2 text-sm text-slate-400">
+                  <h2 className="text-base font-semibold text-mc-text">{ticket.title}</h2>
+                  <p className="line-clamp-2 text-sm text-mc-text-secondary">
                     {ticket.description}
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-1 text-xs text-slate-400 sm:items-end sm:text-right">
+                <div className="flex flex-col gap-1 text-xs text-mc-text-muted sm:items-end sm:text-right">
                   {ticket.siteArea && (
-                    <span className="inline-flex items-center gap-1 text-slate-300">
-                      <MapPin className="h-3.5 w-3.5 text-amber-400" />
+                    <span className="inline-flex items-center gap-1 font-medium text-mc-text-secondary">
+                      <MapPin className="h-3.5 w-3.5 text-mc-primary" />
                       {ticket.siteArea}
                     </span>
                   )}
                   <span>
                     Assignee:{' '}
-                    <strong className="font-medium text-slate-200">
+                    <strong className="font-semibold text-mc-text">
                       {ticket.assignee ? ticket.assignee.fullName : 'Unassigned'}
                     </strong>
                   </span>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-mc-text-muted">
                     Updated {new Date(ticket.updatedAt).toLocaleString()}
                   </span>
                 </div>
@@ -265,13 +267,13 @@ export default function DashboardPage() {
 
       {/* New Ticket Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#0f172a] p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-palette-navy/40 p-4 backdrop-blur-sm dark:bg-black/70">
+          <div className="w-full max-w-lg rounded-2xl border border-mc-border bg-mc-surface p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white">Create Operational Ticket</h2>
+              <h2 className="text-lg font-bold text-mc-deep">Create Operational Ticket</h2>
               <button
                 onClick={() => setShowCreateModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg p-1 text-mc-text-muted hover:bg-mc-subtle hover:text-mc-deep"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -279,40 +281,42 @@ export default function DashboardPage() {
 
             <form onSubmit={handleCreateTicket} className="space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">Title</label>
+                <label className="mb-1 block text-xs font-semibold text-mc-text-secondary">
+                  Title
+                </label>
                 <input
                   type="text"
                   required
                   minLength={3}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-sm text-mc-text focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
                   placeholder="e.g. Crusher feeder hydraulic leak"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-mc-text-secondary">
                     Site Area / Location
                   </label>
                   <input
                     type="text"
                     value={siteArea}
                     onChange={(e) => setSiteArea(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
+                    className="w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-sm text-mc-text focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
                     placeholder="e.g. Pit Sector B"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-mc-text-secondary">
                     Priority
                   </label>
                   <select
                     value={priority}
                     onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
+                    className="w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-sm text-mc-text focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
                   >
                     {Object.values(TicketPriority).map((p) => (
                       <option key={p} value={p}>
@@ -324,7 +328,7 @@ export default function DashboardPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">
+                <label className="mb-1 block text-xs font-semibold text-mc-text-secondary">
                   Description
                 </label>
                 <textarea
@@ -333,13 +337,13 @@ export default function DashboardPage() {
                   rows={4}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-sm text-mc-text focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
                   placeholder="Describe observations, equipment ID, and immediate actions taken..."
                 />
               </div>
 
               {formError && (
-                <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
                   {formError}
                 </div>
               )}
@@ -348,14 +352,14 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                  className="rounded-lg border border-mc-border bg-mc-surface px-4 py-2 text-xs font-semibold text-mc-text-secondary hover:bg-mc-hover"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+                  className="rounded-lg bg-mc-primary px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-mc-primary-hover disabled:opacity-60"
                 >
                   {submitting ? 'Creating...' : 'Create Ticket'}
                 </button>

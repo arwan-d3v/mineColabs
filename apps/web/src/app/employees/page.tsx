@@ -36,34 +36,34 @@ type TabKey = 'directory' | 'orgchart' | 'structure';
 
 function OrgNodeCard({ node, depth = 0 }: { node: OrgTreeNodeDto; depth?: number }) {
   return (
-    <div className={depth > 0 ? 'ml-6 border-l border-slate-800 pl-4 pt-2' : 'pt-2'}>
-      <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-3.5 transition hover:border-amber-500/40">
+    <div className={depth > 0 ? 'ml-6 border-l-2 border-mc-border-strong/50 pl-4 pt-2' : 'pt-2'}>
+      <div className="rounded-xl border border-mc-border bg-mc-surface p-3.5 shadow-sm transition hover:border-mc-primary">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-amber-400">
+              <span className="font-mono text-xs font-bold text-mc-primary">
                 {node.employeeCode}
               </span>
-              <span className="text-sm font-semibold text-white">{node.fullName}</span>
+              <span className="text-sm font-semibold text-mc-text">{node.fullName}</span>
               {node.roleCode && <RoleBadge role={node.roleCode} />}
               <EmploymentStatusBadge status={node.employmentStatus} />
             </div>
-            <div className="mt-1 text-xs text-slate-300">
+            <div className="mt-1 text-xs text-mc-text-secondary">
               {node.positionTitle || 'Tanpa Jabatan'}
               {node.departmentName ? ` · ${node.departmentName}` : ''}
               {node.sectionName ? ` / ${node.sectionName}` : ''}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+          <div className="flex items-center gap-2 text-[11px] text-mc-text-secondary">
             {node.workPatternLabel && (
-              <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono">
+              <span className="rounded border border-mc-border bg-mc-subtle px-2 py-0.5 font-mono font-medium text-mc-deep">
                 Pola {node.workPatternLabel}
               </span>
             )}
             {node.isOnCallEligible && (
-              <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-amber-300">
-                <PhoneCall className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 rounded border border-mc-primary/40 bg-mc-soft px-2 py-0.5 font-medium text-mc-deep">
+                <PhoneCall className="h-3 w-3 text-mc-primary" />
                 On-Call
               </span>
             )}
@@ -310,14 +310,17 @@ export default function EmployeesOrgPage() {
     ? sections.filter((s) => s.departmentId === departmentId)
     : sections;
 
+  const inputClass =
+    'w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-mc-text placeholder-mc-text-muted focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20';
+
   return (
     <AppShell>
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold text-white">
+          <h1 className="text-2xl font-bold text-mc-text">
             Manajemen Karyawan &amp; Struktural
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-mc-text-muted">
             Direktori personel, hierarki atasan (Org Chart), pola shift (5:2 / 6:1), dan master struktural
           </p>
         </div>
@@ -325,7 +328,7 @@ export default function EmployeesOrgPage() {
         {canWriteEmployees && (
           <button
             onClick={openCreateModal}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-mc-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-mc-primary-hover"
           >
             <UserPlus className="h-4 w-4" />
             Tambah Karyawan
@@ -334,14 +337,14 @@ export default function EmployeesOrgPage() {
       </div>
 
       {/* Tabs */}
-      <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+      <div className="mb-5 flex flex-wrap gap-2 border-b border-mc-border pb-3">
         {canReadEmployees && (
           <button
             onClick={() => setTab('directory')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               tab === 'directory'
-                ? 'bg-amber-500 text-slate-950'
-                : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                ? 'bg-mc-primary text-white shadow-sm'
+                : 'border border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep'
             }`}
           >
             <Users className="h-3.5 w-3.5" />
@@ -353,8 +356,8 @@ export default function EmployeesOrgPage() {
             onClick={() => setTab('orgchart')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               tab === 'orgchart'
-                ? 'bg-amber-500 text-slate-950'
-                : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                ? 'bg-mc-primary text-white shadow-sm'
+                : 'border border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep'
             }`}
           >
             <GitBranch className="h-3.5 w-3.5" />
@@ -366,8 +369,8 @@ export default function EmployeesOrgPage() {
             onClick={() => setTab('structure')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               tab === 'structure'
-                ? 'bg-amber-500 text-slate-950'
-                : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                ? 'bg-mc-primary text-white shadow-sm'
+                : 'border border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep'
             }`}
           >
             <Building2 className="h-3.5 w-3.5" />
@@ -377,7 +380,7 @@ export default function EmployeesOrgPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
           {error}
         </div>
       )}
@@ -387,20 +390,20 @@ export default function EmployeesOrgPage() {
         <div className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-mc-text-muted" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari NIK, nama karyawan, atau email..."
-                className="w-full rounded-lg border border-slate-800 bg-[#0f172a] py-2 pl-9 pr-3 text-xs text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
+                className="w-full rounded-lg border border-mc-border bg-mc-surface py-2 pl-9 pr-3 text-xs text-mc-text placeholder-mc-text-muted focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
               />
             </div>
 
             <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="rounded-lg border border-slate-800 bg-[#0f172a] px-3 py-2 text-xs text-slate-200 focus:border-amber-500 focus:outline-none"
+              className="rounded-lg border border-mc-border bg-mc-surface px-3 py-2 text-xs text-mc-text focus:border-mc-primary focus:outline-none"
             >
               <option value="">Semua Departemen</option>
               {departments.map((d) => (
@@ -413,7 +416,7 @@ export default function EmployeesOrgPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-slate-800 bg-[#0f172a] px-3 py-2 text-xs text-slate-200 focus:border-amber-500 focus:outline-none"
+              className="rounded-lg border border-mc-border bg-mc-surface px-3 py-2 text-xs text-mc-text focus:border-mc-primary focus:outline-none"
             >
               <option value="">Semua Status</option>
               {Object.values(EmploymentStatus).map((st) => (
@@ -424,70 +427,72 @@ export default function EmployeesOrgPage() {
             </select>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0f172a]">
+          <div className="overflow-hidden rounded-xl border border-mc-border bg-mc-surface shadow-sm">
             {loading ? (
-              <div className="p-8 text-center text-sm text-slate-400">Memuat karyawan...</div>
+              <div className="p-8 text-center text-sm text-mc-text-muted">Memuat karyawan...</div>
             ) : employees.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-400">
+              <div className="p-8 text-center text-sm text-mc-text-muted">
                 Belum ada karyawan yang cocok dengan filter.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-800 bg-slate-900/80 uppercase tracking-wider text-slate-400">
+                  <thead className="border-b border-mc-border bg-mc-subtle/70 uppercase tracking-wider text-mc-deep">
                     <tr>
-                      <th className="px-4 py-3">NIK &amp; Nama</th>
-                      <th className="px-4 py-3">Struktural</th>
-                      <th className="px-4 py-3">Atasan Langsung</th>
-                      <th className="px-4 py-3">Shift &amp; On-Call</th>
-                      <th className="px-4 py-3">Akun &amp; RBAC</th>
-                      <th className="px-4 py-3">Status</th>
-                      {canWriteEmployees && <th className="px-4 py-3 text-right">Aksi</th>}
+                      <th className="px-4 py-3 font-semibold">NIK &amp; Nama</th>
+                      <th className="px-4 py-3 font-semibold">Struktural</th>
+                      <th className="px-4 py-3 font-semibold">Atasan Langsung</th>
+                      <th className="px-4 py-3 font-semibold">Shift &amp; On-Call</th>
+                      <th className="px-4 py-3 font-semibold">Akun &amp; RBAC</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      {canWriteEmployees && <th className="px-4 py-3 text-right font-semibold">Aksi</th>}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
+                  <tbody className="divide-y divide-mc-border/60">
                     {employees.map((emp) => (
-                      <tr key={emp.id} className="hover:bg-slate-900/50">
+                      <tr key={emp.id} className="hover:bg-mc-hover/60">
                         <td className="px-4 py-3">
-                          <div className="font-mono font-semibold text-amber-400">
+                          <div className="font-mono font-bold text-mc-primary">
                             {emp.employeeCode}
                           </div>
-                          <div className="font-medium text-white">{emp.fullName}</div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="font-semibold text-mc-text">{emp.fullName}</div>
+                          <div className="text-[11px] text-mc-text-muted">
                             {emp.email || emp.phone || '—'}
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-200">
+                          <div className="font-medium text-mc-text">
                             {emp.position?.title ?? '—'}
                           </div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-[11px] text-mc-text-secondary">
                             {emp.department?.name ?? 'Tanpa Dept'}
                             {emp.section ? ` / ${emp.section.name}` : ''}
                           </div>
                           {emp.site && (
-                            <div className="text-[11px] text-slate-500">{emp.site.name}</div>
+                            <div className="text-[11px] text-mc-text-muted">{emp.site.name}</div>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-slate-300">
+                        <td className="px-4 py-3 text-mc-text-secondary">
                           {emp.supervisor ? (
                             <div>
-                              <div>{emp.supervisor.fullName}</div>
-                              <div className="font-mono text-[11px] text-slate-500">
+                              <div className="font-medium text-mc-text">
+                                {emp.supervisor.fullName}
+                              </div>
+                              <div className="font-mono text-[11px] text-mc-text-muted">
                                 {emp.supervisor.employeeCode}
                               </div>
                             </div>
                           ) : (
-                            <span className="text-slate-500">Top Level</span>
+                            <span className="text-mc-text-muted">Top Level</span>
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-mono text-slate-200">
+                          <div className="font-mono font-medium text-mc-text">
                             {emp.workPatternLabel || '—'} · {emp.defaultShiftLabel || '—'}
                           </div>
                           {emp.isOnCallEligible && (
-                            <span className="mt-1 inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">
-                              <PhoneCall className="h-2.5 w-2.5" />
+                            <span className="mt-1 inline-flex items-center gap-1 rounded border border-mc-primary/40 bg-mc-soft px-1.5 py-0.5 text-[10px] font-semibold text-mc-deep">
+                              <PhoneCall className="h-2.5 w-2.5 text-mc-primary" />
                               On-Call Eligible
                             </span>
                           )}
@@ -496,17 +501,17 @@ export default function EmployeesOrgPage() {
                           {emp.user ? (
                             <div className="space-y-1">
                               <RoleBadge role={emp.user.role} />
-                              <div className="text-[11px] text-slate-400">
+                              <div className="text-[11px] text-mc-text-muted">
                                 {emp.user.isActive ? 'Akun Aktif' : 'Akun Nonaktif'}
                               </div>
                             </div>
                           ) : (
-                            <span className="text-slate-500">Tanpa Login</span>
+                            <span className="text-mc-text-muted">Tanpa Login</span>
                           )}
                         </td>
                         <td className="px-4 py-3">
                           <EmploymentStatusBadge status={emp.employmentStatus} />
-                          <div className="mt-1 text-[10px] text-slate-500">
+                          <div className="mt-1 text-[10px] text-mc-text-muted">
                             {emp.employmentType}
                           </div>
                         </td>
@@ -514,7 +519,7 @@ export default function EmployeesOrgPage() {
                           <td className="px-4 py-3 text-right">
                             <button
                               onClick={() => openEditModal(emp)}
-                              className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-amber-500/50 hover:text-white"
+                              className="rounded-lg border border-mc-border bg-mc-surface px-2.5 py-1 text-[11px] font-semibold text-mc-deep transition hover:border-mc-primary hover:bg-mc-soft"
                             >
                               Edit
                             </button>
@@ -532,20 +537,18 @@ export default function EmployeesOrgPage() {
 
       {/* TAB 2: Reporting Org Chart */}
       {tab === 'orgchart' && canReadOrg && (
-        <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-white">
-                Hierarki Pelaporan Struktural (Org Tree)
-              </h2>
-              <p className="text-xs text-slate-400">
-                Menampilkan alur komando dan approval dari pimpinan hingga teknisi lapangan
-              </p>
-            </div>
+        <div className="rounded-xl border border-mc-border bg-mc-subtle/35 p-5 shadow-sm">
+          <div className="mb-3">
+            <h2 className="text-sm font-bold text-mc-deep">
+              Hierarki Pelaporan Struktural (Org Tree)
+            </h2>
+            <p className="text-xs text-mc-text-muted">
+              Menampilkan alur komando dan approval dari pimpinan hingga teknisi lapangan
+            </p>
           </div>
 
           {tree.length === 0 ? (
-            <div className="py-8 text-center text-sm text-slate-400">
+            <div className="py-8 text-center text-sm text-mc-text-muted">
               Belum ada data hierarki karyawan.
             </div>
           ) : (
@@ -562,22 +565,22 @@ export default function EmployeesOrgPage() {
       {tab === 'structure' && canReadOrg && (
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Sites */}
-          <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-              <MapPin className="h-4 w-4 text-amber-400" />
+          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-mc-deep">
+              <MapPin className="h-4 w-4 text-mc-primary" />
               Sites ({sites.length})
             </h2>
             <div className="mb-4 space-y-2">
               {sites.map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-lg border border-mc-border bg-mc-subtle/40 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-semibold text-amber-400">{s.code}</span>{' '}
-                    <span className="text-white">{s.name}</span>
+                    <span className="font-mono font-bold text-mc-primary">{s.code}</span>{' '}
+                    <span className="font-medium text-mc-text">{s.name}</span>
                   </div>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-mc-text-muted">
                     {s._count?.employees ?? 0} emp
                   </span>
                 </div>
@@ -603,16 +606,16 @@ export default function EmployeesOrgPage() {
                   value={newSiteCode}
                   onChange={(e) => setNewSiteCode(e.target.value)}
                   placeholder="Kode (PIT-SOUTH)"
-                  className="w-32 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  className="w-32 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
                 />
                 <input
                   required
                   value={newSiteName}
                   onChange={(e) => setNewSiteName(e.target.value)}
                   placeholder="Nama Site"
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
                 />
-                <button className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950">
+                <button className="rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-mc-primary-hover">
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </form>
@@ -620,27 +623,27 @@ export default function EmployeesOrgPage() {
           </div>
 
           {/* Departments */}
-          <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-              <Building2 className="h-4 w-4 text-sky-400" />
+          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-mc-deep">
+              <Building2 className="h-4 w-4 text-mc-primary" />
               Departemen ({departments.length})
             </h2>
             <div className="mb-4 space-y-2">
               {departments.map((d) => (
                 <div
                   key={d.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-lg border border-mc-border bg-mc-subtle/40 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-semibold text-sky-400">{d.code}</span>{' '}
-                    <span className="text-white">{d.name}</span>
+                    <span className="font-mono font-bold text-mc-primary">{d.code}</span>{' '}
+                    <span className="font-medium text-mc-text">{d.name}</span>
                     {d.headEmployee && (
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-mc-text-muted">
                         Head: {d.headEmployee.fullName}
                       </div>
                     )}
                   </div>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-mc-text-muted">
                     {d._count?.employees ?? 0} emp
                   </span>
                 </div>
@@ -671,19 +674,19 @@ export default function EmployeesOrgPage() {
                   value={newDeptCode}
                   onChange={(e) => setNewDeptCode(e.target.value)}
                   placeholder="Kode (OPS-PIT)"
-                  className="w-28 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  className="w-28 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
                 />
                 <input
                   required
                   value={newDeptName}
                   onChange={(e) => setNewDeptName(e.target.value)}
                   placeholder="Nama Departemen"
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
                 />
                 <select
                   value={newDeptSiteId}
                   onChange={(e) => setNewDeptSiteId(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                  className="rounded-lg border border-mc-border bg-mc-bg px-2 py-1.5 text-xs text-mc-text"
                 >
                   <option value="">Site...</option>
                   {sites.map((s) => (
@@ -692,7 +695,7 @@ export default function EmployeesOrgPage() {
                     </option>
                   ))}
                 </select>
-                <button className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950">
+                <button className="rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-mc-primary-hover">
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </form>
@@ -700,27 +703,27 @@ export default function EmployeesOrgPage() {
           </div>
 
           {/* Sections / Crews */}
-          <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-              <Layers className="h-4 w-4 text-indigo-400" />
+          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-mc-deep">
+              <Layers className="h-4 w-4 text-mc-primary" />
               Sections / Crews ({sections.length})
             </h2>
             <div className="mb-4 space-y-2">
               {sections.map((sec) => (
                 <div
                   key={sec.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-lg border border-mc-border bg-mc-subtle/40 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-semibold text-indigo-300">{sec.code}</span>{' '}
-                    <span className="text-white">{sec.name}</span>
+                    <span className="font-mono font-bold text-mc-primary">{sec.code}</span>{' '}
+                    <span className="font-medium text-mc-text">{sec.name}</span>
                     {sec.department && (
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-mc-text-muted">
                         Dept: {sec.department.name}
                       </div>
                     )}
                   </div>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-mc-text-muted">
                     {sec._count?.employees ?? 0} emp
                   </span>
                 </div>
@@ -751,20 +754,20 @@ export default function EmployeesOrgPage() {
                   value={newSecCode}
                   onChange={(e) => setNewSecCode(e.target.value)}
                   placeholder="Kode (CREW-B)"
-                  className="w-28 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  className="w-28 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
                 />
                 <input
                   required
                   value={newSecName}
                   onChange={(e) => setNewSecName(e.target.value)}
                   placeholder="Nama Section/Crew"
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
                 />
                 <select
                   required
                   value={newSecDeptId}
                   onChange={(e) => setNewSecDeptId(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                  className="rounded-lg border border-mc-border bg-mc-bg px-2 py-1.5 text-xs text-mc-text"
                 >
                   <option value="">Pilih Dept*</option>
                   {departments.map((d) => (
@@ -773,7 +776,7 @@ export default function EmployeesOrgPage() {
                     </option>
                   ))}
                 </select>
-                <button className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950">
+                <button className="rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-mc-primary-hover">
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </form>
@@ -781,21 +784,21 @@ export default function EmployeesOrgPage() {
           </div>
 
           {/* Positions */}
-          <div className="rounded-xl border border-slate-800 bg-[#0f172a] p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-              <Users className="h-4 w-4 text-emerald-400" />
+          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-mc-deep">
+              <Users className="h-4 w-4 text-mc-primary" />
               Jabatan Struktural ({positions.length})
             </h2>
             <div className="mb-4 space-y-2">
               {positions.map((pos) => (
                 <div
                   key={pos.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-mc-border bg-mc-subtle/40 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-semibold text-emerald-300">{pos.code}</span>{' '}
-                    <span className="text-white">{pos.title}</span>
-                    <span className="ml-2 text-[11px] text-slate-500">
+                    <span className="font-mono font-bold text-mc-primary">{pos.code}</span>{' '}
+                    <span className="font-medium text-mc-text">{pos.title}</span>
+                    <span className="ml-2 text-[11px] text-mc-text-muted">
                       Grade {pos.gradeLevel}
                     </span>
                   </div>
@@ -828,14 +831,14 @@ export default function EmployeesOrgPage() {
                   value={newPosCode}
                   onChange={(e) => setNewPosCode(e.target.value)}
                   placeholder="Kode (POS-WELDER)"
-                  className="w-28 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  className="w-28 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
                 />
                 <input
                   required
                   value={newPosTitle}
                   onChange={(e) => setNewPosTitle(e.target.value)}
                   placeholder="Nama Jabatan"
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
                 />
                 <input
                   type="number"
@@ -843,13 +846,13 @@ export default function EmployeesOrgPage() {
                   max={20}
                   value={newPosGrade}
                   onChange={(e) => setNewPosGrade(Number(e.target.value))}
-                  className="w-16 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                  className="w-16 rounded-lg border border-mc-border bg-mc-bg px-2 py-1.5 text-xs text-mc-text"
                   title="Grade Level"
                 />
                 <select
                   value={newPosRole}
                   onChange={(e) => setNewPosRole(e.target.value as RoleCode)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                  className="rounded-lg border border-mc-border bg-mc-bg px-2 py-1.5 text-xs text-mc-text"
                 >
                   {Object.values(RoleCode).map((rc) => (
                     <option key={rc} value={rc}>
@@ -857,7 +860,7 @@ export default function EmployeesOrgPage() {
                     </option>
                   ))}
                 </select>
-                <button className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950">
+                <button className="rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-mc-primary-hover">
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </form>
@@ -868,15 +871,15 @@ export default function EmployeesOrgPage() {
 
       {/* Create / Edit Employee Modal */}
       {showEmpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
-          <div className="my-6 w-full max-w-2xl rounded-2xl border border-slate-800 bg-[#0f172a] p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-palette-navy/40 p-4 backdrop-blur-sm dark:bg-black/75">
+          <div className="my-6 w-full max-w-2xl rounded-2xl border border-mc-border bg-mc-surface p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white">
+              <h2 className="text-lg font-bold text-mc-deep">
                 {editingEmp ? `Edit Karyawan — ${editingEmp.employeeCode}` : 'Tambah Karyawan Baru'}
               </h2>
               <button
                 onClick={() => setShowEmpModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg p-1 text-mc-text-muted hover:bg-mc-subtle hover:text-mc-deep"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -885,57 +888,65 @@ export default function EmployeesOrgPage() {
             <form onSubmit={handleSaveEmployee} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-slate-300">NIK / Employee Code*</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    NIK / Employee Code*
+                  </label>
                   <input
                     required
                     disabled={Boolean(editingEmp)}
                     value={empCode}
                     onChange={(e) => setEmpCode(e.target.value)}
                     placeholder="MC-0009"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:opacity-60"
+                    className={`${inputClass} disabled:opacity-60`}
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1 block text-slate-300">Nama Lengkap*</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Nama Lengkap*
+                  </label>
                   <input
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Nama lengkap karyawan"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className={inputClass}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-slate-300">Email</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">Email</label>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nama@minecolabs.local"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className={inputClass}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-300">Nomor HP</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Nomor HP
+                  </label>
                   <input
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+62 812-xxxx-xxxx"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className={inputClass}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-slate-300">Site Penempatan</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Site Penempatan
+                  </label>
                   <select
                     value={siteId}
                     onChange={(e) => setSiteId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className={inputClass}
                   >
                     <option value="">— Pilih Site —</option>
                     {sites.map((s) => (
@@ -946,14 +957,16 @@ export default function EmployeesOrgPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-300">Departemen</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Departemen
+                  </label>
                   <select
                     value={departmentId}
                     onChange={(e) => {
                       setDepartmentId(e.target.value);
                       setSectionId('');
                     }}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className={inputClass}
                   >
                     <option value="">— Pilih Departemen —</option>
                     {departments.map((d) => (
@@ -967,11 +980,13 @@ export default function EmployeesOrgPage() {
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-slate-300">Section / Crew</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Section / Crew
+                  </label>
                   <select
                     value={sectionId}
                     onChange={(e) => setSectionId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className={inputClass}
                   >
                     <option value="">— Pilih Section —</option>
                     {filteredSectionsForModal.map((s) => (
@@ -982,7 +997,9 @@ export default function EmployeesOrgPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-300">Jabatan Struktural</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Jabatan Struktural
+                  </label>
                   <select
                     value={positionId}
                     onChange={(e) => {
@@ -992,7 +1009,7 @@ export default function EmployeesOrgPage() {
                         setRoleCode(pos.defaultRoleCode);
                       }
                     }}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className={inputClass}
                   >
                     <option value="">— Pilih Jabatan —</option>
                     {positions.map((p) => (
@@ -1003,11 +1020,13 @@ export default function EmployeesOrgPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-300">Atasan Langsung</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Atasan Langsung
+                  </label>
                   <select
                     value={supervisorId}
                     onChange={(e) => setSupervisorId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className={inputClass}
                   >
                     <option value="">— Top Level / Tanpa Atasan —</option>
                     {employees
@@ -1023,11 +1042,13 @@ export default function EmployeesOrgPage() {
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div>
-                  <label className="mb-1 block text-slate-300">Tipe Kerja</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Tipe Kerja
+                  </label>
                   <select
                     value={employmentType}
                     onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-white"
+                    className={inputClass}
                   >
                     {Object.values(EmploymentType).map((t) => (
                       <option key={t} value={t}>
@@ -1037,11 +1058,11 @@ export default function EmployeesOrgPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-300">Status</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">Status</label>
                   <select
                     value={employmentStatus}
                     onChange={(e) => setEmploymentStatus(e.target.value as EmploymentStatus)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-white"
+                    className={inputClass}
                   >
                     {Object.values(EmploymentStatus).map((st) => (
                       <option key={st} value={st}>
@@ -1051,11 +1072,13 @@ export default function EmployeesOrgPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-300">Pola Siklus Shift</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Pola Siklus Shift
+                  </label>
                   <select
                     value={workPatternLabel}
                     onChange={(e) => setWorkPatternLabel(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-white"
+                    className={inputClass}
                   >
                     <option value="5:2">5:2 (5 Kerja : 2 Off)</option>
                     <option value="6:1">6:1 (6 Kerja : 1 Off)</option>
@@ -1065,11 +1088,13 @@ export default function EmployeesOrgPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-300">Shift Default</label>
+                  <label className="mb-1 block font-semibold text-mc-text-secondary">
+                    Shift Default
+                  </label>
                   <select
                     value={defaultShiftLabel}
                     onChange={(e) => setDefaultShiftLabel(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-white"
+                    className={inputClass}
                   >
                     <option value="SHIFT_PAGI">SHIFT_PAGI</option>
                     <option value="SHIFT_SIANG">SHIFT_SIANG</option>
@@ -1079,24 +1104,24 @@ export default function EmployeesOrgPage() {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-slate-300">
+              <label className="flex items-center gap-2 font-medium text-mc-text-secondary">
                 <input
                   type="checkbox"
                   checked={isOnCallEligible}
                   onChange={(e) => setIsOnCallEligible(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 accent-amber-500"
+                  className="h-4 w-4 rounded border-mc-border accent-palette-blue"
                 />
                 Tersedia untuk jadwal On-Call / Standby
               </label>
 
               {!editingEmp && (
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
-                  <label className="flex items-center gap-2 font-semibold text-amber-300">
+                <div className="rounded-xl border border-mc-border bg-mc-subtle/50 p-3.5">
+                  <label className="flex items-center gap-2 font-semibold text-mc-deep">
                     <input
                       type="checkbox"
                       checked={createLoginAccount}
                       onChange={(e) => setCreateLoginAccount(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-600 bg-slate-900 accent-amber-500"
+                      className="h-4 w-4 rounded border-mc-border accent-palette-blue"
                     />
                     Sekaligus buatkan akun login aplikasi (RBAC 6+1)
                   </label>
@@ -1104,11 +1129,13 @@ export default function EmployeesOrgPage() {
                   {createLoginAccount && (
                     <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-slate-300">Role RBAC</label>
+                        <label className="mb-1 block font-semibold text-mc-text-secondary">
+                          Role RBAC
+                        </label>
                         <select
                           value={roleCode}
                           onChange={(e) => setRoleCode(e.target.value as RoleCode)}
-                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                          className={inputClass}
                         >
                           {Object.values(RoleCode).map((rc) => (
                             <option
@@ -1125,14 +1152,16 @@ export default function EmployeesOrgPage() {
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-slate-300">Password Awal</label>
+                        <label className="mb-1 block font-semibold text-mc-text-secondary">
+                          Password Awal
+                        </label>
                         <input
                           type="password"
                           required={createLoginAccount}
                           minLength={8}
                           value={loginPassword}
                           onChange={(e) => setLoginPassword(e.target.value)}
-                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                          className={inputClass}
                         />
                       </div>
                     </div>
@@ -1144,14 +1173,14 @@ export default function EmployeesOrgPage() {
                 <button
                   type="button"
                   onClick={() => setShowEmpModal(false)}
-                  className="rounded-lg border border-slate-700 px-4 py-2 font-medium text-slate-300 hover:bg-slate-800"
+                  className="rounded-lg border border-mc-border bg-mc-surface px-4 py-2 font-semibold text-mc-text-secondary hover:bg-mc-hover"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+                  className="rounded-lg bg-mc-primary px-4 py-2 font-semibold text-white shadow-sm hover:bg-mc-primary-hover disabled:opacity-60"
                 >
                   {saving ? 'Menyimpan...' : 'Simpan Karyawan'}
                 </button>
