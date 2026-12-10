@@ -5,24 +5,26 @@ import { useTheme } from '@/lib/theme-context';
 
 export function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
+  const isDark = theme === 'dark';
 
   return (
     <button
       type="button"
       onClick={toggleTheme}
-      title={theme === 'light' ? 'Aktifkan Dark Mode' : 'Aktifkan Light Mode (Blue–White)'}
-      aria-label="Toggle color theme"
-      className="inline-flex items-center gap-1.5 rounded-lg border border-mc-border bg-mc-surface px-2.5 py-1.5 text-xs font-medium text-mc-text-secondary transition hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep"
+      aria-pressed={isDark}
+      aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+      title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+      className="tactile-btn-secondary inline-flex items-center gap-2 rounded-ctrl px-2.5 py-1.5 text-xs font-semibold text-mc-text"
     >
-      {theme === 'light' ? (
+      {isDark ? (
         <>
-          <Moon className="h-3.5 w-3.5 text-palette-navy" />
-          <span className="hidden sm:inline">Dark</span>
+          <Sun className="h-3.5 w-3.5 text-status-warning" aria-hidden="true" />
+          <span className="hidden sm:inline">Light</span>
         </>
       ) : (
         <>
-          <Sun className="h-3.5 w-3.5 text-palette-sky" />
-          <span className="hidden sm:inline">Light</span>
+          <Moon className="h-3.5 w-3.5 text-mc-accent" aria-hidden="true" />
+          <span className="hidden sm:inline">Dark</span>
         </>
       )}
     </button>

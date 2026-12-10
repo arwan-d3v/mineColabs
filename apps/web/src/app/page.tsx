@@ -3,7 +3,15 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, CheckCircle2, Clock, MapPin, Plus, X } from 'lucide-react';
+import {
+  AlertOctagon,
+  CheckCircle2,
+  CircleDot,
+  Clock,
+  MapPin,
+  Plus,
+  Wrench,
+} from 'lucide-react';
 import {
   PERMISSIONS,
   SOCKET_EVENTS,
@@ -11,11 +19,29 @@ import {
   TicketPriority,
   TicketStatus,
 } from '@minecolabs/shared';
-import { AppShell } from '@/components/AppShell';
-import { PriorityBadge, StatusBadge } from '@/components/StatusBadges';
+import { AppShell } from '@/components/navigation/AppShell';
+import { StatCard } from '@/components/data/StatCard';
+import { PriorityBadge, StatusBadge } from '@/components/operational/StatusBadges';
+import { Button } from '@/components/ui/Button';
+import {
+  FieldLabel,
+  SelectInput,
+  TextAreaInput,
+  TextInput,
+} from '@/components/ui/FormControls';
+import { GlassModal, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { createRealtimeSocket } from '@/lib/socket';
+
+const FILTER_LABELS: Record<string, string> = {
+  ALL: 'All Tickets',
+  [TicketStatus.OPEN]: 'Outstanding',
+  [TicketStatus.IN_PROGRESS]: 'In Progress',
+  [TicketStatus.PENDING_APPROVAL]: 'Pending Approval',
+  [TicketStatus.APPROVED]: 'Completed',
+  [TicketStatus.CLOSED]: 'Closed',
+};
 
 export default function DashboardPage() {
   const { user, isLoading, hasPermission } = useAuth();
@@ -87,7 +113,7 @@ export default function DashboardPage() {
 
   const metrics = useMemo(() => {
     return {
-      open: tickets.filter((t) => t.status === TicketStatus.OPEN).length,
+      outstanding: tickets.filter((t) => t.status === TicketStatus.OPEN).length,
       inProgress: tickets.filter((t) => t.status === TicketStatus.IN_PROGRESS).length,
       pendingApproval: tickets.filter((t) => t.status === TicketStatus.PENDING_APPROVAL).length,
       critical: tickets.filter(
@@ -132,242 +158,246 @@ export default function DashboardPage() {
 
   if (isLoading || !user || !canReadTickets) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-mc-bg text-sm text-mc-text-muted">
-        Loading workspace...
+      <div className="flex min-h-screen items-center justify-center bg-mc-bg text-sm text-mc-text-secondary">
+        Loading operational workspace...
       </div>
     );
   }
 
   return (
-    <AppShell liveConnected={liveConnected}>
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <AppShell liveConnected={liveConnected} breadcrumb="FMS Tickets">
+      {/* Page Heading (28-32px hierarchy) */}
+      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-bold text-mc-text">Live Operations Board</h1>
-          <p className="text-sm text-mc-text-muted">
-            Real-time field tickets, assignments, and supervisor approvals
+          <h1 className="text-[28px] font-bold leading-tight tracking-tight text-mc-text">
+            Operations Control Board
+          </h1>
+          <p className="mt-1 text-sm text-mc-text-secondary">
+            Live FMS work tickets, field assignments, and supervisor approval queue
           </p>
         </div>
 
         {canCreateTickets && (
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-mc-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-mc-primary-hover"
-          >
-            <Plus className="h-4 w-4" />
-            New Ticket
-          </button>
+          <Button variant="primary" onClick={() => setShowCreateModal(true)}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>New FMS Ticket</span>
+          </Button>
         )}
       </div>
 
-      {/* KPI Strip */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-            <span>Open</span>
-            <Clock className="h-4 w-4 text-mc-primary" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-mc-deep">{metrics.open}</div>
-        </div>
-        <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-            <span>In Progress</span>
-            <Clock className="h-4 w-4 text-blue-600 dark:text-palette-sky" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-mc-deep">{metrics.inProgress}</div>
-        </div>
-        <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-            <span>Pending Approval</span>
-            <CheckCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-mc-deep">{metrics.pendingApproval}</div>
-        </div>
-        <div className="rounded-xl border border-red-200 bg-mc-surface p-4 shadow-sm dark:border-red-500/30">
-          <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-            <span>Active Critical</span>
-            <AlertTriangle className="h-4 w-4 text-red-500 dark:text-red-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-red-600 dark:text-red-300">
-            {metrics.critical}
-          </div>
-        </div>
-      </div>
+      {/* Claymorphic Statistics Strip */}
+      <section aria-label="Ticket summary statistics" className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard
+          label="Outstanding"
+          value={metrics.outstanding}
+          sublabel="Awaiting dispatch"
+          icon={CircleDot}
+          tone="info"
+        />
+        <StatCard
+          label="In Progress"
+          value={metrics.inProgress}
+          sublabel="Active field execution"
+          icon={Wrench}
+          tone="warning"
+        />
+        <StatCard
+          label="Pending Approval"
+          value={metrics.pendingApproval}
+          sublabel="Supervisor sign-off"
+          icon={CheckCircle2}
+          tone="info"
+        />
+        <StatCard
+          label="Active Critical"
+          value={metrics.critical}
+          sublabel="High-priority alerts"
+          icon={AlertOctagon}
+          tone="critical"
+        />
+      </section>
 
-      {/* Filters */}
-      <div className="mb-4 flex flex-wrap gap-2">
-        {['ALL', ...Object.values(TicketStatus)].map((status) => (
-          <button
-            key={status}
-            onClick={() => setStatusFilter(status)}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-              statusFilter === status
-                ? 'bg-mc-primary text-white shadow-sm'
-                : 'border border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep'
-            }`}
-          >
-            {status.replace(/_/g, ' ')}
-          </button>
-        ))}
-      </div>
-
-      {/* Ticket List */}
-      {loadingTickets ? (
-        <div className="rounded-xl border border-mc-border bg-mc-surface p-8 text-center text-sm text-mc-text-muted shadow-sm">
-          Loading tickets...
-        </div>
-      ) : filteredTickets.length === 0 ? (
-        <div className="rounded-xl border border-mc-border bg-mc-surface p-8 text-center text-sm text-mc-text-muted shadow-sm">
-          No tickets match the current filter.
-        </div>
-      ) : (
-        <div className="grid gap-3">
-          {filteredTickets.map((ticket) => (
-            <Link
-              key={ticket.id}
-              href={`/tickets/${ticket.id}`}
-              className="block rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm transition hover:border-mc-primary hover:bg-mc-hover/60"
+      {/* Filter Bar (6px tactile controls, non-pill) */}
+      <div
+        role="tablist"
+        aria-label="Filter tickets by status"
+        className="mb-4 flex flex-wrap items-center gap-2"
+      >
+        {['ALL', ...Object.values(TicketStatus)].map((status) => {
+          const active = statusFilter === status;
+          return (
+            <button
+              key={status}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setStatusFilter(status)}
+              className={`rounded-ctrl px-3 py-1.5 text-xs font-semibold transition ${
+                active
+                  ? 'tactile-btn-primary'
+                  : 'tactile-btn-secondary text-mc-text-secondary hover:text-mc-text'
+              }`}
             >
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-mc-primary">
-                      {ticket.code}
-                    </span>
-                    <PriorityBadge priority={ticket.priority} />
-                    <StatusBadge status={ticket.status} />
-                  </div>
-                  <h2 className="text-base font-semibold text-mc-text">{ticket.title}</h2>
-                  <p className="line-clamp-2 text-sm text-mc-text-secondary">
-                    {ticket.description}
-                  </p>
-                </div>
+              {FILTER_LABELS[status] ?? status}
+            </button>
+          );
+        })}
+      </div>
 
-                <div className="flex flex-col gap-1 text-xs text-mc-text-muted sm:items-end sm:text-right">
-                  {ticket.siteArea && (
-                    <span className="inline-flex items-center gap-1 font-medium text-mc-text-secondary">
-                      <MapPin className="h-3.5 w-3.5 text-mc-primary" />
-                      {ticket.siteArea}
-                    </span>
-                  )}
-                  <span>
-                    Assignee:{' '}
-                    <strong className="font-semibold text-mc-text">
-                      {ticket.assignee ? ticket.assignee.fullName : 'Unassigned'}
-                    </strong>
-                  </span>
-                  <span className="text-[11px] text-mc-text-muted">
-                    Updated {new Date(ticket.updatedAt).toLocaleString()}
-                  </span>
-                </div>
-              </div>
-            </Link>
-          ))}
+      {/* Dense Opaque Operational Ticket Panel (Never Liquid Glass) */}
+      <Panel className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-mc-border bg-mc-secondary/50 px-4 py-3">
+          <h2 className="text-sm font-semibold text-mc-text">
+            Ticket Queue
+          </h2>
+          <span className="font-mono text-xs font-semibold text-mc-text-secondary tabular-nums">
+            {filteredTickets.length} {filteredTickets.length === 1 ? 'record' : 'records'}
+          </span>
         </div>
-      )}
 
-      {/* New Ticket Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-palette-navy/40 p-4 backdrop-blur-sm dark:bg-black/70">
-          <div className="w-full max-w-lg rounded-2xl border border-mc-border bg-mc-surface p-6 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-mc-deep">Create Operational Ticket</h2>
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="rounded-lg p-1 text-mc-text-muted hover:bg-mc-subtle hover:text-mc-deep"
+        {loadingTickets ? (
+          <div className="p-8 text-center text-sm text-mc-text-secondary">
+            Loading operational tickets...
+          </div>
+        ) : filteredTickets.length === 0 ? (
+          <div className="p-8 text-center text-sm text-mc-text-secondary">
+            No tickets match the selected status filter.
+          </div>
+        ) : (
+          <div className="divide-y divide-mc-border">
+            {filteredTickets.map((ticket) => (
+              <Link
+                key={ticket.id}
+                href={`/tickets/${ticket.id}`}
+                className="block px-4 py-4 transition-colors hover:bg-mc-secondary/45"
               >
-                <X className="h-5 w-5" />
-              </button>
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-mc-accent tabular-nums">
+                        {ticket.code}
+                      </span>
+                      <PriorityBadge priority={ticket.priority} />
+                      <StatusBadge status={ticket.status} />
+                    </div>
+                    <h3 className="text-base font-semibold text-mc-text">
+                      {ticket.title}
+                    </h3>
+                    <p className="line-clamp-2 text-sm text-mc-text-secondary">
+                      {ticket.description}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-col gap-1 text-xs text-mc-text-secondary sm:items-end sm:text-right">
+                    {ticket.siteArea && (
+                      <span className="inline-flex items-center gap-1 font-medium text-mc-text">
+                        <MapPin className="h-3.5 w-3.5 text-mc-accent" aria-hidden="true" />
+                        {ticket.siteArea}
+                      </span>
+                    )}
+                    <span>
+                      Assignee:{' '}
+                      <strong className="font-semibold text-mc-text">
+                        {ticket.assignee ? ticket.assignee.fullName : 'Unassigned'}
+                      </strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-mc-text-secondary tabular-nums">
+                      <Clock className="h-3 w-3" aria-hidden="true" />
+                      {new Date(ticket.updatedAt).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      {/* Selective Liquid Glass Modal Overlay */}
+      <GlassModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Create FMS Operational Ticket"
+        subtitle="Log equipment anomaly, maintenance work, or field escalation"
+      >
+        <form onSubmit={handleCreateTicket} className="space-y-4">
+          <div>
+            <FieldLabel htmlFor="ticket-title">Ticket Title</FieldLabel>
+            <TextInput
+              id="ticket-title"
+              type="text"
+              required
+              minLength={3}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Crusher feeder hydraulic leak"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <FieldLabel htmlFor="ticket-area">Site Area / Equipment</FieldLabel>
+              <TextInput
+                id="ticket-area"
+                type="text"
+                value={siteArea}
+                onChange={(e) => setSiteArea(e.target.value)}
+                placeholder="e.g. Pit Sector B — EX-201"
+              />
             </div>
 
-            <form onSubmit={handleCreateTicket} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-mc-text-secondary">
-                  Title
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-sm text-mc-text focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
-                  placeholder="e.g. Crusher feeder hydraulic leak"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-mc-text-secondary">
-                    Site Area / Location
-                  </label>
-                  <input
-                    type="text"
-                    value={siteArea}
-                    onChange={(e) => setSiteArea(e.target.value)}
-                    className="w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-sm text-mc-text focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
-                    placeholder="e.g. Pit Sector B"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-mc-text-secondary">
-                    Priority
-                  </label>
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                    className="w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-sm text-mc-text focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
-                  >
-                    {Object.values(TicketPriority).map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-mc-text-secondary">
-                  Description
-                </label>
-                <textarea
-                  required
-                  minLength={5}
-                  rows={4}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-sm text-mc-text focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
-                  placeholder="Describe observations, equipment ID, and immediate actions taken..."
-                />
-              </div>
-
-              {formError && (
-                <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
-                  {formError}
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="rounded-lg border border-mc-border bg-mc-surface px-4 py-2 text-xs font-semibold text-mc-text-secondary hover:bg-mc-hover"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="rounded-lg bg-mc-primary px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-mc-primary-hover disabled:opacity-60"
-                >
-                  {submitting ? 'Creating...' : 'Create Ticket'}
-                </button>
-              </div>
-            </form>
+            <div>
+              <FieldLabel htmlFor="ticket-priority">Priority Level</FieldLabel>
+              <SelectInput
+                id="ticket-priority"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as TicketPriority)}
+              >
+                {Object.values(TicketPriority).map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
           </div>
-        </div>
-      )}
+
+          <div>
+            <FieldLabel htmlFor="ticket-desc">Operational Description</FieldLabel>
+            <TextAreaInput
+              id="ticket-desc"
+              required
+              minLength={5}
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Describe fault observations, unit condition, and safety notes..."
+            />
+          </div>
+
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-ctrl border border-status-critical-border bg-status-critical-bg px-3 py-2 text-xs font-medium text-status-critical"
+            >
+              {formError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 border-t border-mc-border pt-4">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowCreateModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" disabled={submitting}>
+              {submitting ? 'Submitting...' : 'Create Ticket'}
+            </Button>
+          </div>
+        </form>
+      </GlassModal>
     </AppShell>
   );
 }

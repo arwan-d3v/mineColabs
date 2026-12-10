@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, KeyRound, Lock, Save, Users } from 'lucide-react';
+import { Check, Lock, Save, Users } from 'lucide-react';
 import {
   PERMISSIONS,
   ROLE_META,
@@ -10,8 +10,11 @@ import {
   RoleCode,
   UserSummary,
 } from '@minecolabs/shared';
-import { AppShell } from '@/components/AppShell';
-import { RoleBadge } from '@/components/StatusBadges';
+import { AppShell } from '@/components/navigation/AppShell';
+import { RoleBadge } from '@/components/operational/StatusBadges';
+import { Button } from '@/components/ui/Button';
+import { SelectInput } from '@/components/ui/FormControls';
+import { ClayCard, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
@@ -61,7 +64,7 @@ export default function RbacAdminPage() {
       }
       setUsers(u);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memuat data RBAC');
+      setError(err instanceof Error ? err.message : 'Failed to load RBAC matrix');
     }
   }, [canReadRbac]);
 
@@ -116,9 +119,9 @@ export default function RbacAdminPage() {
         next.delete(roleCode);
         return next;
       });
-      setMessage(`Permission untuk role ${ROLE_META[roleCode].label} berhasil disimpan.`);
+      setMessage(`Updated permissions for ${ROLE_META[roleCode].label}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan permission');
+      setError(err instanceof Error ? err.message : 'Failed to save permissions');
     } finally {
       setSavingRole(null);
     }
@@ -138,9 +141,9 @@ export default function RbacAdminPage() {
         body: JSON.stringify({ role: newRole, isActive }),
       });
       await loadData();
-      setMessage(`Akun ${targetUser.email} diperbarui.`);
+      setMessage(`Updated account ${targetUser.email}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memperbarui akun');
+      setError(err instanceof Error ? err.message : 'Failed to update account');
     } finally {
       setBusyUserId(null);
     }
@@ -149,81 +152,84 @@ export default function RbacAdminPage() {
   if (isLoading || !user) return null;
 
   return (
-    <AppShell>
-      <div className="mb-6 flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-mc-soft text-mc-deep ring-1 ring-mc-border">
-          <KeyRound className="h-5 w-5 text-mc-primary" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold text-mc-text">
-            RBAC 6+1 Public &amp; Manajemen Akun
-          </h1>
-          <p className="text-sm text-mc-text-muted">
-            Super Admin · Admin · Supervisor · Foreman · Leader Technician · Technician · Guest (Public)
-          </p>
-        </div>
+    <AppShell breadcrumb="RBAC & Accounts">
+      <div className="mb-6">
+        <h1 className="text-[28px] font-bold leading-tight tracking-tight text-mc-text">
+          RBAC 6+1 Access Control &amp; Accounts
+        </h1>
+        <p className="mt-1 text-sm text-mc-text-secondary">
+          Super Admin · Admin · Supervisor · Foreman · Leader Technician · Technician · Guest (Public)
+        </p>
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
+        <div
+          role="alert"
+          className="mb-4 rounded-ctrl border border-status-critical-border bg-status-critical-bg px-4 py-3 text-xs font-medium text-status-critical"
+        >
           {error}
         </div>
       )}
       {message && (
-        <div className="mb-4 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300">
+        <div
+          role="status"
+          className="mb-4 rounded-ctrl border border-status-success-border bg-status-success-bg px-4 py-3 text-xs font-medium text-status-success"
+        >
           {message}
         </div>
       )}
 
-      {/* 6+1 Role Summary Cards */}
+      {/* Claymorphic 6+1 Role Summary Cards */}
       {matrix && (
         <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {matrix.roles.map((r) => (
-            <div
-              key={r.code}
-              className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm"
-            >
+            <ClayCard key={r.code} className="p-4">
               <div className="flex items-center justify-between gap-2">
                 <RoleBadge role={r.code} />
-                <span className="font-mono text-[11px] text-mc-text-muted">
-                  Lv.{r.level} · {r.userCount} user
+                <span className="font-mono text-[11px] font-semibold text-mc-text-secondary tabular-nums">
+                  Lv.{r.level} · {r.userCount} users
                 </span>
               </div>
-              <p className="mt-2 text-xs text-mc-text-secondary">{r.description}</p>
-            </div>
+              <p className="mt-2 text-xs leading-relaxed text-mc-text-secondary">
+                {r.description}
+              </p>
+            </ClayCard>
           ))}
         </div>
       )}
 
-      {/* Interactive Permission Matrix */}
+      {/* Dense Opaque Permission Matrix */}
       {matrix && (
-        <div className="mb-8 overflow-hidden rounded-xl border border-mc-border bg-mc-surface shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-mc-border px-5 py-4">
+        <Panel className="mb-8 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-mc-border bg-mc-secondary/45 px-5 py-4">
             <div>
-              <h2 className="text-sm font-bold text-mc-deep">
-                Matriks Permission (6+1 Role)
+              <h2 className="text-base font-semibold text-mc-text">
+                Permission Matrix (6+1 Roles)
               </h2>
-              <p className="text-xs text-mc-text-muted">
+              <p className="text-xs text-mc-text-secondary">
                 {canWriteRbac
-                  ? 'Klik centang untuk mengubah hak akses role secara dinamis (Super Admin terkunci penuh).'
-                  : 'Mode hanya-baca — hanya Super Admin yang dapat memodifikasi matriks permission.'}
+                  ? 'Toggle switches to adjust role permissions dynamically. Super Admin retains full access.'
+                  : 'Read-only view — only Super Admin can modify role permissions.'}
               </p>
             </div>
 
             {canWriteRbac && dirtyRoles.size > 0 && (
               <div className="flex flex-wrap gap-2">
                 {Array.from(dirtyRoles).map((rc) => (
-                  <button
+                  <Button
                     key={rc}
+                    variant="primary"
+                    size="sm"
                     disabled={savingRole === rc}
                     onClick={() => saveRolePermissions(rc as RoleCode)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-mc-primary-hover disabled:opacity-60"
                   >
-                    <Save className="h-3.5 w-3.5" />
-                    {savingRole === rc
-                      ? 'Menyimpan...'
-                      : `Simpan ${ROLE_META[rc as RoleCode]?.label ?? rc}`}
-                  </button>
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {savingRole === rc
+                        ? 'Saving...'
+                        : `Save ${ROLE_META[rc as RoleCode]?.label ?? rc}`}
+                    </span>
+                  </Button>
                 ))}
               </div>
             )}
@@ -231,16 +237,18 @@ export default function RbacAdminPage() {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-mc-border bg-mc-subtle/70 text-mc-deep">
+              <thead className="border-b border-mc-border bg-mc-secondary/70 text-mc-text-secondary">
                 <tr>
-                  <th className="min-w-[220px] px-4 py-3 font-semibold">Modul / Permission</th>
+                  <th className="min-w-[220px] px-4 py-3 font-semibold uppercase tracking-wider">
+                    Module / Permission
+                  </th>
                   {matrix.roles.map((r) => (
                     <th key={r.code} className="px-3 py-3 text-center">
                       <div className="flex flex-col items-center gap-1">
                         <RoleBadge role={r.code} />
                         {r.code === RoleCode.SUPER_ADMIN && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] text-mc-text-muted">
-                            <Lock className="h-2.5 w-2.5" /> Full
+                          <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-mc-text-secondary">
+                            <Lock className="h-2.5 w-2.5" aria-hidden="true" /> Full
                           </span>
                         )}
                       </div>
@@ -248,18 +256,18 @@ export default function RbacAdminPage() {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-mc-border/60">
+              <tbody className="divide-y divide-mc-border">
                 {groupedPermissions.map(([moduleName, perms]) =>
                   perms.map((perm, idx) => (
-                    <tr key={perm.code} className="hover:bg-mc-hover/50">
+                    <tr key={perm.code} className="hover:bg-mc-secondary/35">
                       <td className="px-4 py-2.5">
                         {idx === 0 && (
-                          <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-mc-primary">
+                          <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-mc-accent">
                             {moduleName}
                           </div>
                         )}
                         <div className="font-semibold text-mc-text">{perm.label}</div>
-                        <div className="font-mono text-[10px] text-mc-text-muted">
+                        <div className="font-mono text-[10px] text-mc-text-secondary">
                           {perm.code}
                         </div>
                       </td>
@@ -273,16 +281,18 @@ export default function RbacAdminPage() {
                           <td key={r.code} className="px-3 py-2.5 text-center">
                             <button
                               type="button"
+                              role="switch"
+                              aria-checked={checked}
+                              aria-label={`${ROLE_META[r.code].label} ${perm.code}`}
                               disabled={disabled}
                               onClick={() => togglePermission(r.code, perm.code)}
-                              className={`inline-flex h-6 w-6 items-center justify-center rounded border transition ${
+                              className={`inline-flex h-6 w-6 items-center justify-center rounded-ctrl border transition ${
                                 checked
-                                  ? 'border-mc-primary bg-mc-primary text-white shadow-sm'
-                                  : 'border-mc-border bg-mc-bg text-transparent'
-                              } ${disabled ? 'cursor-default opacity-80' : 'hover:border-mc-deep'}`}
-                              title={`${ROLE_META[r.code].label} — ${perm.code}`}
+                                  ? 'tactile-btn-primary'
+                                  : 'tactile-input text-transparent'
+                              } ${disabled ? 'cursor-default opacity-75' : ''}`}
                             >
-                              <Check className="h-3.5 w-3.5" />
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
                           </td>
                         );
@@ -293,57 +303,60 @@ export default function RbacAdminPage() {
               </tbody>
             </table>
           </div>
-        </div>
+        </Panel>
       )}
 
       {/* User Account & Role Assignment Table */}
-      <div className="overflow-hidden rounded-xl border border-mc-border bg-mc-surface shadow-sm">
-        <div className="flex items-center gap-2 border-b border-mc-border px-5 py-4">
-          <Users className="h-4 w-4 text-mc-primary" />
-          <h2 className="text-sm font-bold text-mc-deep">
-            Akun Pengguna Terdaftar ({users.length})
+      <Panel className="overflow-hidden">
+        <div className="flex items-center gap-2 border-b border-mc-border bg-mc-secondary/45 px-5 py-4">
+          <Users className="h-4 w-4 text-mc-accent" aria-hidden="true" />
+          <h2 className="text-base font-semibold text-mc-text">
+            Registered Accounts
           </h2>
+          <span className="font-mono text-xs text-mc-text-secondary tabular-nums">
+            ({users.length})
+          </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-mc-border bg-mc-subtle/70 uppercase tracking-wider text-mc-deep">
+            <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
               <tr>
-                <th className="px-4 py-3 font-semibold">Pengguna</th>
-                <th className="px-4 py-3 font-semibold">Tautan Karyawan</th>
-                <th className="px-4 py-3 font-semibold">Role RBAC</th>
-                <th className="px-4 py-3 font-semibold">Status Akun</th>
+                <th className="px-4 py-3 font-semibold">User</th>
+                <th className="px-4 py-3 font-semibold">Linked Employee</th>
+                <th className="px-4 py-3 font-semibold">RBAC Role</th>
+                <th className="px-4 py-3 font-semibold">Account Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-mc-border/60">
+            <tbody className="divide-y divide-mc-border">
               {users.map((u) => {
                 const lockedSuperAdmin =
                   u.role === RoleCode.SUPER_ADMIN &&
                   user.role !== RoleCode.SUPER_ADMIN;
                 return (
-                  <tr key={u.id} className="hover:bg-mc-hover/50">
+                  <tr key={u.id} className="hover:bg-mc-secondary/35">
                     <td className="px-4 py-3">
                       <div className="font-semibold text-mc-text">{u.fullName}</div>
-                      <div className="text-[11px] text-mc-text-muted">{u.email}</div>
+                      <div className="text-[11px] text-mc-text-secondary">{u.email}</div>
                     </td>
                     <td className="px-4 py-3 text-mc-text-secondary">
                       {u.employee ? (
                         <div>
-                          <span className="font-mono font-bold text-mc-primary">
+                          <span className="font-mono font-bold text-mc-accent tabular-nums">
                             {u.employee.employeeCode}
                           </span>{' '}
                           · {u.employee.positionTitle || '—'}
-                          <div className="text-[11px] text-mc-text-muted">
+                          <div className="text-[11px] text-mc-text-secondary">
                             {u.employee.departmentName || ''}
                           </div>
                         </div>
                       ) : (
-                        <span className="text-mc-text-muted">Belum tertaut</span>
+                        <span>Not linked</span>
                       )}
                     </td>
                     <td className="px-4 py-3">
                       {canWriteUsers && !lockedSuperAdmin ? (
-                        <select
+                        <SelectInput
                           disabled={busyUserId === u.id}
                           value={u.role}
                           onChange={(e) =>
@@ -353,7 +366,8 @@ export default function RbacAdminPage() {
                               u.isActive ?? true,
                             )
                           }
-                          className="rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text focus:border-mc-primary focus:outline-none"
+                          aria-label={`Role for ${u.email}`}
+                          className="w-44 py-1.5 text-xs"
                         >
                           {Object.values(RoleCode).map((rc) => (
                             <option
@@ -367,7 +381,7 @@ export default function RbacAdminPage() {
                               {ROLE_META[rc].label}
                             </option>
                           ))}
-                        </select>
+                        </SelectInput>
                       ) : (
                         <RoleBadge role={u.role} />
                       )}
@@ -375,21 +389,22 @@ export default function RbacAdminPage() {
                     <td className="px-4 py-3">
                       {canWriteUsers && !lockedSuperAdmin && u.id !== user.id ? (
                         <button
+                          type="button"
                           disabled={busyUserId === u.id}
                           onClick={() =>
                             handleUpdateUser(u, u.role, !(u.isActive ?? true))
                           }
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          className={`rounded-ctrl border px-2.5 py-1 text-[11px] font-semibold transition ${
                             u.isActive
-                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
-                              : 'border-mc-border bg-mc-subtle text-mc-text-muted'
+                              ? 'border-status-success-border bg-status-success-bg text-status-success'
+                              : 'border-status-neutral-border bg-status-neutral-bg text-status-neutral'
                           }`}
                         >
-                          {u.isActive ? 'Aktif' : 'Nonaktif'}
+                          {u.isActive ? 'Active' : 'Disabled'}
                         </button>
                       ) : (
-                        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                          {u.isActive ? 'Aktif' : 'Nonaktif'}
+                        <span className="inline-flex items-center rounded-ctrl border border-status-success-border bg-status-success-bg px-2 py-0.5 text-[11px] font-semibold text-status-success">
+                          {u.isActive ? 'Active' : 'Disabled'}
                         </span>
                       )}
                     </td>
@@ -399,7 +414,7 @@ export default function RbacAdminPage() {
             </tbody>
           </table>
         </div>
-      </div>
+      </Panel>
     </AppShell>
   );
 }

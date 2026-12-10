@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <defs>
-    <linearGradient id="mcBlue" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2196F3"/>
-      <stop offset="100%" stop-color="#0D47A1"/>
+    <linearGradient id="mcIndustrial" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2478D4"/>
+      <stop offset="100%" stop-color="#172333"/>
     </linearGradient>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#mcBlue)"/>
-  <rect x="12" y="12" width="104" height="104" rx="20" stroke="#90CAF9" stroke-width="4" stroke-opacity="0.7"/>
-  <path d="M36 88V40h13l15 24 15-24h13v48H79V62L64 84 49 62v26H36z" fill="#FFFFFF"/>
-  <circle cx="96" cy="32" r="8" fill="#E3F2FD"/>
+  <rect width="128" height="128" rx="24" fill="url(#mcIndustrial)"/>
+  <rect x="10" y="10" width="108" height="108" rx="16" stroke="#66AFFF" stroke-width="3" stroke-opacity="0.55"/>
+  <path d="M36 88V40h13l15 24 15-24h13v48H79V62L64 84 49 62v26H36z" fill="#F0F4F8"/>
+  <rect x="89" y="25" width="14" height="14" rx="4" fill="#66AFFF"/>
 </svg>

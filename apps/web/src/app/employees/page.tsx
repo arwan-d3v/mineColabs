@@ -12,7 +12,6 @@ import {
   Search,
   UserPlus,
   Users,
-  X,
 } from 'lucide-react';
 import {
   DepartmentDto,
@@ -27,8 +26,14 @@ import {
   SectionDto,
   SiteDto,
 } from '@minecolabs/shared';
-import { AppShell } from '@/components/AppShell';
-import { EmploymentStatusBadge, RoleBadge } from '@/components/StatusBadges';
+import { AppShell } from '@/components/navigation/AppShell';
+import {
+  EmploymentStatusBadge,
+  RoleBadge,
+} from '@/components/operational/StatusBadges';
+import { Button } from '@/components/ui/Button';
+import { FieldLabel, SelectInput, TextInput } from '@/components/ui/FormControls';
+import { ClayCard, GlassModal, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
@@ -36,12 +41,12 @@ type TabKey = 'directory' | 'orgchart' | 'structure';
 
 function OrgNodeCard({ node, depth = 0 }: { node: OrgTreeNodeDto; depth?: number }) {
   return (
-    <div className={depth > 0 ? 'ml-6 border-l-2 border-mc-border-strong/50 pl-4 pt-2' : 'pt-2'}>
-      <div className="rounded-xl border border-mc-border bg-mc-surface p-3.5 shadow-sm transition hover:border-mc-primary">
+    <div className={depth > 0 ? 'ml-6 border-l-2 border-mc-border-strong pl-4 pt-2.5' : 'pt-2.5'}>
+      <ClayCard className="p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-bold text-mc-primary">
+              <span className="font-mono text-xs font-bold text-mc-accent tabular-nums">
                 {node.employeeCode}
               </span>
               <span className="text-sm font-semibold text-mc-text">{node.fullName}</span>
@@ -49,27 +54,27 @@ function OrgNodeCard({ node, depth = 0 }: { node: OrgTreeNodeDto; depth?: number
               <EmploymentStatusBadge status={node.employmentStatus} />
             </div>
             <div className="mt-1 text-xs text-mc-text-secondary">
-              {node.positionTitle || 'Tanpa Jabatan'}
+              {node.positionTitle || 'Unassigned Position'}
               {node.departmentName ? ` · ${node.departmentName}` : ''}
               {node.sectionName ? ` / ${node.sectionName}` : ''}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-mc-text-secondary">
+          <div className="flex items-center gap-2 text-xs">
             {node.workPatternLabel && (
-              <span className="rounded border border-mc-border bg-mc-subtle px-2 py-0.5 font-mono font-medium text-mc-deep">
-                Pola {node.workPatternLabel}
+              <span className="rounded-ctrl border border-mc-border bg-mc-secondary px-2 py-0.5 font-mono text-[11px] font-semibold text-mc-text tabular-nums">
+                Cycle {node.workPatternLabel}
               </span>
             )}
             {node.isOnCallEligible && (
-              <span className="inline-flex items-center gap-1 rounded border border-mc-primary/40 bg-mc-soft px-2 py-0.5 font-medium text-mc-deep">
-                <PhoneCall className="h-3 w-3 text-mc-primary" />
+              <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-info-border bg-status-info-bg px-2 py-0.5 text-[11px] font-semibold text-status-info">
+                <PhoneCall className="h-3 w-3" aria-hidden="true" />
                 On-Call
               </span>
             )}
           </div>
         </div>
-      </div>
+      </ClayCard>
 
       {node.children.length > 0 && (
         <div className="mt-1 space-y-1">
@@ -179,7 +184,7 @@ export default function EmployeesOrgPage() {
       setSections(sec);
       setPositions(pos);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memuat data karyawan & organisasi');
+      setError(err instanceof Error ? err.message : 'Failed to load workforce data');
     } finally {
       setLoading(false);
     }
@@ -283,7 +288,7 @@ export default function EmployeesOrgPage() {
       setShowEmpModal(false);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan data karyawan');
+      setError(err instanceof Error ? err.message : 'Failed to save employee record');
     } finally {
       setSaving(false);
     }
@@ -300,7 +305,7 @@ export default function EmployeesOrgPage() {
       reset();
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menambahkan entitas struktural');
+      setError(err instanceof Error ? err.message : 'Failed to add structural entity');
     }
   };
 
@@ -310,166 +315,188 @@ export default function EmployeesOrgPage() {
     ? sections.filter((s) => s.departmentId === departmentId)
     : sections;
 
-  const inputClass =
-    'w-full rounded-lg border border-mc-border bg-mc-bg px-3 py-2 text-mc-text placeholder-mc-text-muted focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20';
-
   return (
-    <AppShell>
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <AppShell breadcrumb="Employees & Org">
+      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-bold text-mc-text">
-            Manajemen Karyawan &amp; Struktural
+          <h1 className="text-[28px] font-bold leading-tight tracking-tight text-mc-text">
+            Workforce &amp; Organizational Structure
           </h1>
-          <p className="text-sm text-mc-text-muted">
-            Direktori personel, hierarki atasan (Org Chart), pola shift (5:2 / 6:1), dan master struktural
+          <p className="mt-1 text-sm text-mc-text-secondary">
+            Personnel directory, reporting org chart, shift patterns (5:2 / 6:1), and structural master entities
           </p>
         </div>
 
         {canWriteEmployees && (
-          <button
-            onClick={openCreateModal}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-mc-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-mc-primary-hover"
-          >
-            <UserPlus className="h-4 w-4" />
-            Tambah Karyawan
-          </button>
+          <Button variant="primary" onClick={openCreateModal}>
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            <span>Add Employee</span>
+          </Button>
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="mb-5 flex flex-wrap gap-2 border-b border-mc-border pb-3">
+      {/* Tactile Tab Controls */}
+      <div
+        role="tablist"
+        aria-label="Workforce management sections"
+        className="mb-5 flex flex-wrap gap-2 border-b border-mc-border pb-3"
+      >
         {canReadEmployees && (
           <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'directory'}
             onClick={() => setTab('directory')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-ctrl px-3.5 py-2 text-xs font-semibold transition ${
               tab === 'directory'
-                ? 'bg-mc-primary text-white shadow-sm'
-                : 'border border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep'
+                ? 'tactile-btn-primary'
+                : 'tactile-btn-secondary text-mc-text-secondary hover:text-mc-text'
             }`}
           >
-            <Users className="h-3.5 w-3.5" />
-            Direktori Karyawan ({employees.length})
+            <Users className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Directory ({employees.length})</span>
           </button>
         )}
         {canReadOrg && (
           <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'orgchart'}
             onClick={() => setTab('orgchart')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-ctrl px-3.5 py-2 text-xs font-semibold transition ${
               tab === 'orgchart'
-                ? 'bg-mc-primary text-white shadow-sm'
-                : 'border border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep'
+                ? 'tactile-btn-primary'
+                : 'tactile-btn-secondary text-mc-text-secondary hover:text-mc-text'
             }`}
           >
-            <GitBranch className="h-3.5 w-3.5" />
-            Struktur Organisasi (Org Chart)
+            <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Org Chart</span>
           </button>
         )}
         {canReadOrg && (
           <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'structure'}
             onClick={() => setTab('structure')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-ctrl px-3.5 py-2 text-xs font-semibold transition ${
               tab === 'structure'
-                ? 'bg-mc-primary text-white shadow-sm'
-                : 'border border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep'
+                ? 'tactile-btn-primary'
+                : 'tactile-btn-secondary text-mc-text-secondary hover:text-mc-text'
             }`}
           >
-            <Building2 className="h-3.5 w-3.5" />
-            Master Struktural (Site / Dept / Section / Jabatan)
+            <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Master Structure</span>
           </button>
         )}
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
+        <div
+          role="alert"
+          className="mb-4 rounded-ctrl border border-status-critical-border bg-status-critical-bg px-4 py-3 text-xs font-medium text-status-critical"
+        >
           {error}
         </div>
       )}
 
-      {/* TAB 1: Employee Directory */}
+      {/* TAB 1: Dense Opaque Employee Directory Table */}
       {tab === 'directory' && canReadEmployees && (
         <div className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-mc-text-muted" />
-              <input
+              <Search
+                className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-mc-text-secondary"
+                aria-hidden="true"
+              />
+              <TextInput
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari NIK, nama karyawan, atau email..."
-                className="w-full rounded-lg border border-mc-border bg-mc-surface py-2 pl-9 pr-3 text-xs text-mc-text placeholder-mc-text-muted focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
+                placeholder="Search NIK, employee name, or email..."
+                aria-label="Search employees"
+                className="pl-9 text-xs"
               />
             </div>
 
-            <select
+            <SelectInput
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="rounded-lg border border-mc-border bg-mc-surface px-3 py-2 text-xs text-mc-text focus:border-mc-primary focus:outline-none"
+              aria-label="Filter by department"
+              className="sm:w-56 text-xs"
             >
-              <option value="">Semua Departemen</option>
+              <option value="">All Departments</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.code} — {d.name}
                 </option>
               ))}
-            </select>
+            </SelectInput>
 
-            <select
+            <SelectInput
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-mc-border bg-mc-surface px-3 py-2 text-xs text-mc-text focus:border-mc-primary focus:outline-none"
+              aria-label="Filter by employment status"
+              className="sm:w-44 text-xs"
             >
-              <option value="">Semua Status</option>
+              <option value="">All Statuses</option>
               {Object.values(EmploymentStatus).map((st) => (
                 <option key={st} value={st}>
                   {st}
                 </option>
               ))}
-            </select>
+            </SelectInput>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-mc-border bg-mc-surface shadow-sm">
+          <Panel className="overflow-hidden">
             {loading ? (
-              <div className="p-8 text-center text-sm text-mc-text-muted">Memuat karyawan...</div>
+              <div className="p-8 text-center text-sm text-mc-text-secondary">
+                Loading workforce directory...
+              </div>
             ) : employees.length === 0 ? (
-              <div className="p-8 text-center text-sm text-mc-text-muted">
-                Belum ada karyawan yang cocok dengan filter.
+              <div className="p-8 text-center text-sm text-mc-text-secondary">
+                No personnel match the current filter.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-mc-border bg-mc-subtle/70 uppercase tracking-wider text-mc-deep">
+                  <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
                     <tr>
-                      <th className="px-4 py-3 font-semibold">NIK &amp; Nama</th>
-                      <th className="px-4 py-3 font-semibold">Struktural</th>
-                      <th className="px-4 py-3 font-semibold">Atasan Langsung</th>
+                      <th className="px-4 py-3 font-semibold">NIK &amp; Employee</th>
+                      <th className="px-4 py-3 font-semibold">Placement</th>
+                      <th className="px-4 py-3 font-semibold">Direct Supervisor</th>
                       <th className="px-4 py-3 font-semibold">Shift &amp; On-Call</th>
-                      <th className="px-4 py-3 font-semibold">Akun &amp; RBAC</th>
+                      <th className="px-4 py-3 font-semibold">Account &amp; RBAC</th>
                       <th className="px-4 py-3 font-semibold">Status</th>
-                      {canWriteEmployees && <th className="px-4 py-3 text-right font-semibold">Aksi</th>}
+                      {canWriteEmployees && (
+                        <th className="px-4 py-3 text-right font-semibold">Action</th>
+                      )}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-mc-border/60">
+                  <tbody className="divide-y divide-mc-border">
                     {employees.map((emp) => (
-                      <tr key={emp.id} className="hover:bg-mc-hover/60">
+                      <tr key={emp.id} className="hover:bg-mc-secondary/40">
                         <td className="px-4 py-3">
-                          <div className="font-mono font-bold text-mc-primary">
+                          <div className="font-mono font-bold text-mc-accent tabular-nums">
                             {emp.employeeCode}
                           </div>
                           <div className="font-semibold text-mc-text">{emp.fullName}</div>
-                          <div className="text-[11px] text-mc-text-muted">
+                          <div className="text-[11px] text-mc-text-secondary">
                             {emp.email || emp.phone || '—'}
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-medium text-mc-text">
+                          <div className="font-semibold text-mc-text">
                             {emp.position?.title ?? '—'}
                           </div>
                           <div className="text-[11px] text-mc-text-secondary">
-                            {emp.department?.name ?? 'Tanpa Dept'}
+                            {emp.department?.name ?? 'No Department'}
                             {emp.section ? ` / ${emp.section.name}` : ''}
                           </div>
                           {emp.site && (
-                            <div className="text-[11px] text-mc-text-muted">{emp.site.name}</div>
+                            <div className="text-[11px] text-mc-text-secondary">
+                              {emp.site.name}
+                            </div>
                           )}
                         </td>
                         <td className="px-4 py-3 text-mc-text-secondary">
@@ -478,21 +505,21 @@ export default function EmployeesOrgPage() {
                               <div className="font-medium text-mc-text">
                                 {emp.supervisor.fullName}
                               </div>
-                              <div className="font-mono text-[11px] text-mc-text-muted">
+                              <div className="font-mono text-[11px] text-mc-text-secondary tabular-nums">
                                 {emp.supervisor.employeeCode}
                               </div>
                             </div>
                           ) : (
-                            <span className="text-mc-text-muted">Top Level</span>
+                            <span>Top Level</span>
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-mono font-medium text-mc-text">
+                          <div className="font-mono font-medium text-mc-text tabular-nums">
                             {emp.workPatternLabel || '—'} · {emp.defaultShiftLabel || '—'}
                           </div>
                           {emp.isOnCallEligible && (
-                            <span className="mt-1 inline-flex items-center gap-1 rounded border border-mc-primary/40 bg-mc-soft px-1.5 py-0.5 text-[10px] font-semibold text-mc-deep">
-                              <PhoneCall className="h-2.5 w-2.5 text-mc-primary" />
+                            <span className="mt-1 inline-flex items-center gap-1 rounded-ctrl border border-status-info-border bg-status-info-bg px-1.5 py-0.5 text-[10px] font-semibold text-status-info">
+                              <PhoneCall className="h-2.5 w-2.5" aria-hidden="true" />
                               On-Call Eligible
                             </span>
                           )}
@@ -501,28 +528,30 @@ export default function EmployeesOrgPage() {
                           {emp.user ? (
                             <div className="space-y-1">
                               <RoleBadge role={emp.user.role} />
-                              <div className="text-[11px] text-mc-text-muted">
-                                {emp.user.isActive ? 'Akun Aktif' : 'Akun Nonaktif'}
+                              <div className="text-[11px] text-mc-text-secondary">
+                                {emp.user.isActive ? 'Account Active' : 'Account Disabled'}
                               </div>
                             </div>
                           ) : (
-                            <span className="text-mc-text-muted">Tanpa Login</span>
+                            <span className="text-mc-text-secondary">No Login</span>
                           )}
                         </td>
                         <td className="px-4 py-3">
                           <EmploymentStatusBadge status={emp.employmentStatus} />
-                          <div className="mt-1 text-[10px] text-mc-text-muted">
+                          <div className="mt-1 font-mono text-[10px] text-mc-text-secondary">
                             {emp.employmentType}
                           </div>
                         </td>
                         {canWriteEmployees && (
                           <td className="px-4 py-3 text-right">
-                            <button
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => openEditModal(emp)}
-                              className="rounded-lg border border-mc-border bg-mc-surface px-2.5 py-1 text-[11px] font-semibold text-mc-deep transition hover:border-mc-primary hover:bg-mc-soft"
+                              className="px-2.5 py-1 text-[11px]"
                             >
                               Edit
-                            </button>
+                            </Button>
                           </td>
                         )}
                       </tr>
@@ -531,25 +560,25 @@ export default function EmployeesOrgPage() {
                 </table>
               </div>
             )}
-          </div>
+          </Panel>
         </div>
       )}
 
       {/* TAB 2: Reporting Org Chart */}
       {tab === 'orgchart' && canReadOrg && (
-        <div className="rounded-xl border border-mc-border bg-mc-subtle/35 p-5 shadow-sm">
+        <Panel className="bg-mc-secondary/35 p-5">
           <div className="mb-3">
-            <h2 className="text-sm font-bold text-mc-deep">
-              Hierarki Pelaporan Struktural (Org Tree)
+            <h2 className="text-base font-semibold text-mc-text">
+              Structural Reporting Tree
             </h2>
-            <p className="text-xs text-mc-text-muted">
-              Menampilkan alur komando dan approval dari pimpinan hingga teknisi lapangan
+            <p className="text-xs text-mc-text-secondary">
+              Command and approval hierarchy from leadership through field technicians
             </p>
           </div>
 
           {tree.length === 0 ? (
-            <div className="py-8 text-center text-sm text-mc-text-muted">
-              Belum ada data hierarki karyawan.
+            <div className="py-8 text-center text-sm text-mc-text-secondary">
+              No employee reporting tree data available.
             </div>
           ) : (
             <div className="space-y-3">
@@ -558,29 +587,32 @@ export default function EmployeesOrgPage() {
               ))}
             </div>
           )}
-        </div>
+        </Panel>
       )}
 
-      {/* TAB 3: Master Structural Data */}
+      {/* TAB 3: Master Structural Panels */}
       {tab === 'structure' && canReadOrg && (
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Sites */}
-          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-mc-deep">
-              <MapPin className="h-4 w-4 text-mc-primary" />
-              Sites ({sites.length})
+          <Panel className="p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-mc-text">
+              <MapPin className="h-4 w-4 text-mc-accent" aria-hidden="true" />
+              <span>Sites</span>
+              <span className="font-mono text-xs text-mc-text-secondary tabular-nums">
+                ({sites.length})
+              </span>
             </h2>
             <div className="mb-4 space-y-2">
               {sites.map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between rounded-lg border border-mc-border bg-mc-subtle/40 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-ctrl border border-mc-border bg-mc-secondary/45 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-bold text-mc-primary">{s.code}</span>{' '}
+                    <span className="font-mono font-bold text-mc-accent">{s.code}</span>{' '}
                     <span className="font-medium text-mc-text">{s.name}</span>
                   </div>
-                  <span className="text-[11px] text-mc-text-muted">
+                  <span className="font-mono text-[11px] text-mc-text-secondary tabular-nums">
                     {s._count?.employees ?? 0} emp
                   </span>
                 </div>
@@ -601,49 +633,52 @@ export default function EmployeesOrgPage() {
                 }}
                 className="flex gap-2"
               >
-                <input
+                <TextInput
                   required
                   value={newSiteCode}
                   onChange={(e) => setNewSiteCode(e.target.value)}
-                  placeholder="Kode (PIT-SOUTH)"
-                  className="w-32 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
+                  placeholder="Code (PIT-SOUTH)"
+                  className="w-32 py-1.5 text-xs"
                 />
-                <input
+                <TextInput
                   required
                   value={newSiteName}
                   onChange={(e) => setNewSiteName(e.target.value)}
-                  placeholder="Nama Site"
-                  className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
+                  placeholder="Site Name"
+                  className="flex-1 py-1.5 text-xs"
                 />
-                <button className="rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-mc-primary-hover">
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+                <Button type="submit" variant="primary" size="sm" aria-label="Add site">
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
               </form>
             )}
-          </div>
+          </Panel>
 
           {/* Departments */}
-          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-mc-deep">
-              <Building2 className="h-4 w-4 text-mc-primary" />
-              Departemen ({departments.length})
+          <Panel className="p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-mc-text">
+              <Building2 className="h-4 w-4 text-mc-accent" aria-hidden="true" />
+              <span>Departments</span>
+              <span className="font-mono text-xs text-mc-text-secondary tabular-nums">
+                ({departments.length})
+              </span>
             </h2>
             <div className="mb-4 space-y-2">
               {departments.map((d) => (
                 <div
                   key={d.id}
-                  className="flex items-center justify-between rounded-lg border border-mc-border bg-mc-subtle/40 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-ctrl border border-mc-border bg-mc-secondary/45 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-bold text-mc-primary">{d.code}</span>{' '}
+                    <span className="font-mono font-bold text-mc-accent">{d.code}</span>{' '}
                     <span className="font-medium text-mc-text">{d.name}</span>
                     {d.headEmployee && (
-                      <div className="text-[11px] text-mc-text-muted">
+                      <div className="text-[11px] text-mc-text-secondary">
                         Head: {d.headEmployee.fullName}
                       </div>
                     )}
                   </div>
-                  <span className="text-[11px] text-mc-text-muted">
+                  <span className="font-mono text-[11px] text-mc-text-secondary tabular-nums">
                     {d._count?.employees ?? 0} emp
                   </span>
                 </div>
@@ -669,24 +704,24 @@ export default function EmployeesOrgPage() {
                 }}
                 className="flex flex-wrap gap-2"
               >
-                <input
+                <TextInput
                   required
                   value={newDeptCode}
                   onChange={(e) => setNewDeptCode(e.target.value)}
-                  placeholder="Kode (OPS-PIT)"
-                  className="w-28 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
+                  placeholder="Code (OPS-PIT)"
+                  className="w-28 py-1.5 text-xs"
                 />
-                <input
+                <TextInput
                   required
                   value={newDeptName}
                   onChange={(e) => setNewDeptName(e.target.value)}
-                  placeholder="Nama Departemen"
-                  className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
+                  placeholder="Department Name"
+                  className="flex-1 py-1.5 text-xs"
                 />
-                <select
+                <SelectInput
                   value={newDeptSiteId}
                   onChange={(e) => setNewDeptSiteId(e.target.value)}
-                  className="rounded-lg border border-mc-border bg-mc-bg px-2 py-1.5 text-xs text-mc-text"
+                  className="w-28 py-1.5 text-xs"
                 >
                   <option value="">Site...</option>
                   {sites.map((s) => (
@@ -694,36 +729,39 @@ export default function EmployeesOrgPage() {
                       {s.code}
                     </option>
                   ))}
-                </select>
-                <button className="rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-mc-primary-hover">
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+                </SelectInput>
+                <Button type="submit" variant="primary" size="sm" aria-label="Add department">
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
               </form>
             )}
-          </div>
+          </Panel>
 
           {/* Sections / Crews */}
-          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-mc-deep">
-              <Layers className="h-4 w-4 text-mc-primary" />
-              Sections / Crews ({sections.length})
+          <Panel className="p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-mc-text">
+              <Layers className="h-4 w-4 text-mc-accent" aria-hidden="true" />
+              <span>Sections / Crews</span>
+              <span className="font-mono text-xs text-mc-text-secondary tabular-nums">
+                ({sections.length})
+              </span>
             </h2>
             <div className="mb-4 space-y-2">
               {sections.map((sec) => (
                 <div
                   key={sec.id}
-                  className="flex items-center justify-between rounded-lg border border-mc-border bg-mc-subtle/40 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-ctrl border border-mc-border bg-mc-secondary/45 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-bold text-mc-primary">{sec.code}</span>{' '}
+                    <span className="font-mono font-bold text-mc-accent">{sec.code}</span>{' '}
                     <span className="font-medium text-mc-text">{sec.name}</span>
                     {sec.department && (
-                      <div className="text-[11px] text-mc-text-muted">
+                      <div className="text-[11px] text-mc-text-secondary">
                         Dept: {sec.department.name}
                       </div>
                     )}
                   </div>
-                  <span className="text-[11px] text-mc-text-muted">
+                  <span className="font-mono text-[11px] text-mc-text-secondary tabular-nums">
                     {sec._count?.employees ?? 0} emp
                   </span>
                 </div>
@@ -749,57 +787,60 @@ export default function EmployeesOrgPage() {
                 }}
                 className="flex flex-wrap gap-2"
               >
-                <input
+                <TextInput
                   required
                   value={newSecCode}
                   onChange={(e) => setNewSecCode(e.target.value)}
-                  placeholder="Kode (CREW-B)"
-                  className="w-28 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
+                  placeholder="Code (CREW-B)"
+                  className="w-28 py-1.5 text-xs"
                 />
-                <input
+                <TextInput
                   required
                   value={newSecName}
                   onChange={(e) => setNewSecName(e.target.value)}
-                  placeholder="Nama Section/Crew"
-                  className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
+                  placeholder="Section / Crew Name"
+                  className="flex-1 py-1.5 text-xs"
                 />
-                <select
+                <SelectInput
                   required
                   value={newSecDeptId}
                   onChange={(e) => setNewSecDeptId(e.target.value)}
-                  className="rounded-lg border border-mc-border bg-mc-bg px-2 py-1.5 text-xs text-mc-text"
+                  className="w-32 py-1.5 text-xs"
                 >
-                  <option value="">Pilih Dept*</option>
+                  <option value="">Dept*</option>
                   {departments.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.code}
                     </option>
                   ))}
-                </select>
-                <button className="rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-mc-primary-hover">
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+                </SelectInput>
+                <Button type="submit" variant="primary" size="sm" aria-label="Add section">
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
               </form>
             )}
-          </div>
+          </Panel>
 
           {/* Positions */}
-          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-mc-deep">
-              <Users className="h-4 w-4 text-mc-primary" />
-              Jabatan Struktural ({positions.length})
+          <Panel className="p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-mc-text">
+              <Users className="h-4 w-4 text-mc-accent" aria-hidden="true" />
+              <span>Structural Positions</span>
+              <span className="font-mono text-xs text-mc-text-secondary tabular-nums">
+                ({positions.length})
+              </span>
             </h2>
             <div className="mb-4 space-y-2">
               {positions.map((pos) => (
                 <div
                   key={pos.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-mc-border bg-mc-subtle/40 px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-ctrl border border-mc-border bg-mc-secondary/45 px-3 py-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-bold text-mc-primary">{pos.code}</span>{' '}
+                    <span className="font-mono font-bold text-mc-accent">{pos.code}</span>{' '}
                     <span className="font-medium text-mc-text">{pos.title}</span>
-                    <span className="ml-2 text-[11px] text-mc-text-muted">
-                      Grade {pos.gradeLevel}
+                    <span className="ml-2 font-mono text-[11px] text-mc-text-secondary tabular-nums">
+                      G{pos.gradeLevel}
                     </span>
                   </div>
                   <RoleBadge role={pos.defaultRoleCode} />
@@ -826,369 +867,348 @@ export default function EmployeesOrgPage() {
                 }}
                 className="flex flex-wrap gap-2"
               >
-                <input
+                <TextInput
                   required
                   value={newPosCode}
                   onChange={(e) => setNewPosCode(e.target.value)}
-                  placeholder="Kode (POS-WELDER)"
-                  className="w-28 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
+                  placeholder="Code (POS-WLD)"
+                  className="w-28 py-1.5 text-xs"
                 />
-                <input
+                <TextInput
                   required
                   value={newPosTitle}
                   onChange={(e) => setNewPosTitle(e.target.value)}
-                  placeholder="Nama Jabatan"
-                  className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-2.5 py-1.5 text-xs text-mc-text"
+                  placeholder="Position Title"
+                  className="flex-1 py-1.5 text-xs"
                 />
-                <input
+                <TextInput
                   type="number"
                   min={1}
                   max={20}
                   value={newPosGrade}
                   onChange={(e) => setNewPosGrade(Number(e.target.value))}
-                  className="w-16 rounded-lg border border-mc-border bg-mc-bg px-2 py-1.5 text-xs text-mc-text"
+                  className="w-16 py-1.5 text-xs tabular-nums"
                   title="Grade Level"
                 />
-                <select
+                <SelectInput
                   value={newPosRole}
                   onChange={(e) => setNewPosRole(e.target.value as RoleCode)}
-                  className="rounded-lg border border-mc-border bg-mc-bg px-2 py-1.5 text-xs text-mc-text"
+                  className="w-36 py-1.5 text-xs"
                 >
                   {Object.values(RoleCode).map((rc) => (
                     <option key={rc} value={rc}>
                       {ROLE_META[rc].label}
                     </option>
                   ))}
-                </select>
-                <button className="rounded-lg bg-mc-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-mc-primary-hover">
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+                </SelectInput>
+                <Button type="submit" variant="primary" size="sm" aria-label="Add position">
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
               </form>
             )}
-          </div>
+          </Panel>
         </div>
       )}
 
-      {/* Create / Edit Employee Modal */}
-      {showEmpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-palette-navy/40 p-4 backdrop-blur-sm dark:bg-black/75">
-          <div className="my-6 w-full max-w-2xl rounded-2xl border border-mc-border bg-mc-surface p-6 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-mc-deep">
-                {editingEmp ? `Edit Karyawan — ${editingEmp.employeeCode}` : 'Tambah Karyawan Baru'}
-              </h2>
-              <button
-                onClick={() => setShowEmpModal(false)}
-                className="rounded-lg p-1 text-mc-text-muted hover:bg-mc-subtle hover:text-mc-deep"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      {/* Selective Liquid Glass Employee Modal */}
+      <GlassModal
+        open={showEmpModal}
+        onClose={() => setShowEmpModal(false)}
+        title={
+          editingEmp
+            ? `Edit Employee — ${editingEmp.employeeCode}`
+            : 'Register New Employee'
+        }
+        subtitle="Manage personnel identity, structural placement, shift cycle, and RBAC login"
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleSaveEmployee} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <FieldLabel htmlFor="emp-code">NIK / Employee Code*</FieldLabel>
+              <TextInput
+                id="emp-code"
+                required
+                disabled={Boolean(editingEmp)}
+                value={empCode}
+                onChange={(e) => setEmpCode(e.target.value)}
+                placeholder="MC-0009"
+                className="font-mono text-xs"
+              />
             </div>
+            <div className="sm:col-span-2">
+              <FieldLabel htmlFor="emp-name">Full Name*</FieldLabel>
+              <TextInput
+                id="emp-name"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Employee full name"
+                className="text-xs"
+              />
+            </div>
+          </div>
 
-            <form onSubmit={handleSaveEmployee} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    NIK / Employee Code*
-                  </label>
-                  <input
-                    required
-                    disabled={Boolean(editingEmp)}
-                    value={empCode}
-                    onChange={(e) => setEmpCode(e.target.value)}
-                    placeholder="MC-0009"
-                    className={`${inputClass} disabled:opacity-60`}
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Nama Lengkap*
-                  </label>
-                  <input
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Nama lengkap karyawan"
-                    className={inputClass}
-                  />
-                </div>
-              </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <FieldLabel htmlFor="emp-email">Email</FieldLabel>
+              <TextInput
+                id="emp-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@minecolabs.local"
+                className="text-xs"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="emp-phone">Phone Number</FieldLabel>
+              <TextInput
+                id="emp-phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+62 812-xxxx-xxxx"
+                className="text-xs"
+              />
+            </div>
+          </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">Email</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nama@minecolabs.local"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Nomor HP
-                  </label>
-                  <input
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+62 812-xxxx-xxxx"
-                    className={inputClass}
-                  />
-                </div>
-              </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <FieldLabel htmlFor="emp-site">Site</FieldLabel>
+              <SelectInput
+                id="emp-site"
+                value={siteId}
+                onChange={(e) => setSiteId(e.target.value)}
+                className="text-xs"
+              >
+                <option value="">— Select Site —</option>
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} — {s.name}
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel htmlFor="emp-dept">Department</FieldLabel>
+              <SelectInput
+                id="emp-dept"
+                value={departmentId}
+                onChange={(e) => {
+                  setDepartmentId(e.target.value);
+                  setSectionId('');
+                }}
+                className="text-xs"
+              >
+                <option value="">— Select Department —</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+          </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Site Penempatan
-                  </label>
-                  <select
-                    value={siteId}
-                    onChange={(e) => setSiteId(e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="">— Pilih Site —</option>
-                    {sites.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.code} — {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Departemen
-                  </label>
-                  <select
-                    value={departmentId}
-                    onChange={(e) => {
-                      setDepartmentId(e.target.value);
-                      setSectionId('');
-                    }}
-                    className={inputClass}
-                  >
-                    <option value="">— Pilih Departemen —</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.code} — {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <FieldLabel htmlFor="emp-section">Section / Crew</FieldLabel>
+              <SelectInput
+                id="emp-section"
+                value={sectionId}
+                onChange={(e) => setSectionId(e.target.value)}
+                className="text-xs"
+              >
+                <option value="">— Select Section —</option>
+                {filteredSectionsForModal.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} — {s.name}
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel htmlFor="emp-position">Position</FieldLabel>
+              <SelectInput
+                id="emp-position"
+                value={positionId}
+                onChange={(e) => {
+                  setPositionId(e.target.value);
+                  const pos = positions.find((p) => p.id === e.target.value);
+                  if (pos && !editingEmp) {
+                    setRoleCode(pos.defaultRoleCode);
+                  }
+                }}
+                className="text-xs"
+              >
+                <option value="">— Select Position —</option>
+                {positions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title} (G{p.gradeLevel})
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel htmlFor="emp-supervisor">Direct Supervisor</FieldLabel>
+              <SelectInput
+                id="emp-supervisor"
+                value={supervisorId}
+                onChange={(e) => setSupervisorId(e.target.value)}
+                className="text-xs"
+              >
+                <option value="">— Top Level —</option>
+                {employees
+                  .filter((e) => e.id !== editingEmp?.id)
+                  .map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.employeeCode} — {e.fullName}
+                    </option>
+                  ))}
+              </SelectInput>
+            </div>
+          </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Section / Crew
-                  </label>
-                  <select
-                    value={sectionId}
-                    onChange={(e) => setSectionId(e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="">— Pilih Section —</option>
-                    {filteredSectionsForModal.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.code} — {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Jabatan Struktural
-                  </label>
-                  <select
-                    value={positionId}
-                    onChange={(e) => {
-                      setPositionId(e.target.value);
-                      const pos = positions.find((p) => p.id === e.target.value);
-                      if (pos && !editingEmp) {
-                        setRoleCode(pos.defaultRoleCode);
-                      }
-                    }}
-                    className={inputClass}
-                  >
-                    <option value="">— Pilih Jabatan —</option>
-                    {positions.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title} (G{p.gradeLevel})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Atasan Langsung
-                  </label>
-                  <select
-                    value={supervisorId}
-                    onChange={(e) => setSupervisorId(e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="">— Top Level / Tanpa Atasan —</option>
-                    {employees
-                      .filter((e) => e.id !== editingEmp?.id)
-                      .map((e) => (
-                        <option key={e.id} value={e.id}>
-                          {e.employeeCode} — {e.fullName}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div>
+              <FieldLabel htmlFor="emp-type">Type</FieldLabel>
+              <SelectInput
+                id="emp-type"
+                value={employmentType}
+                onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
+                className="text-xs"
+              >
+                {Object.values(EmploymentType).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel htmlFor="emp-status">Status</FieldLabel>
+              <SelectInput
+                id="emp-status"
+                value={employmentStatus}
+                onChange={(e) => setEmploymentStatus(e.target.value as EmploymentStatus)}
+                className="text-xs"
+              >
+                {Object.values(EmploymentStatus).map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel htmlFor="emp-pattern">Shift Cycle</FieldLabel>
+              <SelectInput
+                id="emp-pattern"
+                value={workPatternLabel}
+                onChange={(e) => setWorkPatternLabel(e.target.value)}
+                className="text-xs"
+              >
+                <option value="5:2">5:2 (5 Work : 2 Off)</option>
+                <option value="6:1">6:1 (6 Work : 1 Off)</option>
+                <option value="4:2">4:2 (4 Work : 2 Off)</option>
+                <option value="ROSTER-6:2">Roster Leave 6:2</option>
+                <option value="ROSTER-4:1">Roster Leave 4:1</option>
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel htmlFor="emp-shift">Default Shift</FieldLabel>
+              <SelectInput
+                id="emp-shift"
+                value={defaultShiftLabel}
+                onChange={(e) => setDefaultShiftLabel(e.target.value)}
+                className="text-xs"
+              >
+                <option value="SHIFT_PAGI">SHIFT_PAGI</option>
+                <option value="SHIFT_SIANG">SHIFT_SIANG</option>
+                <option value="SHIFT_MALAM">SHIFT_MALAM</option>
+                <option value="NON_SHIFT">NON_SHIFT</option>
+              </SelectInput>
+            </div>
+          </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Tipe Kerja
-                  </label>
-                  <select
-                    value={employmentType}
-                    onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
-                    className={inputClass}
-                  >
-                    {Object.values(EmploymentType).map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">Status</label>
-                  <select
-                    value={employmentStatus}
-                    onChange={(e) => setEmploymentStatus(e.target.value as EmploymentStatus)}
-                    className={inputClass}
-                  >
-                    {Object.values(EmploymentStatus).map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Pola Siklus Shift
-                  </label>
-                  <select
-                    value={workPatternLabel}
-                    onChange={(e) => setWorkPatternLabel(e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="5:2">5:2 (5 Kerja : 2 Off)</option>
-                    <option value="6:1">6:1 (6 Kerja : 1 Off)</option>
-                    <option value="4:2">4:2 (4 Kerja : 2 Off)</option>
-                    <option value="ROSTER-6:2">Roster Cuti 6:2</option>
-                    <option value="ROSTER-4:1">Roster Cuti 4:1</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-mc-text-secondary">
-                    Shift Default
-                  </label>
-                  <select
-                    value={defaultShiftLabel}
-                    onChange={(e) => setDefaultShiftLabel(e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="SHIFT_PAGI">SHIFT_PAGI</option>
-                    <option value="SHIFT_SIANG">SHIFT_SIANG</option>
-                    <option value="SHIFT_MALAM">SHIFT_MALAM</option>
-                    <option value="NON_SHIFT">NON_SHIFT</option>
-                  </select>
-                </div>
-              </div>
+          <label className="flex items-center gap-2 font-medium text-mc-text">
+            <input
+              type="checkbox"
+              checked={isOnCallEligible}
+              onChange={(e) => setIsOnCallEligible(e.target.checked)}
+              className="h-4 w-4 rounded border-mc-border-strong accent-[var(--mc-accent)]"
+            />
+            Eligible for On-Call / Standby rotation
+          </label>
 
-              <label className="flex items-center gap-2 font-medium text-mc-text-secondary">
+          {!editingEmp && (
+            <div className="rounded-card border border-mc-border bg-mc-secondary/50 p-3.5">
+              <label className="flex items-center gap-2 font-semibold text-mc-text">
                 <input
                   type="checkbox"
-                  checked={isOnCallEligible}
-                  onChange={(e) => setIsOnCallEligible(e.target.checked)}
-                  className="h-4 w-4 rounded border-mc-border accent-palette-blue"
+                  checked={createLoginAccount}
+                  onChange={(e) => setCreateLoginAccount(e.target.checked)}
+                  className="h-4 w-4 rounded border-mc-border-strong accent-[var(--mc-accent)]"
                 />
-                Tersedia untuk jadwal On-Call / Standby
+                Provision linked application login account (RBAC 6+1)
               </label>
 
-              {!editingEmp && (
-                <div className="rounded-xl border border-mc-border bg-mc-subtle/50 p-3.5">
-                  <label className="flex items-center gap-2 font-semibold text-mc-deep">
-                    <input
-                      type="checkbox"
-                      checked={createLoginAccount}
-                      onChange={(e) => setCreateLoginAccount(e.target.checked)}
-                      className="h-4 w-4 rounded border-mc-border accent-palette-blue"
-                    />
-                    Sekaligus buatkan akun login aplikasi (RBAC 6+1)
-                  </label>
-
-                  {createLoginAccount && (
-                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block font-semibold text-mc-text-secondary">
-                          Role RBAC
-                        </label>
-                        <select
-                          value={roleCode}
-                          onChange={(e) => setRoleCode(e.target.value as RoleCode)}
-                          className={inputClass}
+              {createLoginAccount && (
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <FieldLabel htmlFor="emp-role">RBAC Role</FieldLabel>
+                    <SelectInput
+                      id="emp-role"
+                      value={roleCode}
+                      onChange={(e) => setRoleCode(e.target.value as RoleCode)}
+                      className="text-xs"
+                    >
+                      {Object.values(RoleCode).map((rc) => (
+                        <option
+                          key={rc}
+                          value={rc}
+                          disabled={
+                            rc === RoleCode.SUPER_ADMIN &&
+                            user.role !== RoleCode.SUPER_ADMIN
+                          }
                         >
-                          {Object.values(RoleCode).map((rc) => (
-                            <option
-                              key={rc}
-                              value={rc}
-                              disabled={
-                                rc === RoleCode.SUPER_ADMIN &&
-                                user.role !== RoleCode.SUPER_ADMIN
-                              }
-                            >
-                              {ROLE_META[rc].label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="mb-1 block font-semibold text-mc-text-secondary">
-                          Password Awal
-                        </label>
-                        <input
-                          type="password"
-                          required={createLoginAccount}
-                          minLength={8}
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          className={inputClass}
-                        />
-                      </div>
-                    </div>
-                  )}
+                          {ROLE_META[rc].label}
+                        </option>
+                      ))}
+                    </SelectInput>
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="emp-pwd">Initial Password</FieldLabel>
+                    <TextInput
+                      id="emp-pwd"
+                      type="password"
+                      required={createLoginAccount}
+                      minLength={8}
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      className="text-xs"
+                    />
+                  </div>
                 </div>
               )}
+            </div>
+          )}
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowEmpModal(false)}
-                  className="rounded-lg border border-mc-border bg-mc-surface px-4 py-2 font-semibold text-mc-text-secondary hover:bg-mc-hover"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-mc-primary px-4 py-2 font-semibold text-white shadow-sm hover:bg-mc-primary-hover disabled:opacity-60"
-                >
-                  {saving ? 'Menyimpan...' : 'Simpan Karyawan'}
-                </button>
-              </div>
-            </form>
+          <div className="flex justify-end gap-2 border-t border-mc-border pt-4">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowEmpModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Employee'}
+            </Button>
           </div>
-        </div>
-      )}
+        </form>
+      </GlassModal>
     </AppShell>
   );
 }

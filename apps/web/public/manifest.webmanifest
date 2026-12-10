@@ -1,11 +1,11 @@
 {
-  "name": "MineColabs — Operations",
+  "name": "MineColabs — Mining FMS Platform",
   "short_name": "MineColabs",
-  "description": "Real-time field ticketing, approvals, and operational collaboration dashboard",
+  "description": "Industrial operational ticketing, approvals, and real-time FMS collaboration platform",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#E3F2FD",
-  "theme_color": "#0D47A1",
+  "background_color": "#F2F5F9",
+  "theme_color": "#2478D4",
   "orientation": "portrait-primary",
   "icons": [
     {

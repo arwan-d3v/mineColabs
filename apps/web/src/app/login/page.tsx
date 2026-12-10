@@ -6,6 +6,9 @@ import { useRouter } from 'next/navigation';
 import { Globe, Shield } from 'lucide-react';
 import { PERMISSIONS } from '@minecolabs/shared';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { Button } from '@/components/ui/Button';
+import { FieldLabel, TextInput } from '@/components/ui/FormControls';
+import { ClayCard } from '@/components/ui/Surface';
 import { useAuth } from '@/lib/auth-context';
 
 const SEEDED_ACCOUNTS = [
@@ -49,108 +52,114 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-palette-ice via-mc-bg to-palette-sky/30 px-4 py-8 dark:from-[#040E21] dark:via-mc-bg dark:to-[#0D47A1]/30">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-mc-bg px-4 py-8">
       <div className="absolute right-4 top-4">
         <ThemeToggle />
       </div>
 
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-mc-border bg-mc-surface shadow-xl">
-        {/* Top brand banner using palette Navy -> Primary Blue */}
-        <div className="bg-gradient-to-r from-palette-navy to-palette-blue px-6 py-5 text-white">
+      <ClayCard className="w-full max-w-md overflow-hidden rounded-panel">
+        {/* Serious industrial header band */}
+        <div className="border-b border-mc-border bg-mc-secondary/70 px-6 py-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/30">
-              <Shield className="h-6 w-6 text-palette-ice" />
+            <div className="tactile-btn-primary flex h-11 w-11 items-center justify-center rounded-ctrl">
+              <Shield className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-xl font-bold tracking-tight">MineColabs</h1>
-              <p className="text-xs text-palette-ice/90">
-                Operations, Employees &amp; RBAC Platform
+              <h1 className="text-xl font-bold tracking-tight text-mc-text">
+                MineColabs
+              </h1>
+              <p className="text-xs font-medium text-mc-text-secondary">
+                Mining FMS Collaboration &amp; Operations Platform
               </p>
             </div>
           </div>
         </div>
 
-        <div className="p-6 sm:p-8">
+        <div className="p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-mc-text-secondary">
-                Work Email
-              </label>
-              <input
+              <FieldLabel htmlFor="login-email">Work Email</FieldLabel>
+              <TextInput
+                id="login-email"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-mc-border bg-mc-bg px-3.5 py-2.5 text-sm text-mc-text placeholder-mc-text-muted focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
-                placeholder="name@company.com"
+                placeholder="operator@company.com"
+                autoComplete="email"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-mc-text-secondary">
-                Password
-              </label>
-              <input
+              <FieldLabel htmlFor="login-password">Password</FieldLabel>
+              <TextInput
+                id="login-password"
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg border border-mc-border bg-mc-bg px-3.5 py-2.5 text-sm text-mc-text placeholder-mc-text-muted focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
-                placeholder="••••••••"
+                placeholder="Enter password"
+                autoComplete="current-password"
               />
             </div>
 
             {error && (
-              <div className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
+              <div
+                role="alert"
+                className="rounded-ctrl border border-status-critical-border bg-status-critical-bg px-3 py-2 text-xs font-medium text-status-critical"
+              >
                 {error}
               </div>
             )}
 
-            <button
+            <Button
               type="submit"
+              variant="primary"
               disabled={submitting}
-              className="w-full rounded-lg bg-mc-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-mc-primary-hover disabled:opacity-60"
+              className="w-full py-2.5"
             >
-              {submitting ? 'Signing in...' : 'Sign In'}
-            </button>
+              {submitting ? 'Authenticating...' : 'Sign In'}
+            </Button>
           </form>
 
-          <div className="mt-4">
-            <Link
-              href="/public"
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-mc-border bg-mc-subtle/70 px-4 py-2 text-xs font-semibold text-mc-deep transition hover:border-mc-primary hover:bg-mc-hover"
-            >
-              <Globe className="h-4 w-4 text-mc-primary" />
-              Buka Portal Public / Guest (Tanpa Login)
+          <div className="mt-3">
+            <Link href="/public" className="block">
+              <Button variant="secondary" size="sm" className="w-full py-2">
+                <Globe className="h-4 w-4 text-mc-accent" aria-hidden="true" />
+                <span>Open Public / Guest Operational Board</span>
+              </Button>
             </Link>
           </div>
 
-          <div className="mt-6 rounded-xl border border-mc-border bg-mc-subtle/50 p-3.5 text-xs text-mc-text-secondary">
-            <div className="mb-2 font-semibold text-mc-deep">
-              Seeded 6+1 Role Accounts (klik untuk isi cepat):
+          <div className="mt-6 rounded-card border border-mc-border bg-mc-secondary/50 p-3.5 text-xs">
+            <div className="mb-2 font-semibold text-mc-text">
+              Seeded 6+1 Role Accounts (click to autofill):
             </div>
             <div className="grid grid-cols-2 gap-1.5">
-              {SEEDED_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => setEmail(acc.email)}
-                  className={`rounded-md border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
-                    email === acc.email
-                      ? 'border-mc-primary bg-mc-primary text-white shadow-sm'
-                      : 'border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-border-strong hover:text-mc-deep'
-                  }`}
-                >
-                  {acc.label}
-                </button>
-              ))}
+              {SEEDED_ACCOUNTS.map((acc) => {
+                const selected = email === acc.email;
+                return (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    onClick={() => setEmail(acc.email)}
+                    className={`rounded-ctrl border px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                      selected
+                        ? 'tactile-nav-active font-semibold'
+                        : 'border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-border-strong hover:text-mc-text'
+                    }`}
+                  >
+                    {acc.label}
+                  </button>
+                );
+              })}
             </div>
-            <div className="mt-2.5 text-[11px] text-mc-text-muted">
-              Default password: ChangeMe123! (ganti sebelum produksi)
+            <div className="mt-2.5 font-mono text-[11px] text-mc-text-secondary">
+              Default local password: ChangeMe123!
             </div>
           </div>
         </div>
-      </div>
+      </ClayCard>
     </div>
   );
 }

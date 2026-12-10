@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck } from 'lucide-react';
 import { AuditLogDto, PERMISSIONS, SOCKET_EVENTS } from '@minecolabs/shared';
-import { AppShell } from '@/components/AppShell';
-import { RoleBadge } from '@/components/StatusBadges';
+import { AppShell } from '@/components/navigation/AppShell';
+import { RoleBadge } from '@/components/operational/StatusBadges';
+import { Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { createRealtimeSocket } from '@/lib/socket';
@@ -53,59 +53,70 @@ export default function AuditLogPage() {
   if (isLoading || !user || !canReadAudit) return null;
 
   return (
-    <AppShell liveConnected={liveConnected}>
-      <div className="mb-6 flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-mc-soft text-mc-deep ring-1 ring-mc-border">
-          <ShieldCheck className="h-5 w-5 text-mc-primary" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold text-mc-text">Operational Audit Log</h1>
-          <p className="text-sm text-mc-text-muted">
-            Immutable record of ticket, employee, organization, RBAC, and access events
-          </p>
-        </div>
+    <AppShell liveConnected={liveConnected} breadcrumb="Audit Trail">
+      <div className="mb-6">
+        <h1 className="text-[28px] font-bold leading-tight tracking-tight text-mc-text">
+          Operational Audit Trail
+        </h1>
+        <p className="mt-1 text-sm text-mc-text-secondary">
+          Immutable log of ticket workflows, personnel updates, organizational changes, and RBAC governance
+        </p>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-mc-border bg-mc-surface shadow-sm">
+      {/* Dense Opaque Operational Table */}
+      <Panel className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-mc-border bg-mc-secondary/45 px-4 py-3">
+          <h2 className="text-sm font-semibold text-mc-text">Recent Audit Records</h2>
+          <span className="font-mono text-xs font-semibold text-mc-text-secondary tabular-nums">
+            {logs.length} events
+          </span>
+        </div>
+
         {loading ? (
-          <div className="p-8 text-center text-sm text-mc-text-muted">Loading audit trail...</div>
+          <div className="p-8 text-center text-sm text-mc-text-secondary">
+            Loading audit records...
+          </div>
         ) : logs.length === 0 ? (
-          <div className="p-8 text-center text-sm text-mc-text-muted">No audit entries recorded yet.</div>
+          <div className="p-8 text-center text-sm text-mc-text-secondary">
+            No audit events recorded yet.
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-mc-border bg-mc-subtle/70 uppercase tracking-wider text-mc-deep">
+              <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Timestamp</th>
                   <th className="px-4 py-3 font-semibold">Action</th>
                   <th className="px-4 py-3 font-semibold">Actor</th>
                   <th className="px-4 py-3 font-semibold">Entity</th>
-                  <th className="px-4 py-3 font-semibold">Details</th>
+                  <th className="px-4 py-3 font-semibold">Metadata</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-mc-border/60">
+              <tbody className="divide-y divide-mc-border">
                 {logs.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-mc-hover/60">
-                    <td className="whitespace-nowrap px-4 py-3 text-mc-text-muted">
+                  <tr key={entry.id} className="hover:bg-mc-secondary/35">
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-mc-text-secondary tabular-nums">
                       {new Date(entry.createdAt).toLocaleString()}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-mc-primary">
+                    <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-mc-accent">
                       {entry.action}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       {entry.actor ? (
                         <div className="flex items-center gap-2">
-                          <span className="font-medium text-mc-text">{entry.actor.fullName}</span>
+                          <span className="font-medium text-mc-text">
+                            {entry.actor.fullName}
+                          </span>
                           <RoleBadge role={entry.actor.role} />
                         </div>
                       ) : (
-                        <span className="text-mc-text-muted">System</span>
+                        <span className="text-mc-text-secondary">System</span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 font-medium text-mc-text-secondary">
                       {entry.entityType}
                     </td>
-                    <td className="max-w-md truncate px-4 py-3 font-mono text-[11px] text-mc-text-muted">
+                    <td className="max-w-md truncate px-4 py-3 font-mono text-[11px] text-mc-text-secondary">
                       {entry.metadata ? JSON.stringify(entry.metadata) : '—'}
                     </td>
                   </tr>
@@ -114,7 +125,7 @@ export default function AuditLogPage() {
             </table>
           </div>
         )}
-      </div>
+      </Panel>
     </AppShell>
   );
 }

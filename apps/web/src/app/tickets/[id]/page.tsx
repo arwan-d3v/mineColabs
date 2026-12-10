@@ -11,8 +11,11 @@ import {
   TicketStatus,
   UserSummary,
 } from '@minecolabs/shared';
-import { AppShell } from '@/components/AppShell';
-import { PriorityBadge, RoleBadge, StatusBadge } from '@/components/StatusBadges';
+import { AppShell } from '@/components/navigation/AppShell';
+import { PriorityBadge, RoleBadge, StatusBadge } from '@/components/operational/StatusBadges';
+import { Button } from '@/components/ui/Button';
+import { FieldLabel, SelectInput, TextInput } from '@/components/ui/FormControls';
+import { ClayCard, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { createRealtimeSocket } from '@/lib/socket';
@@ -148,177 +151,206 @@ export default function TicketDetailPage() {
   if (isLoading || !user) return null;
 
   return (
-    <AppShell liveConnected={liveConnected}>
+    <AppShell
+      liveConnected={liveConnected}
+      breadcrumb={ticket ? `Ticket ${ticket.code}` : 'Ticket Detail'}
+    >
       <div className="mb-4">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-mc-text-secondary hover:text-mc-primary"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-mc-text-secondary transition hover:text-mc-accent"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Operations Board
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Back to Operations Control Board
         </Link>
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
+        <div
+          role="alert"
+          className="mb-4 rounded-ctrl border border-status-critical-border bg-status-critical-bg px-4 py-3 text-xs font-medium text-status-critical"
+        >
           {error}
         </div>
       )}
 
       {!ticket ? (
-        <div className="rounded-xl border border-mc-border bg-mc-surface p-8 text-center text-sm text-mc-text-muted shadow-sm">
+        <Panel className="p-8 text-center text-sm text-mc-text-secondary">
           Loading ticket details...
-        </div>
+        </Panel>
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
-          {/* Main details & comments */}
+          {/* Primary Work Panel & Activity Timeline */}
           <div className="space-y-6 lg:col-span-2">
-            <div className="rounded-xl border border-mc-border bg-mc-surface p-6 shadow-sm">
+            <Panel className="p-6">
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-bold text-mc-primary">
+                <span className="font-mono text-xs font-bold text-mc-accent tabular-nums">
                   {ticket.code}
                 </span>
                 <PriorityBadge priority={ticket.priority} />
                 <StatusBadge status={ticket.status} />
               </div>
 
-              <h1 className="text-xl font-bold text-mc-text">{ticket.title}</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-mc-text">
+                {ticket.title}
+              </h1>
+
               {ticket.siteArea && (
-                <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-mc-text-secondary">
-                  <MapPin className="h-3.5 w-3.5 text-mc-primary" />
+                <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-mc-text-secondary">
+                  <MapPin className="h-3.5 w-3.5 text-mc-accent" aria-hidden="true" />
                   {ticket.siteArea}
                 </div>
               )}
 
-              <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-mc-text-secondary">
-                {ticket.description}
-              </p>
-            </div>
+              <div className="mt-4 border-t border-mc-border pt-4">
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-mc-text">
+                  {ticket.description}
+                </p>
+              </div>
+            </Panel>
 
-            {/* Comments */}
-            <div className="rounded-xl border border-mc-border bg-mc-surface p-6 shadow-sm">
-              <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-mc-text-muted">
-                Field Notes &amp; Updates ({ticket.comments?.length ?? 0})
-              </h2>
+            {/* Maintenance Activity Records / Comments */}
+            <Panel className="p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-semibold text-mc-text">
+                  Maintenance Activity &amp; Field Notes
+                </h2>
+                <span className="font-mono text-xs font-semibold text-mc-text-secondary tabular-nums">
+                  {ticket.comments?.length ?? 0} entries
+                </span>
+              </div>
 
               <div className="mb-5 space-y-3">
                 {ticket.comments && ticket.comments.length > 0 ? (
                   ticket.comments.map((c) => (
                     <div
                       key={c.id}
-                      className="rounded-xl border border-mc-border bg-mc-subtle/40 p-3.5"
+                      className="rounded-card border border-mc-border bg-mc-secondary/45 p-3.5"
                     >
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-mc-text">
                             {c.author.fullName}
                           </span>
                           <RoleBadge role={c.author.role} />
                         </div>
-                        <span className="text-[11px] text-mc-text-muted">
+                        <span className="font-mono text-[11px] text-mc-text-secondary tabular-nums">
                           {new Date(c.createdAt).toLocaleString()}
                         </span>
                       </div>
-                      <p className="text-sm text-mc-text-secondary">{c.body}</p>
+                      <p className="text-sm text-mc-text">{c.body}</p>
                     </div>
                   ))
                 ) : (
-                  <p className="text-xs text-mc-text-muted">No field notes yet.</p>
+                  <p className="text-xs text-mc-text-secondary">
+                    No field activity recorded yet.
+                  </p>
                 )}
               </div>
 
               {canComment && (
                 <form onSubmit={handleComment} className="flex gap-2">
-                  <input
+                  <TextInput
                     type="text"
                     value={commentBody}
                     onChange={(e) => setCommentBody(e.target.value)}
-                    placeholder="Add an operational update or inspection note..."
-                    className="flex-1 rounded-lg border border-mc-border bg-mc-bg px-3.5 py-2 text-sm text-mc-text placeholder-mc-text-muted focus:border-mc-primary focus:outline-none focus:ring-2 focus:ring-mc-primary/20"
+                    placeholder="Record inspection note, repair step, or handover update..."
+                    aria-label="Field activity note"
                   />
-                  <button
+                  <Button
                     type="submit"
+                    variant="primary"
+                    size="sm"
                     disabled={busy || !commentBody.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-mc-primary px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-mc-primary-hover disabled:opacity-50"
+                    className="shrink-0"
                   >
-                    <Send className="h-3.5 w-3.5" />
-                    Post
-                  </button>
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Post</span>
+                  </Button>
                 </form>
               )}
-            </div>
+            </Panel>
           </div>
 
-          {/* Workflow sidebar */}
+          {/* Right Column: Tactile Workflow Controls & Metadata */}
           <div className="space-y-4">
-            <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
-              <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-mc-text-muted">
-                Workflow Actions
+            <ClayCard className="p-5">
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mc-text-secondary">
+                Workflow Controls
               </h2>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {canUpdate && ticket.status === TicketStatus.OPEN && (
-                  <button
+                  <Button
+                    variant="primary"
+                    size="sm"
                     disabled={busy}
                     onClick={() => updateStatus(TicketStatus.IN_PROGRESS)}
-                    className="w-full rounded-lg border border-mc-border-strong bg-mc-soft px-3 py-2 text-xs font-semibold text-mc-deep transition hover:bg-mc-primary hover:text-white"
+                    className="w-full py-2"
                   >
                     Start Work (In Progress)
-                  </button>
+                  </Button>
                 )}
 
                 {canUpdate &&
                   (ticket.status === TicketStatus.OPEN ||
                     ticket.status === TicketStatus.IN_PROGRESS) && (
-                    <button
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       disabled={busy}
                       onClick={() => updateStatus(TicketStatus.PENDING_APPROVAL)}
-                      className="w-full rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-400/40 dark:bg-indigo-500/20 dark:text-indigo-200 dark:hover:bg-indigo-500/30"
+                      className="w-full py-2"
                     >
                       Submit for Supervisor Approval
-                    </button>
+                    </Button>
                   )}
 
                 {canApprove &&
                   ticket.status !== TicketStatus.APPROVED &&
                   ticket.status !== TicketStatus.CLOSED && (
-                    <button
+                    <Button
+                      variant="success"
+                      size="sm"
                       disabled={busy}
                       onClick={handleApprove}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500"
+                      className="w-full py-2"
                     >
-                      <CheckCircle2 className="h-4 w-4" />
-                      Approve Ticket
-                    </button>
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Approve &amp; Mark Completed</span>
+                    </Button>
                   )}
 
                 {canClose && ticket.status !== TicketStatus.CLOSED && (
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     disabled={busy}
                     onClick={() => updateStatus(TicketStatus.CLOSED)}
-                    className="w-full rounded-lg border border-mc-border bg-mc-subtle/50 px-3 py-2 text-xs font-semibold text-mc-text-secondary transition hover:border-mc-primary hover:bg-mc-hover hover:text-mc-deep"
+                    className="w-full py-2"
                   >
                     Close Ticket
-                  </button>
+                  </Button>
                 )}
               </div>
-            </div>
+            </ClayCard>
 
-            <div className="rounded-xl border border-mc-border bg-mc-surface p-5 text-xs shadow-sm">
-              <h2 className="mb-3 flex items-center gap-1.5 font-bold uppercase tracking-wider text-mc-text-muted">
-                <UserCheck className="h-3.5 w-3.5 text-mc-primary" />
-                Assignment &amp; Metadata
+            <Panel className="p-5 text-xs">
+              <h2 className="mb-3 flex items-center gap-1.5 font-semibold uppercase tracking-wider text-mc-text-secondary">
+                <UserCheck className="h-3.5 w-3.5 text-mc-accent" aria-hidden="true" />
+                Assignment &amp; Audit Metadata
               </h2>
 
               <div className="space-y-3">
                 <div>
-                  <label className="mb-1 block font-medium text-mc-text-muted">Assignee</label>
+                  <FieldLabel htmlFor="ticket-assignee">Assigned Operator</FieldLabel>
                   {canAssign ? (
-                    <select
+                    <SelectInput
+                      id="ticket-assignee"
                       disabled={busy}
                       value={ticket.assignee?.id ?? ''}
                       onChange={(e) => handleAssign(e.target.value)}
-                      className="w-full rounded-lg border border-mc-border bg-mc-bg px-2.5 py-2 text-xs text-mc-text focus:border-mc-primary focus:outline-none"
+                      className="text-xs"
                     >
                       <option value="">Unassigned</option>
                       {users.map((u) => (
@@ -326,7 +358,7 @@ export default function TicketDetailPage() {
                           {u.fullName} ({u.role})
                         </option>
                       ))}
-                    </select>
+                    </SelectInput>
                   ) : (
                     <div className="font-semibold text-mc-text">
                       {ticket.assignee ? ticket.assignee.fullName : 'Unassigned'}
@@ -335,20 +367,20 @@ export default function TicketDetailPage() {
                 </div>
 
                 <div>
-                  <div className="text-mc-text-muted">Reported By</div>
-                  <div className="font-semibold text-mc-text">
+                  <div className="text-mc-text-secondary">Reported By</div>
+                  <div className="mt-0.5 font-semibold text-mc-text">
                     {ticket.reporter.fullName}
                   </div>
                 </div>
 
                 {ticket.approver && (
                   <div>
-                    <div className="text-mc-text-muted">Approved By</div>
-                    <div className="font-semibold text-emerald-700 dark:text-emerald-300">
+                    <div className="text-mc-text-secondary">Approved By</div>
+                    <div className="mt-0.5 font-semibold text-status-success">
                       {ticket.approver.fullName}
                     </div>
                     {ticket.approvedAt && (
-                      <div className="text-[11px] text-mc-text-muted">
+                      <div className="font-mono text-[11px] text-mc-text-secondary tabular-nums">
                         {new Date(ticket.approvedAt).toLocaleString()}
                       </div>
                     )}
@@ -356,13 +388,13 @@ export default function TicketDetailPage() {
                 )}
 
                 <div>
-                  <div className="text-mc-text-muted">Created</div>
-                  <div className="text-mc-text-secondary">
+                  <div className="text-mc-text-secondary">Created Timestamp</div>
+                  <div className="mt-0.5 font-mono text-mc-text tabular-nums">
                     {new Date(ticket.createdAt).toLocaleString()}
                   </div>
                 </div>
               </div>
-            </div>
+            </Panel>
           </div>
         </div>
       )}

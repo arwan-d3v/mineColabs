@@ -3,17 +3,20 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle,
+  AlertOctagon,
   Building2,
   CheckCircle2,
-  Clock,
-  Globe,
+  CircleDot,
   Layers,
   MapPin,
   Users,
+  Wrench,
 } from 'lucide-react';
 import { PublicOverviewDto } from '@minecolabs/shared';
-import { AppShell } from '@/components/AppShell';
+import { AppShell } from '@/components/navigation/AppShell';
+import { StatCard } from '@/components/data/StatCard';
+import { Button } from '@/components/ui/Button';
+import { Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 
 export default function PublicOverviewPage() {
@@ -31,164 +34,141 @@ export default function PublicOverviewPage() {
   }, []);
 
   return (
-    <AppShell>
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-mc-soft text-mc-deep ring-1 ring-mc-border">
-            <Globe className="h-5 w-5 text-mc-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-mc-text">
-              MineColabs — Public / Guest Board
-            </h1>
-            <p className="text-sm text-mc-text-muted">
-              Ringkasan organisasi dan status operasional hanya-baca (akses publik / Guest)
-            </p>
-          </div>
+    <AppShell breadcrumb="Public Board">
+      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-[28px] font-bold leading-tight tracking-tight text-mc-text">
+            Public / Guest Operational Overview
+          </h1>
+          <p className="mt-1 text-sm text-mc-text-secondary">
+            Read-only site organization summary and live ticket metrics (no personal PII exposed)
+          </p>
         </div>
 
-        <Link
-          href="/login"
-          className="inline-flex items-center justify-center rounded-lg bg-mc-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-mc-primary-hover"
-        >
-          Masuk dengan Akun Operasional
+        <Link href="/login">
+          <Button variant="primary" size="sm">
+            Operator Sign In
+          </Button>
         </Link>
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
+        <div
+          role="alert"
+          className="mb-4 rounded-ctrl border border-status-critical-border bg-status-critical-bg px-4 py-3 text-xs font-medium text-status-critical"
+        >
           {error}
         </div>
       )}
 
       {loading || !data ? (
-        <div className="rounded-xl border border-mc-border bg-mc-surface p-8 text-center text-sm text-mc-text-muted shadow-sm">
-          Memuat ringkasan publik...
-        </div>
+        <Panel className="p-8 text-center text-sm text-mc-text-secondary">
+          Loading public operational overview...
+        </Panel>
       ) : (
         <div className="space-y-6">
-          {/* Organization KPIs */}
-          <div>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mc-text-muted">
-              Ringkasan Organisasi
+          {/* Organization Statistics */}
+          <section aria-label="Organization summary">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mc-text-secondary">
+              Organization Summary
             </h2>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-                <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-                  <span>Site Aktif</span>
-                  <MapPin className="h-4 w-4 text-mc-primary" />
-                </div>
-                <div className="mt-2 text-2xl font-bold text-mc-deep">
-                  {data.organization.activeSites}
-                </div>
-              </div>
-              <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-                <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-                  <span>Departemen</span>
-                  <Building2 className="h-4 w-4 text-mc-primary" />
-                </div>
-                <div className="mt-2 text-2xl font-bold text-mc-deep">
-                  {data.organization.activeDepartments}
-                </div>
-              </div>
-              <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-                <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-                  <span>Section / Crew</span>
-                  <Layers className="h-4 w-4 text-mc-primary" />
-                </div>
-                <div className="mt-2 text-2xl font-bold text-mc-deep">
-                  {data.organization.activeSections}
-                </div>
-              </div>
-              <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-                <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-                  <span>Karyawan Aktif</span>
-                  <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                </div>
-                <div className="mt-2 text-2xl font-bold text-mc-deep">
-                  {data.organization.activeEmployees}
-                </div>
-              </div>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <StatCard
+                label="Active Sites"
+                value={data.organization.activeSites}
+                icon={MapPin}
+                tone="info"
+              />
+              <StatCard
+                label="Departments"
+                value={data.organization.activeDepartments}
+                icon={Building2}
+                tone="info"
+              />
+              <StatCard
+                label="Sections / Crews"
+                value={data.organization.activeSections}
+                icon={Layers}
+                tone="neutral"
+              />
+              <StatCard
+                label="Active Personnel"
+                value={data.organization.activeEmployees}
+                icon={Users}
+                tone="success"
+              />
             </div>
-          </div>
+          </section>
 
           {/* Operations Summary */}
-          <div>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mc-text-muted">
-              Status Operasional Tiket
+          <section aria-label="Ticket status overview">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-mc-text-secondary">
+              FMS Operations Status
             </h2>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-                <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-                  <span>Open</span>
-                  <Clock className="h-4 w-4 text-mc-primary" />
-                </div>
-                <div className="mt-2 text-2xl font-bold text-mc-text">
-                  {data.operations.openTickets}
-                </div>
-              </div>
-              <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-                <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-                  <span>In Progress</span>
-                  <Clock className="h-4 w-4 text-blue-600 dark:text-palette-sky" />
-                </div>
-                <div className="mt-2 text-2xl font-bold text-mc-text">
-                  {data.operations.inProgressTickets}
-                </div>
-              </div>
-              <div className="rounded-xl border border-mc-border bg-mc-surface p-4 shadow-sm">
-                <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-                  <span>Pending Approval</span>
-                  <CheckCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                </div>
-                <div className="mt-2 text-2xl font-bold text-mc-text">
-                  {data.operations.pendingApprovalTickets}
-                </div>
-              </div>
-              <div className="rounded-xl border border-red-200 bg-mc-surface p-4 shadow-sm dark:border-red-500/30">
-                <div className="flex items-center justify-between text-xs font-medium text-mc-text-secondary">
-                  <span>Critical Aktif</span>
-                  <AlertTriangle className="h-4 w-4 text-red-500 dark:text-red-400" />
-                </div>
-                <div className="mt-2 text-2xl font-bold text-red-600 dark:text-red-300">
-                  {data.operations.activeCriticalTickets}
-                </div>
-              </div>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <StatCard
+                label="Outstanding"
+                value={data.operations.openTickets}
+                icon={CircleDot}
+                tone="info"
+              />
+              <StatCard
+                label="In Progress"
+                value={data.operations.inProgressTickets}
+                icon={Wrench}
+                tone="warning"
+              />
+              <StatCard
+                label="Pending Approval"
+                value={data.operations.pendingApprovalTickets}
+                icon={CheckCircle2}
+                tone="info"
+              />
+              <StatCard
+                label="Active Critical"
+                value={data.operations.activeCriticalTickets}
+                icon={AlertOctagon}
+                tone="critical"
+              />
             </div>
-          </div>
+          </section>
 
-          {/* Department Directory Summary */}
-          <div className="rounded-xl border border-mc-border bg-mc-surface p-5 shadow-sm">
-            <h2 className="mb-4 text-sm font-bold text-mc-deep">
-              Direktori Departemen Aktif
-            </h2>
+          {/* Department Directory Panel */}
+          <Panel className="p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-semibold text-mc-text">
+                Active Department Directory
+              </h2>
+              <span className="font-mono text-xs text-mc-text-secondary tabular-nums">
+                Updated {new Date(data.generatedAt).toLocaleString()}
+              </span>
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {data.organization.departments.map((dept) => (
                 <div
                   key={dept.code}
-                  className="rounded-xl border border-mc-border bg-mc-subtle/40 p-4 transition hover:border-mc-primary"
+                  className="rounded-card border border-mc-border bg-mc-secondary/45 p-4"
                 >
-                  <div className="font-mono text-xs font-bold text-mc-primary">
+                  <div className="font-mono text-xs font-bold text-mc-accent">
                     {dept.code}
                   </div>
                   <div className="mt-1 text-sm font-semibold text-mc-text">
                     {dept.name}
                   </div>
                   {dept.siteName && (
-                    <div className="mt-1 text-xs text-mc-text-muted">{dept.siteName}</div>
+                    <div className="mt-1 text-xs text-mc-text-secondary">
+                      {dept.siteName}
+                    </div>
                   )}
-                  <div className="mt-3 flex gap-4 text-xs font-medium text-mc-text-secondary">
-                    <span>{dept.sectionCount} Section</span>
-                    <span>{dept.employeeCount} Personel</span>
+                  <div className="mt-3 flex gap-4 font-mono text-xs font-medium text-mc-text-secondary tabular-nums">
+                    <span>{dept.sectionCount} sections</span>
+                    <span>{dept.employeeCount} personnel</span>
                   </div>
                 </div>
               ))}
             </div>
-            <div className="mt-4 text-[11px] text-mc-text-muted">
-              Diperbarui: {new Date(data.generatedAt).toLocaleString()} · Data pribadi
-              karyawan disembunyikan pada mode Public/Guest.
-            </div>
-          </div>
+          </Panel>
         </div>
       )}
     </AppShell>
