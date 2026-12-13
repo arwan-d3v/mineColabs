@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -17,10 +18,16 @@ import { Permissions } from '../common/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import {
+  AddTicketManpowerDto,
+  AddTicketMaterialDto,
+  AddTicketWorkDoneDto,
   AssignTicketDto,
   CreateCommentDto,
   CreateTicketDto,
+  RejectTicketDto,
+  TransitionTicketDto,
   UpdateTicketDto,
+  UpdateTicketMaterialDto,
 } from './dto/tickets.dto';
 import { TicketsService } from './tickets.service';
 
@@ -32,10 +39,12 @@ export class TicketsController {
   @Get()
   @Permissions(PERMISSIONS.TICKET_READ)
   findAll(
+    @Query('view') view?: string,
     @Query('status') status?: TicketStatus,
     @Query('priority') priority?: TicketPriority,
+    @Query('equipmentId') equipmentId?: string,
   ) {
-    return this.ticketsService.findAll({ status, priority });
+    return this.ticketsService.findAll({ view, status, priority, equipmentId });
   }
 
   @Get(':id')
@@ -67,6 +76,18 @@ export class TicketsController {
     return this.ticketsService.update(id, dto, actor, ip);
   }
 
+  @Post(':id/transition')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
+  transition(
+    @Param('id') id: string,
+    @Body() dto: TransitionTicketDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.transition(id, dto, actor, ip);
+  }
+
   @Patch(':id/assign')
   @Permissions(PERMISSIONS.TICKET_ASSIGN)
   assign(
@@ -90,6 +111,107 @@ export class TicketsController {
     return this.ticketsService.approve(id, actor, ip);
   }
 
+  @Post(':id/reject')
+  @Permissions(PERMISSIONS.TICKET_APPROVE)
+  reject(
+    @Param('id') id: string,
+    @Body() dto: RejectTicketDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.reject(id, dto, actor, ip);
+  }
+
+  // --- Materials ---
+  @Post(':id/materials')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
+  addMaterial(
+    @Param('id') id: string,
+    @Body() dto: AddTicketMaterialDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.addMaterial(id, dto, actor, ip);
+  }
+
+  @Patch(':id/materials/:materialRowId')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
+  updateMaterial(
+    @Param('id') id: string,
+    @Param('materialRowId') materialRowId: string,
+    @Body() dto: UpdateTicketMaterialDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.updateMaterial(id, materialRowId, dto, actor, ip);
+  }
+
+  @Delete(':id/materials/:materialRowId')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
+  deleteMaterial(
+    @Param('id') id: string,
+    @Param('materialRowId') materialRowId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.deleteMaterial(id, materialRowId, actor, ip);
+  }
+
+  // --- Manpower ---
+  @Post(':id/manpower')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
+  addManpower(
+    @Param('id') id: string,
+    @Body() dto: AddTicketManpowerDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.addManpower(id, dto, actor, ip);
+  }
+
+  @Delete(':id/manpower/:manpowerId')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
+  deleteManpower(
+    @Param('id') id: string,
+    @Param('manpowerId') manpowerId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.deleteManpower(id, manpowerId, actor, ip);
+  }
+
+  // --- Work Done ---
+  @Post(':id/work-done')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
+  addWorkDone(
+    @Param('id') id: string,
+    @Body() dto: AddTicketWorkDoneDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.addWorkDone(id, dto, actor, ip);
+  }
+
+  @Delete(':id/work-done/:workDoneId')
+  @Permissions(PERMISSIONS.TICKET_UPDATE)
+  deleteWorkDone(
+    @Param('id') id: string,
+    @Param('workDoneId') workDoneId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.ticketsService.deleteWorkDone(id, workDoneId, actor, ip);
+  }
+
+  // --- Comments ---
   @Post(':id/comments')
   @Permissions(PERMISSIONS.TICKET_COMMENT)
   addComment(

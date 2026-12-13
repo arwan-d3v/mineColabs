@@ -69,6 +69,12 @@ export const PERMISSIONS = {
   TICKET_APPROVE: 'ticket:approve',
   TICKET_CLOSE: 'ticket:close',
   TICKET_COMMENT: 'ticket:comment',
+  MASTER_READ: 'master:read',
+  MASTER_WRITE: 'master:write',
+  WORKFORCE_READ: 'workforce:read',
+  WORKFORCE_WRITE: 'workforce:write',
+  WORKFORCE_APPROVE: 'workforce:approve',
+  KPI_READ: 'kpi:read',
   EMPLOYEE_READ: 'employee:read',
   EMPLOYEE_WRITE: 'employee:write',
   ORG_READ: 'org:read',
@@ -96,12 +102,32 @@ export enum EmploymentStatus {
   RESIGNED = 'RESIGNED',
 }
 
+export enum EquipmentStatus {
+  RUNNING = 'RUNNING',
+  BREAKDOWN = 'BREAKDOWN',
+  MAINTENANCE = 'MAINTENANCE',
+  STANDBY = 'STANDBY',
+  DECOMMISSIONED = 'DECOMMISSIONED',
+}
+
+export enum WorkType {
+  BREAKDOWN = 'BREAKDOWN',
+  CORRECTIVE = 'CORRECTIVE',
+  PREVENTIVE = 'PREVENTIVE',
+  SAFETY = 'SAFETY',
+  GENERAL = 'GENERAL',
+}
+
 export enum TicketStatus {
-  OPEN = 'OPEN',
+  QUEUED = 'QUEUED',
+  WAITING_PERMIT = 'WAITING_PERMIT',
   IN_PROGRESS = 'IN_PROGRESS',
+  WAITING_PART = 'WAITING_PART',
   PENDING_APPROVAL = 'PENDING_APPROVAL',
+  REWORK_REQUIRED = 'REWORK_REQUIRED',
   APPROVED = 'APPROVED',
   CLOSED = 'CLOSED',
+  CANCELLED = 'CANCELLED',
 }
 
 export enum TicketPriority {
@@ -111,6 +137,14 @@ export enum TicketPriority {
   CRITICAL = 'CRITICAL',
 }
 
+export enum MaterialRequestStatus {
+  REQUESTED = 'REQUESTED',
+  WAITING_PART = 'WAITING_PART',
+  ISSUED = 'ISSUED',
+  USED = 'USED',
+  RETURNED = 'RETURNED',
+}
+
 export enum AuditAction {
   USER_LOGIN = 'USER_LOGIN',
   USER_CREATED = 'USER_CREATED',
@@ -118,16 +152,29 @@ export enum AuditAction {
   ROLE_PERMISSIONS_UPDATED = 'ROLE_PERMISSIONS_UPDATED',
   ORG_ENTITY_CREATED = 'ORG_ENTITY_CREATED',
   ORG_ENTITY_UPDATED = 'ORG_ENTITY_UPDATED',
+  MASTER_ENTITY_CREATED = 'MASTER_ENTITY_CREATED',
+  MASTER_ENTITY_UPDATED = 'MASTER_ENTITY_UPDATED',
   EMPLOYEE_CREATED = 'EMPLOYEE_CREATED',
   EMPLOYEE_UPDATED = 'EMPLOYEE_UPDATED',
   EMPLOYEE_STATUS_CHANGED = 'EMPLOYEE_STATUS_CHANGED',
   TICKET_CREATED = 'TICKET_CREATED',
   TICKET_UPDATED = 'TICKET_UPDATED',
+  TICKET_TRANSITIONED = 'TICKET_TRANSITIONED',
   TICKET_ASSIGNED = 'TICKET_ASSIGNED',
   TICKET_SUBMITTED_FOR_APPROVAL = 'TICKET_SUBMITTED_FOR_APPROVAL',
   TICKET_APPROVED = 'TICKET_APPROVED',
+  TICKET_REJECTED = 'TICKET_REJECTED',
   TICKET_CLOSED = 'TICKET_CLOSED',
   TICKET_COMMENTED = 'TICKET_COMMENTED',
+  TICKET_MATERIAL_UPDATED = 'TICKET_MATERIAL_UPDATED',
+  TICKET_MANPOWER_UPDATED = 'TICKET_MANPOWER_UPDATED',
+  TICKET_WORKDONE_UPDATED = 'TICKET_WORKDONE_UPDATED',
+  WORKFORCE_ROSTER_UPDATED = 'WORKFORCE_ROSTER_UPDATED',
+  LEAVE_REQUESTED = 'LEAVE_REQUESTED',
+  LEAVE_DECIDED = 'LEAVE_DECIDED',
+  ATTENDANCE_LOGGED = 'ATTENDANCE_LOGGED',
+  ONCALL_UPDATED = 'ONCALL_UPDATED',
+  TRAINING_RECORDED = 'TRAINING_RECORDED',
 }
 
 export const SOCKET_EVENTS = {
@@ -138,6 +185,43 @@ export const SOCKET_EVENTS = {
   TICKET_COMMENTED: 'ticket:commented',
   AUDIT_LOGGED: 'audit:logged',
 } as const;
+
+export const ALLOWED_TICKET_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
+  [TicketStatus.QUEUED]: [
+    TicketStatus.WAITING_PERMIT,
+    TicketStatus.IN_PROGRESS,
+    TicketStatus.CANCELLED,
+  ],
+  [TicketStatus.WAITING_PERMIT]: [
+    TicketStatus.IN_PROGRESS,
+    TicketStatus.WAITING_PART,
+    TicketStatus.QUEUED,
+    TicketStatus.CANCELLED,
+  ],
+  [TicketStatus.IN_PROGRESS]: [
+    TicketStatus.WAITING_PART,
+    TicketStatus.WAITING_PERMIT,
+    TicketStatus.PENDING_APPROVAL,
+    TicketStatus.QUEUED,
+  ],
+  [TicketStatus.WAITING_PART]: [
+    TicketStatus.IN_PROGRESS,
+    TicketStatus.WAITING_PERMIT,
+    TicketStatus.CANCELLED,
+  ],
+  [TicketStatus.PENDING_APPROVAL]: [
+    TicketStatus.APPROVED,
+    TicketStatus.REWORK_REQUIRED,
+  ],
+  [TicketStatus.REWORK_REQUIRED]: [
+    TicketStatus.IN_PROGRESS,
+    TicketStatus.WAITING_PART,
+    TicketStatus.WAITING_PERMIT,
+  ],
+  [TicketStatus.APPROVED]: [TicketStatus.CLOSED],
+  [TicketStatus.CLOSED]: [],
+  [TicketStatus.CANCELLED]: [],
+};
 
 export interface UserSummary {
   id: string;
@@ -200,6 +284,42 @@ export interface PositionDto {
   department?: { id: string; code: string; name: string } | null;
   isActive: boolean;
   _count?: { employees: number };
+}
+
+export interface EquipmentDto {
+  id: string;
+  assetCode: string;
+  name: string;
+  category: string;
+  model: string | null;
+  serialNumber: string | null;
+  status: EquipmentStatus;
+  siteId: string | null;
+  site?: { id: string; code: string; name: string } | null;
+  departmentId: string | null;
+  department?: { id: string; code: string; name: string } | null;
+  isActive: boolean;
+  _count?: { tickets: number };
+}
+
+export interface TicketCategoryDto {
+  id: string;
+  code: string;
+  name: string;
+  workType: WorkType;
+  defaultSlaHours: number;
+  isActive: boolean;
+  _count?: { tickets: number };
+}
+
+export interface MaterialCatalogDto {
+  id: string;
+  partNumber: string;
+  name: string;
+  specification: string | null;
+  unit: string;
+  category: string | null;
+  isActive: boolean;
 }
 
 export interface EmployeeBrief {
@@ -311,10 +431,13 @@ export interface PublicOverviewDto {
     }>;
   };
   operations: {
-    openTickets: number;
+    queuedTickets: number;
     inProgressTickets: number;
+    waitingHoldTickets: number;
     pendingApprovalTickets: number;
     activeCriticalTickets: number;
+    // Backward-compatible alias
+    openTickets: number;
   };
 }
 
@@ -326,21 +449,129 @@ export interface TicketCommentDto {
   author: UserSummary;
 }
 
+export interface TicketMaterialDto {
+  id: string;
+  ticketId: string;
+  materialId: string | null;
+  partNumber: string;
+  name: string;
+  unit: string;
+  qtyRequested: number;
+  qtyUsed: number;
+  mrNumber: string | null;
+  status: MaterialRequestStatus;
+  etaDate: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface TicketManpowerDto {
+  id: string;
+  ticketId: string;
+  employeeId: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    position?: { title: string } | null;
+    department?: { name: string } | null;
+  };
+  roleInJob: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  manHours: number;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface TicketWorkDoneDto {
+  id: string;
+  ticketId: string;
+  stepNumber: number;
+  description: string;
+  rootCause: string | null;
+  actionTaken: string | null;
+  testResult: string | null;
+  completedBy: UserSummary | null;
+  completedAt: string;
+  createdAt: string;
+}
+
+export interface TicketStatusHistoryDto {
+  id: string;
+  ticketId: string;
+  fromStatus: TicketStatus | null;
+  toStatus: TicketStatus;
+  reason: string | null;
+  durationMinutes: number;
+  changedBy: UserSummary | null;
+  createdAt: string;
+}
+
 export interface TicketDto {
   id: string;
   code: string;
   title: string;
   description: string;
+  workType: WorkType;
   siteArea: string | null;
   priority: TicketPriority;
   status: TicketStatus;
+
+  siteId: string | null;
+  site: { id: string; code: string; name: string } | null;
+  departmentId: string | null;
+  department: { id: string; code: string; name: string } | null;
+  equipmentId: string | null;
+  equipment: {
+    id: string;
+    assetCode: string;
+    name: string;
+    category: string;
+    model: string | null;
+    status: EquipmentStatus;
+  } | null;
+  categoryId: string | null;
+  category: {
+    id: string;
+    code: string;
+    name: string;
+    workType: WorkType;
+    defaultSlaHours: number;
+  } | null;
+
+  holdReason: string | null;
+  permitReference: string | null;
+  expectedResumeAt: string | null;
+  reworkReason: string | null;
+
+  slaDueAt: string | null;
+  breakdownStartedAt: string | null;
+  workStartedAt: string | null;
+  submittedApprovalAt: string | null;
+  approvedAt: string | null;
+  closedAt: string | null;
+  activeRepairMinutes: number;
+  holdWaitMinutes: number;
+
   reporter: UserSummary;
   assignee: UserSummary | null;
   approver: UserSummary | null;
-  approvedAt: string | null;
+
+  comments?: TicketCommentDto[];
+  materials?: TicketMaterialDto[];
+  manpower?: TicketManpowerDto[];
+  workDone?: TicketWorkDoneDto[];
+  statusHistory?: TicketStatusHistoryDto[];
+  _count?: {
+    materials: number;
+    manpower: number;
+    workDone: number;
+    comments: number;
+  };
+
   createdAt: string;
   updatedAt: string;
-  comments?: TicketCommentDto[];
 }
 
 export interface AuditLogDto {
@@ -352,4 +583,310 @@ export interface AuditLogDto {
   ipAddress: string | null;
   createdAt: string;
   actor: UserSummary | null;
+}
+
+// =============================================================================
+// Phase 2A — Workforce (Roster/Shift/Leave Cycles, Attendance, On-Call, Training) & KPI
+// =============================================================================
+
+export enum LeaveType {
+  ANNUAL = 'ANNUAL',
+  ROSTER_LEAVE = 'ROSTER_LEAVE',
+  SICK = 'SICK',
+  PERMIT = 'PERMIT',
+  UNPAID = 'UNPAID',
+}
+
+export enum LeaveStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+}
+
+export enum AttendanceStatus {
+  PRESENT = 'PRESENT',
+  LATE = 'LATE',
+  HALF_DAY = 'HALF_DAY',
+  ABSENT = 'ABSENT',
+  ON_LEAVE = 'ON_LEAVE',
+  OFF = 'OFF',
+}
+
+export enum TrainingCategory {
+  HSE_MANDATORY = 'HSE_MANDATORY',
+  TECHNICAL = 'TECHNICAL',
+  PERMIT = 'PERMIT',
+  LEADERSHIP = 'LEADERSHIP',
+}
+
+export interface ShiftTemplateDto {
+  id: string;
+  code: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  isOvernight: boolean;
+  isActive: boolean;
+}
+
+export interface WorkCyclePatternDto {
+  id: string;
+  code: string;
+  name: string;
+  workDays: number;
+  offDays: number;
+  leaveCycleWorkDays: number;
+  leaveCycleOffDays: number;
+  isCustom: boolean;
+  description: string | null;
+  isActive: boolean;
+}
+
+export interface EmployeeRosterAssignmentDto {
+  id: string;
+  employeeId: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    department?: { name: string } | null;
+    position?: { title: string } | null;
+  };
+  patternId: string;
+  pattern: WorkCyclePatternDto;
+  shiftTemplateId: string;
+  shiftTemplate: ShiftTemplateDto;
+  effectiveStartDate: string;
+  cycleOffsetDays: number;
+  annualLeaveQuota: number;
+}
+
+export interface RosterDayCellDto {
+  date: string;
+  dayType: 'WORK' | 'OFF' | 'ROSTER_LEAVE' | 'LEAVE';
+  shiftCode: string | null;
+  shiftTime: string | null;
+  isOnCall: boolean;
+  leaveType?: LeaveType | null;
+}
+
+export interface RosterRowDto {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  departmentName: string | null;
+  positionTitle: string | null;
+  patternCode: string | null;
+  patternLabel: string;
+  shiftCode: string | null;
+  days: RosterDayCellDto[];
+}
+
+export interface LeaveRequestDto {
+  id: string;
+  employeeId: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    department?: { name: string } | null;
+  };
+  leaveType: LeaveType;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+  reason: string;
+  status: LeaveStatus;
+  approver: UserSummary | null;
+  approvedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+}
+
+export interface AttendanceLogDto {
+  id: string;
+  employeeId: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    department?: { name: string } | null;
+    position?: { title: string } | null;
+  };
+  workDate: string;
+  shiftCode: string | null;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  clockInAt: string | null;
+  clockOutAt: string | null;
+  lateMinutes: number;
+  earlyLeaveMinutes: number;
+  workedMinutes: number;
+  overtimeMinutes: number;
+  status: AttendanceStatus;
+  clockInLat: number | null;
+  clockInLng: number | null;
+  notes: string | null;
+}
+
+export interface OnCallScheduleDto {
+  id: string;
+  employeeId: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    phone: string | null;
+    department?: { name: string } | null;
+    position?: { title: string } | null;
+  };
+  startAt: string;
+  endAt: string;
+  scopeArea: string;
+  priorityLevel: string;
+  notes: string | null;
+}
+
+export interface OnCallCalloutDto {
+  id: string;
+  employeeId: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+  };
+  ticketId: string | null;
+  ticket?: { id: string; code: string; title: string } | null;
+  calledAt: string;
+  arrivedAt: string | null;
+  resolvedAt: string | null;
+  responseMinutes: number;
+  durationMinutes: number;
+  summary: string;
+}
+
+export interface TrainingCatalogDto {
+  id: string;
+  code: string;
+  name: string;
+  category: TrainingCategory;
+  validityMonths: number;
+  isMandatory: boolean;
+  isActive: boolean;
+}
+
+export interface EmployeeTrainingRecordDto {
+  id: string;
+  employeeId: string;
+  trainingId: string;
+  training: TrainingCatalogDto;
+  completedAt: string;
+  expiresAt: string | null;
+  certificateNo: string | null;
+  provider: string | null;
+  score: number | null;
+  notes: string | null;
+  computedStatus: 'VALID' | 'EXPIRING_SOON' | 'EXPIRED';
+  daysUntilExpiry: number | null;
+}
+
+export interface TrainingMatrixResponseDto {
+  catalog: TrainingCatalogDto[];
+  summary: {
+    totalMandatoryChecks: number;
+    validCount: number;
+    expiringSoonCount: number;
+    expiredCount: number;
+    missingMandatoryCount: number;
+    complianceRatePct: number;
+  };
+  rows: Array<{
+    employeeId: string;
+    employeeCode: string;
+    fullName: string;
+    departmentName: string | null;
+    positionTitle: string | null;
+    compliancePct: number;
+    recordsByTrainingId: Record<
+      string,
+      {
+        recordId: string;
+        status: 'VALID' | 'EXPIRING_SOON' | 'EXPIRED';
+        completedAt: string;
+        expiresAt: string | null;
+        certificateNo: string | null;
+        daysUntilExpiry: number | null;
+      }
+    >;
+  }>;
+}
+
+export interface TechnicianKpiRowDto {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  departmentName: string | null;
+  positionTitle: string | null;
+  workPattern: string | null;
+  attendanceDays: number;
+  scheduledWorkDays: number;
+  attendanceRatioPct: number;
+  punctualityPct: number;
+  attendedHours: number;
+  ticketsIssued: number;
+  ticketsCompleted: number;
+  completionRatePct: number;
+  redoJobsCount: number;
+  redoIndexPct: number;
+  firstTimeFixRatePct: number;
+  slaOnTimePct: number;
+  loggedManHours: number;
+  wrenchTimeUtilizationPct: number;
+  trainingCompliancePct: number;
+  performanceRatioIndex: number;
+}
+
+export interface EquipmentReliabilityRowDto {
+  equipmentId: string;
+  assetCode: string;
+  name: string;
+  category: string;
+  status: EquipmentStatus;
+  totalTickets: number;
+  breakdownCount: number;
+  activeRepairHours: number;
+  holdWaitHours: number;
+  mttrHours: number;
+  mtbfHours: number;
+  availabilityPct: number;
+}
+
+export interface KpiDashboardDto {
+  period: { from: string; to: string; days: number };
+  summary: {
+    performanceRatioIndex: number;
+    attendanceRatioPct: number;
+    punctualityRatePct: number;
+    issuedWorkOrders: number;
+    completedWorkOrders: number;
+    issuedCompletionPct: number;
+    redoJobsCount: number;
+    redoJobsIndexPct: number;
+    firstTimeFixRatePct: number;
+    slaOnTimePct: number;
+    avgMttrActiveHours: number;
+    avgHoldWaitHours: number;
+    avgMtbfHours: number;
+    fleetAvailabilityPct: number;
+    wrenchTimeUtilizationPct: number;
+    avgOnCallResponseMin: number;
+    onCallCalloutsCount: number;
+    trainingCompliancePct: number;
+    expiringCertsCount: number;
+    expiredCertsCount: number;
+  };
+  statusBreakdown: Array<{ status: TicketStatus; count: number }>;
+  technicians: TechnicianKpiRowDto[];
+  equipment: EquipmentReliabilityRowDto[];
 }

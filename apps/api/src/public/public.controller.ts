@@ -15,8 +15,9 @@ export class PublicController {
       activeSections,
       activeEmployees,
       departments,
-      openTickets,
+      queuedTickets,
       inProgressTickets,
+      waitingHoldTickets,
       pendingApprovalTickets,
       activeCriticalTickets,
     ] = await Promise.all([
@@ -36,13 +37,18 @@ export class PublicController {
         },
         orderBy: { code: 'asc' },
       }),
-      this.prisma.ticket.count({ where: { status: TicketStatus.OPEN } }),
+      this.prisma.ticket.count({ where: { status: TicketStatus.QUEUED } }),
       this.prisma.ticket.count({ where: { status: TicketStatus.IN_PROGRESS } }),
+      this.prisma.ticket.count({
+        where: {
+          status: { in: [TicketStatus.WAITING_PART, TicketStatus.WAITING_PERMIT] },
+        },
+      }),
       this.prisma.ticket.count({ where: { status: TicketStatus.PENDING_APPROVAL } }),
       this.prisma.ticket.count({
         where: {
           priority: TicketPriority.CRITICAL,
-          status: { not: TicketStatus.CLOSED },
+          status: { notIn: [TicketStatus.CLOSED, TicketStatus.CANCELLED] },
         },
       }),
     ]);
@@ -64,8 +70,10 @@ export class PublicController {
         })),
       },
       operations: {
-        openTickets,
+        queuedTickets,
+        openTickets: queuedTickets,
         inProgressTickets,
+        waitingHoldTickets,
         pendingApprovalTickets,
         activeCriticalTickets,
       },

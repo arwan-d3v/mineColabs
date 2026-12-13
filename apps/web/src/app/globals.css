@@ -121,7 +121,7 @@
   body {
     background-color: var(--mc-bg);
     color: var(--mc-text-primary);
-    font-family: var(--font-ibm-plex-sans), 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
     font-size: 14px;
     line-height: 1.5;
   }
@@ -233,5 +233,44 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Printable A4 Work Order Form styling (forces crisp white paper & dark ink) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-break-before-page {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .wo-print-doc thead {
+    display: table-header-group;
+  }
+
+  .wo-print-doc tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

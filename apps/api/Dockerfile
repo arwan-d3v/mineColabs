@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 FROM node:20-alpine AS builder
 WORKDIR /app
 
@@ -9,7 +7,13 @@ COPY package.json tsconfig.base.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/api/package.json ./apps/api/
 
-RUN npm install --workspace=@minecolabs/shared --workspace=@minecolabs/api
+RUN npm install --workspace=@minecolabs/shared --workspace=@minecolabs/api \
+    --fetch-retries=5 \
+    --fetch-retry-mintimeout=20000 \
+    --fetch-retry-maxtimeout=120000 \
+    --maxsockets=5 \
+    --no-audit \
+    --no-fund
 
 COPY packages/shared ./packages/shared
 COPY apps/api ./apps/api

@@ -107,8 +107,8 @@ export default function PublicOverviewPage() {
             </h2>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <StatCard
-                label="Outstanding"
-                value={data.operations.openTickets}
+                label="Job Queue"
+                value={data.operations.queuedTickets ?? data.operations.openTickets}
                 icon={CircleDot}
                 tone="info"
               />
@@ -116,13 +116,14 @@ export default function PublicOverviewPage() {
                 label="In Progress"
                 value={data.operations.inProgressTickets}
                 icon={Wrench}
-                tone="warning"
+                tone="info"
               />
               <StatCard
-                label="Pending Approval"
-                value={data.operations.pendingApprovalTickets}
+                label="Waiting Part / Permit"
+                value={data.operations.waitingHoldTickets ?? 0}
+                sublabel={`${data.operations.pendingApprovalTickets} pending approval`}
                 icon={CheckCircle2}
-                tone="info"
+                tone="warning"
               />
               <StatCard
                 label="Active Critical"

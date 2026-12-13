@@ -32,12 +32,32 @@ enum EmploymentStatus {
   RESIGNED
 }
 
+enum EquipmentStatus {
+  RUNNING
+  BREAKDOWN
+  MAINTENANCE
+  STANDBY
+  DECOMMISSIONED
+}
+
+enum WorkType {
+  BREAKDOWN
+  CORRECTIVE
+  PREVENTIVE
+  SAFETY
+  GENERAL
+}
+
 enum TicketStatus {
-  OPEN
+  QUEUED
+  WAITING_PERMIT
   IN_PROGRESS
+  WAITING_PART
   PENDING_APPROVAL
+  REWORK_REQUIRED
   APPROVED
   CLOSED
+  CANCELLED
 }
 
 enum TicketPriority {
@@ -47,6 +67,14 @@ enum TicketPriority {
   CRITICAL
 }
 
+enum MaterialRequestStatus {
+  REQUESTED
+  WAITING_PART
+  ISSUED
+  USED
+  RETURNED
+}
+
 enum AuditAction {
   USER_LOGIN
   USER_CREATED
@@ -54,16 +82,59 @@ enum AuditAction {
   ROLE_PERMISSIONS_UPDATED
   ORG_ENTITY_CREATED
   ORG_ENTITY_UPDATED
+  MASTER_ENTITY_CREATED
+  MASTER_ENTITY_UPDATED
   EMPLOYEE_CREATED
   EMPLOYEE_UPDATED
   EMPLOYEE_STATUS_CHANGED
   TICKET_CREATED
   TICKET_UPDATED
+  TICKET_TRANSITIONED
   TICKET_ASSIGNED
   TICKET_SUBMITTED_FOR_APPROVAL
   TICKET_APPROVED
+  TICKET_REJECTED
   TICKET_CLOSED
   TICKET_COMMENTED
+  TICKET_MATERIAL_UPDATED
+  TICKET_MANPOWER_UPDATED
+  TICKET_WORKDONE_UPDATED
+  WORKFORCE_ROSTER_UPDATED
+  LEAVE_REQUESTED
+  LEAVE_DECIDED
+  ATTENDANCE_LOGGED
+  ONCALL_UPDATED
+  TRAINING_RECORDED
+}
+
+enum LeaveType {
+  ANNUAL
+  ROSTER_LEAVE
+  SICK
+  PERMIT
+  UNPAID
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  HALF_DAY
+  ABSENT
+  ON_LEAVE
+  OFF
+}
+
+enum TrainingCategory {
+  HSE_MANDATORY
+  TECHNICAL
+  PERMIT
+  LEADERSHIP
 }
 
 // =============================================================================
@@ -124,24 +195,28 @@ model Site {
 
   departments Department[]
   employees   Employee[]
+  equipment   Equipment[]
+  tickets     Ticket[]
 }
 
 model Department {
-  id             String     @id @default(cuid())
-  code           String     @unique
+  id             String      @id @default(cuid())
+  code           String      @unique
   name           String
   description    String?
   siteId         String?
-  site           Site?      @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  site           Site?       @relation(fields: [siteId], references: [id], onDelete: SetNull)
   headEmployeeId String?
-  headEmployee   Employee?  @relation("DepartmentHead", fields: [headEmployeeId], references: [id], onDelete: SetNull)
-  isActive       Boolean    @default(true)
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  headEmployee   Employee?   @relation("DepartmentHead", fields: [headEmployeeId], references: [id], onDelete: SetNull)
+  isActive       Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   sections       Section[]
   positions      Position[]
-  employees      Employee[] @relation("EmployeeDepartment")
+  employees      Employee[]  @relation("EmployeeDepartment")
+  equipment      Equipment[]
+  tickets        Ticket[]
 
   @@index([siteId])
 }
@@ -182,6 +257,63 @@ model Position {
 }
 
 // =============================================================================
+// Operational Master Data (Equipment, Failure Categories, Material Catalog)
+// =============================================================================
+
+model Equipment {
+  id           String          @id @default(cuid())
+  assetCode    String          @unique
+  name         String
+  category     String
+  model        String?
+  serialNumber String?
+  status       EquipmentStatus @default(RUNNING)
+
+  siteId       String?
+  site         Site?           @relation(fields: [siteId], references: [id], onDelete: SetNull)
+
+  departmentId String?
+  department   Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  tickets      Ticket[]
+
+  @@index([status])
+  @@index([siteId])
+  @@index([departmentId])
+}
+
+model TicketCategory {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  workType        WorkType @default(CORRECTIVE)
+  defaultSlaHours Int      @default(24)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tickets         Ticket[]
+}
+
+model MaterialCatalog {
+  id              String           @id @default(cuid())
+  partNumber      String           @unique
+  name            String
+  specification   String?
+  unit            String           @default("pcs")
+  category        String?
+  isActive        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  ticketMaterials TicketMaterial[]
+}
+
+// =============================================================================
 // Employee Entity & Reporting Hierarchy (1-to-1 Optional Link to User Account)
 // =============================================================================
 
@@ -200,12 +332,10 @@ model Employee {
   hireDate              DateTime?
   terminationDate       DateTime?
 
-  // Roster & shift preview attributes (expanded in Phase 2 Roster/Attendance)
   workPatternLabel      String?          @default("5:2")
   defaultShiftLabel     String?          @default("SHIFT_PAGI")
   isOnCallEligible      Boolean          @default(false)
 
-  // Structural placement
   siteId                String?
   site                  Site?            @relation(fields: [siteId], references: [id], onDelete: SetNull)
 
@@ -218,18 +348,23 @@ model Employee {
   positionId            String?
   position              Position?        @relation(fields: [positionId], references: [id], onDelete: SetNull)
 
-  // Reporting hierarchy (direct supervisor -> subordinates)
   supervisorId          String?
   supervisor            Employee?        @relation("EmployeeHierarchy", fields: [supervisorId], references: [id], onDelete: SetNull)
   subordinates          Employee[]       @relation("EmployeeHierarchy")
 
-  // Structural leadership back-relations
   headedDepartments     Department[]     @relation("DepartmentHead")
   ledSections           Section[]        @relation("SectionLead")
 
-  // Optional 1-to-1 link to application login account
   userId                String?          @unique
   user                  User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  manpowerEntries       TicketManpower[]
+  rosterAssignment      EmployeeRosterAssignment?
+  leaveRequests         LeaveRequest[]
+  attendanceLogs        AttendanceLog[]
+  onCallSchedules       OnCallSchedule[]
+  onCallCallouts        OnCallCallout[]
+  trainingRecords       EmployeeTrainingRecord[]
 
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
@@ -242,7 +377,7 @@ model Employee {
 }
 
 // =============================================================================
-// Application Authentication & Operational Ticketing
+// Authentication, Work Orders / Ticketing & Execution Sub-Entities
 // =============================================================================
 
 model User {
@@ -257,13 +392,16 @@ model User {
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
-  employee         Employee?
-  refreshTokens    RefreshToken[]
-  reportedTickets  Ticket[]        @relation("TicketReporter")
-  assignedTickets  Ticket[]        @relation("TicketAssignee")
-  approvedTickets  Ticket[]        @relation("TicketApprover")
-  comments         TicketComment[]
-  auditLogs        AuditLog[]
+  employee              Employee?
+  refreshTokens         RefreshToken[]
+  reportedTickets       Ticket[]              @relation("TicketReporter")
+  assignedTickets       Ticket[]              @relation("TicketAssignee")
+  approvedTickets       Ticket[]              @relation("TicketApprover")
+  comments              TicketComment[]
+  completedWorkDone     TicketWorkDone[]
+  statusTransitions     TicketStatusHistory[]
+  approvedLeaves        LeaveRequest[]        @relation("LeaveApprover")
+  auditLogs             AuditLog[]
 
   @@index([role])
   @@index([roleId])
@@ -286,28 +424,137 @@ model Ticket {
   code        String         @unique
   title       String
   description String
+  workType    WorkType       @default(CORRECTIVE)
   siteArea    String?
   priority    TicketPriority @default(MEDIUM)
-  status      TicketStatus   @default(OPEN)
+  status      TicketStatus   @default(QUEUED)
 
+  // Structural & Asset Relations
+  siteId       String?
+  site         Site?           @relation(fields: [siteId], references: [id], onDelete: SetNull)
+
+  departmentId String?
+  department   Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  equipmentId  String?
+  equipment    Equipment?      @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+
+  categoryId   String?
+  category     TicketCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  // Hold, Permit & Rework Tracking
+  holdReason       String?
+  permitReference  String?
+  expectedResumeAt DateTime?
+  reworkReason     String?
+
+  // SLA & KPI Cycle Timestamps (MTTR / Hold Separation)
+  slaDueAt            DateTime?
+  breakdownStartedAt  DateTime?
+  workStartedAt       DateTime?
+  submittedApprovalAt DateTime?
+  approvedAt          DateTime?
+  closedAt            DateTime?
+  activeRepairMinutes Int       @default(0)
+  holdWaitMinutes     Int       @default(0)
+
+  // People Relations
   reporterId  String
-  reporter    User           @relation("TicketReporter", fields: [reporterId], references: [id])
+  reporter    User   @relation("TicketReporter", fields: [reporterId], references: [id])
 
   assigneeId  String?
-  assignee    User?          @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  assignee    User?   @relation("TicketAssignee", fields: [assigneeId], references: [id])
 
   approverId  String?
-  approver    User?          @relation("TicketApprover", fields: [approverId], references: [id])
-  approvedAt  DateTime?
+  approver    User?   @relation("TicketApprover", fields: [approverId], references: [id])
 
-  comments    TicketComment[]
+  // Work Order Sub-Entities
+  comments      TicketComment[]
+  materials     TicketMaterial[]
+  manpower      TicketManpower[]
+  workDone      TicketWorkDone[]
+  statusHistory TicketStatusHistory[]
+  onCallCallouts OnCallCallout[]
 
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   @@index([status])
   @@index([priority])
+  @@index([workType])
   @@index([assigneeId])
+  @@index([equipmentId])
+  @@index([slaDueAt])
+}
+
+model TicketStatusHistory {
+  id              String        @id @default(cuid())
+  ticketId        String
+  ticket          Ticket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  fromStatus      TicketStatus?
+  toStatus        TicketStatus
+  reason          String?
+  durationMinutes Int           @default(0)
+  changedById     String?
+  changedBy       User?         @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime      @default(now())
+
+  @@index([ticketId])
+}
+
+model TicketMaterial {
+  id           String                @id @default(cuid())
+  ticketId     String
+  ticket       Ticket                @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  materialId   String?
+  material     MaterialCatalog?      @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  partNumber   String
+  name         String
+  unit         String                @default("pcs")
+  qtyRequested Float                 @default(1)
+  qtyUsed      Float                 @default(0)
+  mrNumber     String?
+  status       MaterialRequestStatus @default(REQUESTED)
+  etaDate      DateTime?
+  notes        String?
+  createdAt    DateTime              @default(now())
+
+  @@index([ticketId])
+  @@index([status])
+}
+
+model TicketManpower {
+  id         String    @id @default(cuid())
+  ticketId   String
+  ticket     Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  roleInJob  String    @default("TECHNICIAN")
+  startedAt  DateTime?
+  endedAt    DateTime?
+  manHours   Float     @default(1)
+  notes      String?
+  createdAt  DateTime  @default(now())
+
+  @@index([ticketId])
+  @@index([employeeId])
+}
+
+model TicketWorkDone {
+  id            String   @id @default(cuid())
+  ticketId      String
+  ticket        Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  stepNumber    Int      @default(1)
+  description   String
+  rootCause     String?
+  actionTaken   String?
+  testResult    String?
+  completedById String?
+  completedBy   User?    @relation(fields: [completedById], references: [id], onDelete: SetNull)
+  completedAt   DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  @@index([ticketId])
 }
 
 model TicketComment {
@@ -336,4 +583,176 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([action])
   @@index([createdAt(sort: Desc)])
+}
+
+// =============================================================================
+// Phase 2A — Workforce: Roster/Shift/Leave Cycles, Attendance, On-Call, Training
+// =============================================================================
+
+model ShiftTemplate {
+  id           String                     @id @default(cuid())
+  code         String                     @unique
+  name         String
+  startTime    String                     // "07:00"
+  endTime      String                     // "16:00"
+  breakMinutes Int                        @default(60)
+  isOvernight  Boolean                    @default(false)
+  isActive     Boolean                    @default(true)
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
+
+  assignments  EmployeeRosterAssignment[]
+}
+
+model WorkCyclePattern {
+  id                 String                     @id @default(cuid())
+  code               String                     @unique
+  name               String
+  workDays           Int                        @default(5)
+  offDays            Int                        @default(2)
+  // Optional long field-break / roster leave cycle (e.g., 42 days on-site : 14 days leave)
+  leaveCycleWorkDays Int                        @default(0)
+  leaveCycleOffDays  Int                        @default(0)
+  isCustom           Boolean                    @default(false)
+  description        String?
+  isActive           Boolean                    @default(true)
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  assignments        EmployeeRosterAssignment[]
+}
+
+model EmployeeRosterAssignment {
+  id                 String           @id @default(cuid())
+  employeeId         String           @unique
+  employee           Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  patternId          String
+  pattern            WorkCyclePattern @relation(fields: [patternId], references: [id])
+  shiftTemplateId    String
+  shiftTemplate      ShiftTemplate    @relation(fields: [shiftTemplateId], references: [id])
+  effectiveStartDate DateTime         @default(now())
+  cycleOffsetDays    Int              @default(0)
+  annualLeaveQuota   Int              @default(12)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@index([patternId])
+  @@index([shiftTemplateId])
+}
+
+model LeaveRequest {
+  id           String      @id @default(cuid())
+  employeeId   String
+  employee     Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType    LeaveType   @default(ANNUAL)
+  startDate    DateTime
+  endDate      DateTime
+  totalDays    Int         @default(1)
+  reason       String
+  status       LeaveStatus @default(PENDING)
+  approverId   String?
+  approver     User?       @relation("LeaveApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  approvedAt   DateTime?
+  decisionNote String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([employeeId])
+  @@index([status])
+  @@index([startDate, endDate])
+}
+
+model AttendanceLog {
+  id                String           @id @default(cuid())
+  employeeId        String
+  employee          Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  workDate          DateTime         // Normalized UTC midnight for YYYY-MM-DD
+  shiftCode         String?
+  scheduledStart    String?
+  scheduledEnd      String?
+  clockInAt         DateTime?
+  clockOutAt        DateTime?
+  lateMinutes       Int              @default(0)
+  earlyLeaveMinutes Int              @default(0)
+  workedMinutes     Int              @default(0)
+  overtimeMinutes   Int              @default(0)
+  status            AttendanceStatus @default(PRESENT)
+  clockInLat        Float?
+  clockInLng        Float?
+  notes             String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@unique([employeeId, workDate])
+  @@index([workDate])
+  @@index([status])
+}
+
+model OnCallSchedule {
+  id            String   @id @default(cuid())
+  employeeId    String
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  startAt       DateTime
+  endAt         DateTime
+  scopeArea     String
+  priorityLevel String   @default("PRIMARY")
+  notes         String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([employeeId])
+  @@index([startAt, endAt])
+}
+
+model OnCallCallout {
+  id              String    @id @default(cuid())
+  employeeId      String
+  employee        Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  ticketId        String?
+  ticket          Ticket?   @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  calledAt        DateTime  @default(now())
+  arrivedAt       DateTime?
+  resolvedAt      DateTime?
+  responseMinutes Int       @default(0)
+  durationMinutes Int       @default(0)
+  summary         String
+  createdAt       DateTime  @default(now())
+
+  @@index([employeeId])
+  @@index([calledAt])
+}
+
+model TrainingCatalog {
+  id             String                   @id @default(cuid())
+  code           String                   @unique
+  name           String
+  category       TrainingCategory         @default(HSE_MANDATORY)
+  validityMonths Int                      @default(12)
+  isMandatory    Boolean                  @default(true)
+  isActive       Boolean                  @default(true)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+
+  records        EmployeeTrainingRecord[]
+}
+
+model EmployeeTrainingRecord {
+  id            String          @id @default(cuid())
+  employeeId    String
+  employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  trainingId    String
+  training      TrainingCatalog @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  completedAt   DateTime
+  expiresAt     DateTime?
+  certificateNo String?
+  provider      String?
+  score         Float?
+  notes         String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([employeeId])
+  @@index([trainingId])
+  @@index([expiresAt])
 }

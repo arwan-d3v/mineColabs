@@ -1,5 +1,21 @@
-import { IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { TicketPriority, TicketStatus } from '@prisma/client';
+import {
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+import {
+  MaterialRequestStatus,
+  TicketPriority,
+  TicketStatus,
+  WorkType,
+} from '@prisma/client';
 
 export class CreateTicketDto {
   @IsString()
@@ -13,8 +29,12 @@ export class CreateTicketDto {
   description!: string;
 
   @IsOptional()
+  @IsEnum(WorkType)
+  workType?: WorkType;
+
+  @IsOptional()
   @IsString()
-  @MaxLength(120)
+  @MaxLength(140)
   siteArea?: string;
 
   @IsOptional()
@@ -23,7 +43,31 @@ export class CreateTicketDto {
 
   @IsOptional()
   @IsString()
+  siteId?: string;
+
+  @IsOptional()
+  @IsString()
+  departmentId?: string;
+
+  @IsOptional()
+  @IsString()
+  equipmentId?: string;
+
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
+
+  @IsOptional()
+  @IsString()
   assigneeId?: string;
+
+  @IsOptional()
+  @IsDateString()
+  breakdownStartedAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  slaDueAt?: string;
 }
 
 export class UpdateTicketDto {
@@ -40,17 +84,68 @@ export class UpdateTicketDto {
   description?: string;
 
   @IsOptional()
+  @IsEnum(WorkType)
+  workType?: WorkType;
+
+  @IsOptional()
   @IsString()
-  @MaxLength(120)
-  siteArea?: string;
+  @MaxLength(140)
+  siteArea?: string | null;
 
   @IsOptional()
   @IsEnum(TicketPriority)
   priority?: TicketPriority;
 
   @IsOptional()
+  @IsString()
+  siteId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  departmentId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  equipmentId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  categoryId?: string | null;
+
+  @IsOptional()
   @IsEnum(TicketStatus)
   status?: TicketStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export class TransitionTicketDto {
+  @IsEnum(TicketStatus)
+  status!: TicketStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  permitReference?: string;
+
+  @IsOptional()
+  @IsDateString()
+  expectedResumeAt?: string;
+}
+
+export class RejectTicketDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
 }
 
 export class AssignTicketDto {
@@ -64,4 +159,138 @@ export class CreateCommentDto {
   @MinLength(1)
   @MaxLength(2000)
   body!: string;
+}
+
+export class AddTicketMaterialDto {
+  @IsOptional()
+  @IsString()
+  materialId?: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  partNumber!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  unit?: string;
+
+  @IsNumber()
+  @Min(0.01)
+  qtyRequested!: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  qtyUsed?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  mrNumber?: string;
+
+  @IsOptional()
+  @IsEnum(MaterialRequestStatus)
+  status?: MaterialRequestStatus;
+
+  @IsOptional()
+  @IsDateString()
+  etaDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string;
+}
+
+export class UpdateTicketMaterialDto {
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  qtyRequested?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  qtyUsed?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  mrNumber?: string | null;
+
+  @IsOptional()
+  @IsEnum(MaterialRequestStatus)
+  status?: MaterialRequestStatus;
+
+  @IsOptional()
+  @IsDateString()
+  etaDate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string | null;
+}
+
+export class AddTicketManpowerDto {
+  @IsString()
+  employeeId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(48)
+  roleInJob?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startedAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endedAt?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  @Max(48)
+  manHours?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string;
+}
+
+export class AddTicketWorkDoneDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  stepNumber?: number;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(1000)
+  description!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  rootCause?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  actionTaken?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  testResult?: string;
 }

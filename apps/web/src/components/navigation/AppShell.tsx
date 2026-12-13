@@ -5,8 +5,11 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
+  BarChart3,
+  CalendarClock,
   ChevronRight,
   ClipboardList,
+  Database,
   Globe,
   KeyRound,
   LogOut,
@@ -59,9 +62,21 @@ export function AppShell({
       items: [
         {
           href: '/',
-          label: 'FMS Tickets',
+          label: 'FMS Work Orders',
           icon: ClipboardList,
           show: hasPermission(PERMISSIONS.TICKET_READ),
+        },
+        {
+          href: '/kpi',
+          label: 'KPI & Performance',
+          icon: BarChart3,
+          show: hasPermission(PERMISSIONS.KPI_READ),
+        },
+        {
+          href: '/masters',
+          label: 'Operational Masters',
+          icon: Database,
+          show: hasPermission(PERMISSIONS.MASTER_READ),
         },
         {
           href: '/public',
@@ -81,6 +96,12 @@ export function AppShell({
           show:
             hasPermission(PERMISSIONS.EMPLOYEE_READ) ||
             hasPermission(PERMISSIONS.ORG_READ),
+        },
+        {
+          href: '/workforce',
+          label: 'Roster, Attendance & Training',
+          icon: CalendarClock,
+          show: hasPermission(PERMISSIONS.WORKFORCE_READ),
         },
       ],
     },

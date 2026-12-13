@@ -6,6 +6,8 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { EmployeesModule } from './employees/employees.module';
 import { HealthModule } from './health/health.module';
+import { KpiModule } from './kpi/kpi.module';
+import { MastersModule } from './masters/masters.module';
 import { OrganizationModule } from './organization/organization.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PublicModule } from './public/public.module';
@@ -13,6 +15,7 @@ import { RbacModule } from './rbac/rbac.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { UsersModule } from './users/users.module';
+import { WorkforceModule } from './workforce/workforce.module';
 
 @Module({
   imports: [
@@ -34,6 +37,9 @@ import { UsersModule } from './users/users.module';
     PublicModule,
     AuthModule,
     OrganizationModule,
+    MastersModule,
+    WorkforceModule,
+    KpiModule,
     EmployeesModule,
     UsersModule,
     TicketsModule,

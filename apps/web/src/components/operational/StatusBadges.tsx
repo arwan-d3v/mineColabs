@@ -1,39 +1,61 @@
 import {
   AlertOctagon,
   AlertTriangle,
+  Ban,
   CheckCircle2,
   CircleDot,
   Clock,
+  FileWarning,
+  PackageSearch,
+  RotateCcw,
   Shield,
   Wrench,
   XCircle,
 } from 'lucide-react';
 import {
   EmploymentStatus,
+  EquipmentStatus,
+  MaterialRequestStatus,
   ROLE_META,
   RoleCode,
   TicketPriority,
   TicketStatus,
+  WorkType,
 } from '@minecolabs/shared';
 
 const STATUS_CONFIG: Record<
   TicketStatus,
   { label: string; classes: string; icon: typeof CircleDot }
 > = {
-  [TicketStatus.OPEN]: {
-    label: 'Outstanding',
+  [TicketStatus.QUEUED]: {
+    label: 'Queued',
     classes: 'bg-status-info-bg text-status-info border-status-info-border',
     icon: CircleDot,
   },
+  [TicketStatus.WAITING_PERMIT]: {
+    label: 'Waiting Permit',
+    classes: 'bg-status-warning-bg text-status-warning border-status-warning-border',
+    icon: FileWarning,
+  },
   [TicketStatus.IN_PROGRESS]: {
     label: 'In Progress',
-    classes: 'bg-status-warning-bg text-status-warning border-status-warning-border',
+    classes: 'bg-status-info-bg text-status-info border-status-info-border',
     icon: Wrench,
+  },
+  [TicketStatus.WAITING_PART]: {
+    label: 'Waiting Parts',
+    classes: 'bg-status-warning-bg text-status-warning border-status-warning-border',
+    icon: PackageSearch,
   },
   [TicketStatus.PENDING_APPROVAL]: {
     label: 'Pending Approval',
     classes: 'bg-status-info-bg text-status-info border-status-info-border',
     icon: Clock,
+  },
+  [TicketStatus.REWORK_REQUIRED]: {
+    label: 'Rework Required',
+    classes: 'bg-status-critical-bg text-status-critical border-status-critical-border',
+    icon: RotateCcw,
   },
   [TicketStatus.APPROVED]: {
     label: 'Completed',
@@ -44,6 +66,11 @@ const STATUS_CONFIG: Record<
     label: 'Closed',
     classes: 'bg-status-neutral-bg text-status-neutral border-status-neutral-border',
     icon: XCircle,
+  },
+  [TicketStatus.CANCELLED]: {
+    label: 'Cancelled',
+    classes: 'bg-status-neutral-bg text-status-neutral border-status-neutral-border',
+    icon: Ban,
   },
 };
 
@@ -103,8 +130,83 @@ const EMP_STATUS_CONFIG: Record<
   },
 };
 
+const EQUIPMENT_STATUS_CONFIG: Record<
+  EquipmentStatus,
+  { label: string; classes: string }
+> = {
+  [EquipmentStatus.RUNNING]: {
+    label: 'Running',
+    classes: 'bg-status-success-bg text-status-success border-status-success-border',
+  },
+  [EquipmentStatus.BREAKDOWN]: {
+    label: 'Breakdown',
+    classes: 'bg-status-critical-bg text-status-critical border-status-critical-border',
+  },
+  [EquipmentStatus.MAINTENANCE]: {
+    label: 'Maintenance',
+    classes: 'bg-status-warning-bg text-status-warning border-status-warning-border',
+  },
+  [EquipmentStatus.STANDBY]: {
+    label: 'Standby',
+    classes: 'bg-status-info-bg text-status-info border-status-info-border',
+  },
+  [EquipmentStatus.DECOMMISSIONED]: {
+    label: 'Decommissioned',
+    classes: 'bg-status-neutral-bg text-status-neutral border-status-neutral-border',
+  },
+};
+
+const WORK_TYPE_CONFIG: Record<WorkType, { label: string; classes: string }> = {
+  [WorkType.BREAKDOWN]: {
+    label: 'Breakdown',
+    classes: 'bg-status-critical-bg text-status-critical border-status-critical-border',
+  },
+  [WorkType.CORRECTIVE]: {
+    label: 'Corrective',
+    classes: 'bg-status-warning-bg text-status-warning border-status-warning-border',
+  },
+  [WorkType.PREVENTIVE]: {
+    label: 'Preventive',
+    classes: 'bg-status-info-bg text-status-info border-status-info-border',
+  },
+  [WorkType.SAFETY]: {
+    label: 'Safety / HSE',
+    classes: 'bg-status-warning-bg text-status-warning border-status-warning-border',
+  },
+  [WorkType.GENERAL]: {
+    label: 'General',
+    classes: 'bg-status-neutral-bg text-status-neutral border-status-neutral-border',
+  },
+};
+
+const MATERIAL_STATUS_CONFIG: Record<
+  MaterialRequestStatus,
+  { label: string; classes: string }
+> = {
+  [MaterialRequestStatus.REQUESTED]: {
+    label: 'Requested',
+    classes: 'bg-status-info-bg text-status-info border-status-info-border',
+  },
+  [MaterialRequestStatus.WAITING_PART]: {
+    label: 'Waiting Part',
+    classes: 'bg-status-warning-bg text-status-warning border-status-warning-border',
+  },
+  [MaterialRequestStatus.ISSUED]: {
+    label: 'Issued',
+    classes: 'bg-status-info-bg text-status-info border-status-info-border',
+  },
+  [MaterialRequestStatus.USED]: {
+    label: 'Used',
+    classes: 'bg-status-success-bg text-status-success border-status-success-border',
+  },
+  [MaterialRequestStatus.RETURNED]: {
+    label: 'Returned',
+    classes: 'bg-status-neutral-bg text-status-neutral border-status-neutral-border',
+  },
+};
+
 export function StatusBadge({ status }: { status: TicketStatus }) {
-  const cfg = STATUS_CONFIG[status];
+  const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG[TicketStatus.QUEUED];
   const Icon = cfg.icon;
   return (
     <span
@@ -117,7 +219,7 @@ export function StatusBadge({ status }: { status: TicketStatus }) {
 }
 
 export function PriorityBadge({ priority }: { priority: TicketPriority }) {
-  const cfg = PRIORITY_CONFIG[priority];
+  const cfg = PRIORITY_CONFIG[priority] ?? PRIORITY_CONFIG[TicketPriority.MEDIUM];
   const Icon = cfg.icon;
   return (
     <span
@@ -149,6 +251,40 @@ export function EmploymentStatusBadge({ status }: { status: EmploymentStatus }) 
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
       <span>{cfg.label}</span>
+    </span>
+  );
+}
+
+export function EquipmentStatusBadge({ status }: { status: EquipmentStatus }) {
+  const cfg = EQUIPMENT_STATUS_CONFIG[status] ?? EQUIPMENT_STATUS_CONFIG[EquipmentStatus.RUNNING];
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-ctrl border px-2 py-0.5 text-[11px] font-semibold ${cfg.classes}`}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+      <span>{cfg.label}</span>
+    </span>
+  );
+}
+
+export function WorkTypeBadge({ workType }: { workType: WorkType }) {
+  const cfg = WORK_TYPE_CONFIG[workType] ?? WORK_TYPE_CONFIG[WorkType.GENERAL];
+  return (
+    <span
+      className={`inline-flex items-center rounded-ctrl border px-2 py-0.5 text-[11px] font-semibold ${cfg.classes}`}
+    >
+      {cfg.label}
+    </span>
+  );
+}
+
+export function MaterialStatusBadge({ status }: { status: MaterialRequestStatus }) {
+  const cfg = MATERIAL_STATUS_CONFIG[status] ?? MATERIAL_STATUS_CONFIG[MaterialRequestStatus.REQUESTED];
+  return (
+    <span
+      className={`inline-flex items-center rounded-ctrl border px-2 py-0.5 text-[11px] font-semibold ${cfg.classes}`}
+    >
+      {cfg.label}
     </span>
   );
 }
