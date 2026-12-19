@@ -1,11 +1,19 @@
 #!/bin/sh
 set -eu
+umask 077
 
 TIMESTAMP=$(date -u +"%Y%m%dT%H%M%SZ")
 BACKUP_DIR="/backups"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 FILENAME="minecolabs_${TIMESTAMP}.sql.gz"
 FILEPATH="${BACKUP_DIR}/${FILENAME}"
+RAW_DUMP="${BACKUP_DIR}/.${FILENAME}.sql.tmp"
+TMP_GZ="${BACKUP_DIR}/.${FILENAME}.tmp"
+
+cleanup() {
+  rm -f "${RAW_DUMP}" "${TMP_GZ}"
+}
+trap cleanup EXIT INT TERM
 
 mkdir -p "${BACKUP_DIR}"
 
@@ -17,10 +25,24 @@ pg_dump \
   -d "${POSTGRES_DB}" \
   --no-owner \
   --no-acl \
-  | gzip -9 > "${FILEPATH}"
+  -f "${RAW_DUMP}"
 
-chmod 600 "${FILEPATH}"
-echo "[${TIMESTAMP}] Created local backup: ${FILEPATH}"
+if [ ! -s "${RAW_DUMP}" ]; then
+  echo "[${TIMESTAMP}] ERROR: pg_dump produced an empty file!" >&2
+  exit 1
+fi
+
+gzip -9 -c "${RAW_DUMP}" > "${TMP_GZ}"
+rm -f "${RAW_DUMP}"
+
+if [ ! -s "${TMP_GZ}" ] || ! gzip -t "${TMP_GZ}"; then
+  echo "[${TIMESTAMP}] ERROR: compressed backup failed integrity check!" >&2
+  exit 1
+fi
+
+chmod 600 "${TMP_GZ}"
+mv "${TMP_GZ}" "${FILEPATH}"
+echo "[${TIMESTAMP}] Created verified local backup: ${FILEPATH}"
 
 # Optional off-site sync (recommended for operational safety — separate from VPS)
 if [ -n "${BACKUP_REMOTE_TARGET:-}" ]; then

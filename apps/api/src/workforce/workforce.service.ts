@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,11 +11,13 @@ import {
   EmploymentStatus,
   LeaveStatus,
   Prisma,
+  RoleCode,
   RosterPositionGroup,
   ScheduleCategory,
   TrainingCategory,
 } from '@prisma/client';
 import {
+  PERMISSIONS,
   RosterCalendarResponseDto,
   RosterCellDayType,
   RosterDailyCoverageDto,
@@ -26,6 +29,10 @@ import {
 } from '@minecolabs/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import {
+  siteLocalTimeToUtc,
+  toSiteMidnightUtc,
+} from '../common/utils/timezone.util';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssignRosterDto,
@@ -58,8 +65,34 @@ export class WorkforceService {
   }
 
   private toUtcMidnight(dateInput?: string | Date): Date {
-    const d = dateInput ? new Date(dateInput) : new Date();
-    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    return toSiteMidnightUtc(dateInput);
+  }
+
+  private resolveSelfServiceEmployeeId(
+    requestedEmployeeId: string | undefined,
+    actor: AuthenticatedUser,
+    actionLabel: string,
+  ): string {
+    const canActForOthers =
+      actor.role === RoleCode.SUPER_ADMIN ||
+      actor.permissions?.includes(PERMISSIONS.WORKFORCE_WRITE);
+
+    if (requestedEmployeeId && requestedEmployeeId !== actor.employee?.id) {
+      if (!canActForOthers) {
+        throw new ForbiddenException(
+          `You are not authorized to perform ${actionLabel} on behalf of another employee`,
+        );
+      }
+      return requestedEmployeeId;
+    }
+
+    const employeeId = requestedEmployeeId || actor.employee?.id;
+    if (!employeeId) {
+      throw new BadRequestException(
+        `No linked employee profile found for ${actionLabel}`,
+      );
+    }
+    return employeeId;
   }
 
   private parseHhMm(hhmm: string): { h: number; m: number } {
@@ -1316,10 +1349,11 @@ export class WorkforceService {
   }
 
   async createLeave(dto: CreateLeaveRequestDto, actor: AuthenticatedUser, ipAddress?: string) {
-    const employeeId = dto.employeeId || actor.employee?.id;
-    if (!employeeId) {
-      throw new BadRequestException('Employee ID is required for leave request');
-    }
+    const employeeId = this.resolveSelfServiceEmployeeId(
+      dto.employeeId,
+      actor,
+      'leave request',
+    );
 
     const startDate = this.toUtcMidnight(dto.startDate);
     const endDate = this.toUtcMidnight(dto.endDate);
@@ -1372,32 +1406,46 @@ export class WorkforceService {
     actor: AuthenticatedUser,
     ipAddress?: string,
   ) {
-    const existing = await this.prisma.leaveRequest.findUnique({ where: { id } });
-    if (!existing) throw new NotFoundException('Leave request not found');
-
     if (dto.status === LeaveStatus.PENDING) {
       throw new BadRequestException('Decision must be APPROVED or REJECTED');
     }
 
-    const updated = await this.prisma.leaveRequest.update({
-      where: { id },
-      data: {
-        status: dto.status,
-        approverId: actor.id,
-        approvedAt: new Date(),
-        decisionNote: dto.decisionNote?.trim() || null,
-      },
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeCode: true,
-            fullName: true,
-            department: { select: { name: true } },
-          },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.leaveRequest.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException('Leave request not found');
+      if (existing.status !== LeaveStatus.PENDING) {
+        throw new BadRequestException(
+          `Leave request has already been decided (${existing.status})`,
+        );
+      }
+
+      const claimed = await tx.leaveRequest.updateMany({
+        where: { id, status: LeaveStatus.PENDING },
+        data: {
+          status: dto.status,
+          approverId: actor.id,
+          approvedAt: new Date(),
+          decisionNote: dto.decisionNote?.trim() || null,
         },
-        approver: { select: { id: true, email: true, fullName: true, role: true } },
-      },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException('Leave request was already processed concurrently');
+      }
+
+      return tx.leaveRequest.findUniqueOrThrow({
+        where: { id },
+        include: {
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              fullName: true,
+              department: { select: { name: true } },
+            },
+          },
+          approver: { select: { id: true, email: true, fullName: true, role: true } },
+        },
+      });
     });
 
     await this.audit.record({
@@ -1449,10 +1497,11 @@ export class WorkforceService {
   }
 
   async clockIn(dto: ClockActionDto, actor: AuthenticatedUser, ipAddress?: string) {
-    const employeeId = dto.employeeId || actor.employee?.id;
-    if (!employeeId) {
-      throw new BadRequestException('No linked employee profile found for clock-in');
-    }
+    const employeeId = this.resolveSelfServiceEmployeeId(
+      dto.employeeId,
+      actor,
+      'clock-in',
+    );
 
     const employee = await this.prisma.employee.findUnique({
       where: { id: employeeId },
@@ -1462,6 +1511,18 @@ export class WorkforceService {
 
     const now = new Date();
     const workDate = this.toUtcMidnight(now);
+
+    const existingToday = await this.prisma.attendanceLog.findUnique({
+      where: { employeeId_workDate: { employeeId, workDate } },
+      select: { id: true, clockInAt: true, isVerifiedBySpv: true },
+    });
+    if (existingToday?.isVerifiedBySpv) {
+      throw new BadRequestException('Attendance for today has already been verified');
+    }
+    if (existingToday?.clockInAt) {
+      throw new ConflictException('Employee has already clocked in today');
+    }
+
     const todayOverride = await this.prisma.employeeRosterOverride.findUnique({
       where: { employeeId_workDate: { employeeId, workDate } },
       include: { shiftTemplate: true },
@@ -1470,9 +1531,7 @@ export class WorkforceService {
     const schedStart = shift?.startTime ?? '07:00';
     const schedEnd = shift?.endTime ?? '16:00';
 
-    const { h, m } = this.parseHhMm(schedStart);
-    const expectedStart = new Date(now);
-    expectedStart.setHours(h, m, 0, 0);
+    const expectedStart = siteLocalTimeToUtc(workDate, schedStart);
     const lateMinutes = Math.max(
       0,
       Math.round((now.getTime() - expectedStart.getTime()) / 60_000),
@@ -1535,25 +1594,40 @@ export class WorkforceService {
   }
 
   async clockOut(dto: ClockActionDto, actor: AuthenticatedUser, ipAddress?: string) {
-    const employeeId = dto.employeeId || actor.employee?.id;
-    if (!employeeId) {
-      throw new BadRequestException('No linked employee profile found for clock-out');
-    }
+    const employeeId = this.resolveSelfServiceEmployeeId(
+      dto.employeeId,
+      actor,
+      'clock-out',
+    );
 
     const now = new Date();
-    const workDate = this.toUtcMidnight(now);
-    const existing = await this.prisma.attendanceLog.findUnique({
-      where: { employeeId_workDate: { employeeId, workDate } },
+    const openWindowStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const existing = await this.prisma.attendanceLog.findFirst({
+      where: {
+        employeeId,
+        clockInAt: { not: null, gte: openWindowStart },
+        clockOutAt: null,
+      },
+      orderBy: { clockInAt: 'desc' },
       include: {
         employee: { include: { rosterAssignment: { include: { shiftTemplate: true } } } },
       },
     });
 
     if (!existing || !existing.clockInAt) {
-      throw new BadRequestException('You must clock in before clocking out today');
+      throw new BadRequestException('No open clock-in session found in the last 24 hours');
+    }
+    if (existing.isVerifiedBySpv) {
+      throw new BadRequestException('This attendance record has already been verified');
     }
 
-    const breakMins = existing.employee.rosterAssignment?.shiftTemplate?.breakMinutes ?? 60;
+    const shiftOverride = await this.prisma.employeeRosterOverride.findUnique({
+      where: { employeeId_workDate: { employeeId, workDate: existing.workDate } },
+      include: { shiftTemplate: true },
+    });
+    const shiftTemplate =
+      shiftOverride?.shiftTemplate ?? existing.employee.rosterAssignment?.shiftTemplate;
+    const breakMins = shiftTemplate?.breakMinutes ?? 60;
     const rawMins = Math.max(
       0,
       Math.round((now.getTime() - existing.clockInAt.getTime()) / 60_000),

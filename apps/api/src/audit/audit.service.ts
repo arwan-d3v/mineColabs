@@ -37,7 +37,8 @@ export class AuditService {
       },
     });
 
-    this.realtime.emitToOperations(SOCKET_EVENTS.AUDIT_LOGGED, entry);
+    const { ipAddress: _ipAddress, ...safePayload } = entry;
+    this.realtime.emitToAudit(SOCKET_EVENTS.AUDIT_LOGGED, safePayload);
     return entry;
   }
 

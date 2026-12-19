@@ -4,12 +4,14 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Globe, Shield } from 'lucide-react';
-import { PERMISSIONS } from '@minecolabs/shared';
+import { PERMISSIONS, RoleCode } from '@minecolabs/shared';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/Button';
 import { FieldLabel, TextInput } from '@/components/ui/FormControls';
 import { ClayCard } from '@/components/ui/Surface';
 import { useAuth } from '@/lib/auth-context';
+
+const IS_DEV = process.env.NODE_ENV !== 'production';
 
 const SEEDED_ACCOUNTS = [
   { label: 'Super Admin', email: 'superadmin@minecolabs.local' },
@@ -24,14 +26,16 @@ const SEEDED_ACCOUNTS = [
 export default function LoginPage() {
   const { user, login } = useAuth();
   const router = useRouter();
-  const [email, setEmail] = useState('superadmin@minecolabs.local');
-  const [password, setPassword] = useState('ChangeMe123!');
+  const [email, setEmail] = useState(IS_DEV ? 'superadmin@minecolabs.local' : '');
+  const [password, setPassword] = useState(IS_DEV ? 'ChangeMe123!' : '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (user) {
-      const canSeeTickets = (user.permissions ?? []).includes(PERMISSIONS.TICKET_READ);
+      const canSeeTickets =
+        user.role === RoleCode.SUPER_ADMIN ||
+        (user.permissions ?? []).includes(PERMISSIONS.TICKET_READ);
       router.replace(canSeeTickets ? '/' : '/public');
     }
   }, [user, router]);
@@ -42,7 +46,9 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const loggedIn = await login(email, password);
-      const canSeeTickets = (loggedIn.permissions ?? []).includes(PERMISSIONS.TICKET_READ);
+      const canSeeTickets =
+        loggedIn.role === RoleCode.SUPER_ADMIN ||
+        (loggedIn.permissions ?? []).includes(PERMISSIONS.TICKET_READ);
       router.replace(canSeeTickets ? '/' : '/public');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in');
@@ -131,33 +137,35 @@ export default function LoginPage() {
             </Link>
           </div>
 
-          <div className="mt-6 rounded-card border border-mc-border bg-mc-secondary/50 p-3.5 text-xs">
-            <div className="mb-2 font-semibold text-mc-text">
-              Seeded 6+1 Role Accounts (click to autofill):
+          {IS_DEV && (
+            <div className="mt-6 rounded-card border border-mc-border bg-mc-secondary/50 p-3.5 text-xs">
+              <div className="mb-2 font-semibold text-mc-text">
+                Seeded 6+1 Role Accounts (click to autofill):
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {SEEDED_ACCOUNTS.map((acc) => {
+                  const selected = email === acc.email;
+                  return (
+                    <button
+                      key={acc.email}
+                      type="button"
+                      onClick={() => setEmail(acc.email)}
+                      className={`rounded-ctrl border px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                        selected
+                          ? 'tactile-nav-active font-semibold'
+                          : 'border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-border-strong hover:text-mc-text'
+                      }`}
+                    >
+                      {acc.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2.5 font-mono text-[11px] text-mc-text-secondary">
+                Default local password: ChangeMe123!
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {SEEDED_ACCOUNTS.map((acc) => {
-                const selected = email === acc.email;
-                return (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => setEmail(acc.email)}
-                    className={`rounded-ctrl border px-2.5 py-1.5 text-left text-xs font-medium transition ${
-                      selected
-                        ? 'tactile-nav-active font-semibold'
-                        : 'border-mc-border bg-mc-surface text-mc-text-secondary hover:border-mc-border-strong hover:text-mc-text'
-                    }`}
-                  >
-                    {acc.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-2.5 font-mono text-[11px] text-mc-text-secondary">
-              Default local password: ChangeMe123!
-            </div>
-          </div>
+          )}
         </div>
       </ClayCard>
     </div>

@@ -18,7 +18,9 @@ export class CompensationLineItemInputDto {
   @MaxLength(80)
   label!: string;
 
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0)
+  @Max(1_000_000_000)
   amount!: number;
 }
 
@@ -52,13 +54,15 @@ export class UpsertCompensationProfileDto {
   isCampProvided?: boolean;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(1_000_000_000)
   basicSalary?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(100_000_000)
   accomFixedRate?: number;
 
   @IsOptional()
@@ -68,28 +72,33 @@ export class UpsertCompensationProfileDto {
   accomFixedDays?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(100_000_000)
   accomDailyRate?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(100_000_000)
   accomZeroAlpaRate?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(100_000_000)
   fieldDailyRate?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(100_000_000)
   fieldNoAbsenceRate?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(100_000_000)
   nightShiftRate?: number;
 
   @IsOptional()
@@ -137,30 +146,33 @@ export class UpsertCompensationProfileDto {
   bpjsKesCompPct?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(1_000_000_000)
   bpjsKesCap?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
   @Max(10)
   jhtEmpPct?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
   @Max(10)
   jpEmpPct?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(1_000_000_000)
   jpCap?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0)
+  @Max(500_000_000)
   naturaTaxEstimate?: number;
 
   @IsOptional()

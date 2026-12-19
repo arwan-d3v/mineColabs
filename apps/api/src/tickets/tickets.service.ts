@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -315,37 +316,27 @@ export class TicketsService {
     return ticket;
   }
 
+  private assertTicketEditable(status: TicketStatus, actionLabel = 'modify this work order') {
+    if (status === TicketStatus.CLOSED || status === TicketStatus.CANCELLED) {
+      throw new BadRequestException(
+        `Cannot ${actionLabel} because the work order is ${status}`,
+      );
+    }
+  }
+
   async transition(
     id: string,
     dto: TransitionTicketDto,
     actor: AuthenticatedUser,
     ipAddress?: string,
   ) {
-    const existing = await this.prisma.ticket.findUnique({
+    const precheck = await this.prisma.ticket.findUnique({
       where: { id },
-      include: {
-        statusHistory: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-        },
-      },
+      select: { id: true, status: true },
     });
-    if (!existing) throw new NotFoundException('Work order not found');
+    if (!precheck) throw new NotFoundException('Work order not found');
 
-    const currentStatus = existing.status;
     const targetStatus = dto.status;
-
-    if (currentStatus === targetStatus) {
-      return this.findOne(id);
-    }
-
-    const allowed =
-      ALLOWED_TICKET_TRANSITIONS[currentStatus as unknown as SharedTicketStatus] ?? [];
-    if (!allowed.includes(targetStatus as unknown as SharedTicketStatus)) {
-      throw new BadRequestException(
-        `Invalid workflow transition from ${currentStatus} to ${targetStatus}`,
-      );
-    }
 
     // Permission checks for privileged transitions
     if (
@@ -376,68 +367,112 @@ export class TicketsService {
       );
     }
 
-    const now = new Date();
-    const lastEntryTime = existing.statusHistory[0]?.createdAt ?? existing.updatedAt;
-    const elapsedMinutes = Math.max(
-      0,
-      Math.round((now.getTime() - lastEntryTime.getTime()) / 60_000),
-    );
-
-    const addActive =
-      currentStatus === TicketStatus.IN_PROGRESS ? elapsedMinutes : 0;
-    const addHold =
-      currentStatus === TicketStatus.WAITING_PART ||
-      currentStatus === TicketStatus.WAITING_PERMIT
-        ? elapsedMinutes
-        : 0;
-
-    const updated = await this.prisma.ticket.update({
-      where: { id },
-      data: {
-        status: targetStatus,
-        activeRepairMinutes: existing.activeRepairMinutes + addActive,
-        holdWaitMinutes: existing.holdWaitMinutes + addHold,
-        ...(targetStatus === TicketStatus.IN_PROGRESS && !existing.workStartedAt
-          ? { workStartedAt: now }
-          : {}),
-        ...(targetStatus === TicketStatus.WAITING_PART ||
-        targetStatus === TicketStatus.WAITING_PERMIT
-          ? {
-              holdReason: dto.reason?.trim() || null,
-              permitReference:
-                targetStatus === TicketStatus.WAITING_PERMIT
-                  ? dto.permitReference?.trim() || existing.permitReference
-                  : existing.permitReference,
-              expectedResumeAt: dto.expectedResumeAt
-                ? new Date(dto.expectedResumeAt)
-                : null,
-            }
-          : {
-              holdReason: null,
-              expectedResumeAt: null,
-            }),
-        ...(targetStatus === TicketStatus.PENDING_APPROVAL
-          ? { submittedApprovalAt: now, reworkReason: null }
-          : {}),
-        ...(targetStatus === TicketStatus.REWORK_REQUIRED
-          ? { reworkReason: dto.reason?.trim() || null }
-          : {}),
-        ...(targetStatus === TicketStatus.APPROVED
-          ? { approverId: actor.id, approvedAt: now, reworkReason: null }
-          : {}),
-        ...(targetStatus === TicketStatus.CLOSED ? { closedAt: now } : {}),
-        statusHistory: {
-          create: {
-            fromStatus: currentStatus,
-            toStatus: targetStatus,
-            reason: dto.reason?.trim() || null,
-            durationMinutes: elapsedMinutes,
-            changedById: actor.id,
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.ticket.findUnique({
+        where: { id },
+        include: {
+          statusHistory: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
           },
         },
-      },
-      include: TICKET_DETAIL_INCLUDE,
+      });
+      if (!existing) throw new NotFoundException('Work order not found');
+
+      const currentStatus = existing.status;
+      if (currentStatus === targetStatus) {
+        return { unchanged: true as const, ticket: await tx.ticket.findUniqueOrThrow({ where: { id }, include: TICKET_DETAIL_INCLUDE }) };
+      }
+
+      const allowed =
+        ALLOWED_TICKET_TRANSITIONS[currentStatus as unknown as SharedTicketStatus] ?? [];
+      if (!allowed.includes(targetStatus as unknown as SharedTicketStatus)) {
+        throw new BadRequestException(
+          `Invalid workflow transition from ${currentStatus} to ${targetStatus}`,
+        );
+      }
+
+      const now = new Date();
+      const lastEntryTime = existing.statusHistory[0]?.createdAt ?? existing.updatedAt;
+      const elapsedMinutes = Math.max(
+        0,
+        Math.round((now.getTime() - lastEntryTime.getTime()) / 60_000),
+      );
+
+      const addActive =
+        currentStatus === TicketStatus.IN_PROGRESS ? elapsedMinutes : 0;
+      const addHold =
+        currentStatus === TicketStatus.WAITING_PART ||
+        currentStatus === TicketStatus.WAITING_PERMIT
+          ? elapsedMinutes
+          : 0;
+
+      const claimed = await tx.ticket.updateMany({
+        where: { id, status: currentStatus },
+        data: {
+          status: targetStatus,
+          ...(addActive > 0 ? { activeRepairMinutes: { increment: addActive } } : {}),
+          ...(addHold > 0 ? { holdWaitMinutes: { increment: addHold } } : {}),
+          ...(targetStatus === TicketStatus.IN_PROGRESS && !existing.workStartedAt
+            ? { workStartedAt: now }
+            : {}),
+          ...(targetStatus === TicketStatus.WAITING_PART ||
+          targetStatus === TicketStatus.WAITING_PERMIT
+            ? {
+                holdReason: dto.reason?.trim() || null,
+                permitReference:
+                  targetStatus === TicketStatus.WAITING_PERMIT
+                    ? dto.permitReference?.trim() || existing.permitReference
+                    : existing.permitReference,
+                expectedResumeAt: dto.expectedResumeAt
+                  ? new Date(dto.expectedResumeAt)
+                  : null,
+              }
+            : {
+                holdReason: null,
+                expectedResumeAt: null,
+              }),
+          ...(targetStatus === TicketStatus.PENDING_APPROVAL
+            ? { submittedApprovalAt: now, reworkReason: null }
+            : {}),
+          ...(targetStatus === TicketStatus.REWORK_REQUIRED
+            ? { reworkReason: dto.reason?.trim() || null }
+            : {}),
+          ...(targetStatus === TicketStatus.APPROVED
+            ? { approverId: actor.id, approvedAt: now, reworkReason: null }
+            : {}),
+          ...(targetStatus === TicketStatus.CLOSED ? { closedAt: now } : {}),
+        },
+      });
+
+      if (claimed.count !== 1) {
+        throw new ConflictException('Work order status was modified concurrently');
+      }
+
+      await tx.ticketStatusHistory.create({
+        data: {
+          ticketId: id,
+          fromStatus: currentStatus,
+          toStatus: targetStatus,
+          reason: dto.reason?.trim() || null,
+          durationMinutes: elapsedMinutes,
+          changedById: actor.id,
+        },
+      });
+
+      const ticket = await tx.ticket.findUniqueOrThrow({
+        where: { id },
+        include: TICKET_DETAIL_INCLUDE,
+      });
+
+      return { unchanged: false as const, ticket, currentStatus, elapsedMinutes };
     });
+
+    if (txResult.unchanged) {
+      return txResult.ticket;
+    }
+
+    const { ticket: updated, currentStatus, elapsedMinutes } = txResult;
 
     await this.syncEquipmentStatus(updated.equipmentId);
 
@@ -478,17 +513,30 @@ export class TicketsService {
   }
 
   async update(id: string, dto: UpdateTicketDto, actor: AuthenticatedUser, ipAddress?: string) {
-    if (dto.status) {
-      await this.transition(
+    const existing = await this.prisma.ticket.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Work order not found');
+
+    this.assertTicketEditable(existing.status);
+
+    const hasMetadataChanges =
+      dto.title !== undefined ||
+      dto.description !== undefined ||
+      dto.workType !== undefined ||
+      dto.siteArea !== undefined ||
+      dto.priority !== undefined ||
+      dto.siteId !== undefined ||
+      dto.departmentId !== undefined ||
+      dto.equipmentId !== undefined ||
+      dto.categoryId !== undefined;
+
+    if (dto.status && !hasMetadataChanges) {
+      return this.transition(
         id,
         { status: dto.status, reason: dto.reason },
         actor,
         ipAddress,
       );
     }
-
-    const existing = await this.prisma.ticket.findUnique({ where: { id } });
-    if (!existing) throw new NotFoundException('Work order not found');
 
     const updated = await this.prisma.ticket.update({
       where: { id },
@@ -506,7 +554,19 @@ export class TicketsService {
       include: TICKET_DETAIL_INCLUDE,
     });
 
+    if (existing.equipmentId && existing.equipmentId !== updated.equipmentId) {
+      await this.syncEquipmentStatus(existing.equipmentId);
+    }
     await this.syncEquipmentStatus(updated.equipmentId);
+
+    if (dto.status) {
+      return this.transition(
+        id,
+        { status: dto.status, reason: dto.reason },
+        actor,
+        ipAddress,
+      );
+    }
 
     await this.audit.record({
       action: AuditAction.TICKET_UPDATED,
@@ -524,6 +584,7 @@ export class TicketsService {
   async assign(id: string, dto: AssignTicketDto, actor: AuthenticatedUser, ipAddress?: string) {
     const existing = await this.prisma.ticket.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Work order not found');
+    this.assertTicketEditable(existing.status, 'assign this work order');
 
     const updated = await this.prisma.ticket.update({
       where: { id },
@@ -577,6 +638,7 @@ export class TicketsService {
   ) {
     const ticket = await this.prisma.ticket.findUnique({ where: { id: ticketId } });
     if (!ticket) throw new NotFoundException('Work order not found');
+    this.assertTicketEditable(ticket.status, 'add materials');
 
     const mat = await this.prisma.ticketMaterial.create({
       data: {
@@ -623,8 +685,10 @@ export class TicketsService {
   ) {
     const row = await this.prisma.ticketMaterial.findFirst({
       where: { id: materialRowId, ticketId },
+      include: { ticket: { select: { status: true } } },
     });
     if (!row) throw new NotFoundException('Material line item not found');
+    this.assertTicketEditable(row.ticket.status, 'update materials');
 
     const updated = await this.prisma.ticketMaterial.update({
       where: { id: materialRowId },
@@ -667,8 +731,10 @@ export class TicketsService {
   ) {
     const row = await this.prisma.ticketMaterial.findFirst({
       where: { id: materialRowId, ticketId },
+      include: { ticket: { select: { status: true } } },
     });
     if (!row) throw new NotFoundException('Material line item not found');
+    this.assertTicketEditable(row.ticket.status, 'delete materials');
 
     await this.prisma.ticketMaterial.delete({ where: { id: materialRowId } });
     await this.audit.record({
@@ -694,6 +760,7 @@ export class TicketsService {
   ) {
     const ticket = await this.prisma.ticket.findUnique({ where: { id: ticketId } });
     if (!ticket) throw new NotFoundException('Work order not found');
+    this.assertTicketEditable(ticket.status, 'add manpower');
 
     const employee = await this.prisma.employee.findUnique({
       where: { id: dto.employeeId },
@@ -702,8 +769,11 @@ export class TicketsService {
 
     const startedAt = dto.startedAt ? new Date(dto.startedAt) : null;
     const endedAt = dto.endedAt ? new Date(dto.endedAt) : null;
+    if (startedAt && endedAt && endedAt <= startedAt) {
+      throw new BadRequestException('Manpower endedAt must be later than startedAt');
+    }
     let computedHours = dto.manHours ?? 1;
-    if (!dto.manHours && startedAt && endedAt && endedAt > startedAt) {
+    if (!dto.manHours && startedAt && endedAt) {
       computedHours = Number(
         ((endedAt.getTime() - startedAt.getTime()) / 3600_000).toFixed(2),
       );
@@ -759,8 +829,10 @@ export class TicketsService {
   ) {
     const row = await this.prisma.ticketManpower.findFirst({
       where: { id: manpowerId, ticketId },
+      include: { ticket: { select: { status: true } } },
     });
     if (!row) throw new NotFoundException('Manpower record not found');
+    this.assertTicketEditable(row.ticket.status, 'delete manpower');
 
     await this.prisma.ticketManpower.delete({ where: { id: manpowerId } });
     await this.audit.record({
@@ -786,6 +858,7 @@ export class TicketsService {
   ) {
     const ticket = await this.prisma.ticket.findUnique({ where: { id: ticketId } });
     if (!ticket) throw new NotFoundException('Work order not found');
+    this.assertTicketEditable(ticket.status, 'add work done entries');
 
     const count = await this.prisma.ticketWorkDone.count({ where: { ticketId } });
 
@@ -830,8 +903,10 @@ export class TicketsService {
   ) {
     const row = await this.prisma.ticketWorkDone.findFirst({
       where: { id: workDoneId, ticketId },
+      include: { ticket: { select: { status: true } } },
     });
     if (!row) throw new NotFoundException('Work done entry not found');
+    this.assertTicketEditable(row.ticket.status, 'delete work done entries');
 
     await this.prisma.ticketWorkDone.delete({ where: { id: workDoneId } });
     await this.audit.record({

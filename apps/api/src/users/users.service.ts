@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -9,7 +10,18 @@ import * as bcrypt from 'bcryptjs';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { CreateUserDto, UpdateUserRoleDto } from './dto/users.dto';
+
+const ROLE_RANK: Record<RoleCode, number> = {
+  SUPER_ADMIN: 100,
+  ADMIN: 80,
+  SUPERVISOR: 60,
+  FOREMAN: 50,
+  LEADER_TECHNICIAN: 40,
+  TECHNICIAN: 30,
+  GUEST: 10,
+};
 
 const USER_SELECT = {
   id: true,
@@ -33,6 +45,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   async findAll() {
@@ -63,8 +76,12 @@ export class UsersService {
     const email = dto.email.toLowerCase().trim();
     const targetRole = dto.role ?? RoleCode.TECHNICIAN;
 
-    if (targetRole === RoleCode.SUPER_ADMIN && actor.role !== RoleCode.SUPER_ADMIN) {
-      throw new ForbiddenException('Only Super Admin can create a SUPER_ADMIN account');
+    if (actor.role !== RoleCode.SUPER_ADMIN) {
+      if (ROLE_RANK[targetRole] >= ROLE_RANK[actor.role]) {
+        throw new ForbiddenException(
+          `You cannot create an account with role ${targetRole}`,
+        );
+      }
     }
 
     const existing = await this.prisma.user.findUnique({ where: { email } });
@@ -73,6 +90,9 @@ export class UsersService {
     }
 
     const roleRecord = await this.prisma.role.findUnique({ where: { code: targetRole } });
+    if (!roleRecord) {
+      throw new BadRequestException(`Role ${targetRole} is not registered`);
+    }
     const passwordHash = await bcrypt.hash(dto.password, 12);
     const user = await this.prisma.user.create({
       data: {
@@ -80,7 +100,7 @@ export class UsersService {
         fullName: dto.fullName.trim(),
         passwordHash,
         role: targetRole,
-        roleId: roleRecord?.id ?? null,
+        roleId: roleRecord.id,
       },
       select: USER_SELECT,
     });
@@ -108,25 +128,54 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    if (
-      (existing.role === RoleCode.SUPER_ADMIN || dto.role === RoleCode.SUPER_ADMIN) &&
-      actor.role !== RoleCode.SUPER_ADMIN
-    ) {
-      throw new ForbiddenException(
-        'Only Super Admin can modify or assign the SUPER_ADMIN role',
-      );
+    if (userId === actor.id) {
+      if (dto.role !== existing.role || dto.isActive === false) {
+        throw new ForbiddenException('You cannot change your own role or deactivate yourself');
+      }
+    }
+
+    if (actor.role !== RoleCode.SUPER_ADMIN) {
+      if (
+        ROLE_RANK[existing.role] >= ROLE_RANK[actor.role] ||
+        ROLE_RANK[dto.role] >= ROLE_RANK[actor.role]
+      ) {
+        throw new ForbiddenException(
+          'You do not have sufficient role hierarchy to modify or assign this role',
+        );
+      }
     }
 
     const roleRecord = await this.prisma.role.findUnique({ where: { code: dto.role } });
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        role: dto.role,
-        roleId: roleRecord?.id ?? null,
-        ...(typeof dto.isActive === 'boolean' ? { isActive: dto.isActive } : {}),
-      },
-      select: USER_SELECT,
+    if (!roleRecord) {
+      throw new BadRequestException(`Role ${dto.role} is not registered`);
+    }
+
+    const roleChanged = existing.role !== dto.role;
+    const statusChanged =
+      typeof dto.isActive === 'boolean' && dto.isActive !== existing.isActive;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (roleChanged || (statusChanged && dto.isActive === false)) {
+        await tx.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
+      return tx.user.update({
+        where: { id: userId },
+        data: {
+          role: dto.role,
+          roleId: roleRecord.id,
+          ...(typeof dto.isActive === 'boolean' ? { isActive: dto.isActive } : {}),
+        },
+        select: USER_SELECT,
+      });
     });
+
+    if (roleChanged || (statusChanged && dto.isActive === false)) {
+      this.realtime.disconnectUser(userId);
+    }
 
     await this.audit.record({
       action: AuditAction.USER_ROLE_CHANGED,

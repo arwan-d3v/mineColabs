@@ -15,6 +15,7 @@ import * as bcrypt from 'bcryptjs';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import {
   CreateEmployeeDto,
   UpdateEmployeeDto,
@@ -50,6 +51,7 @@ export class EmployeesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   private normalizeCode(code: string): string {
@@ -271,6 +273,41 @@ export class EmployeesService {
       }
     }
 
+    if (
+      dto.employmentStatus !== undefined &&
+      dto.employmentStatus !== existing.employmentStatus
+    ) {
+      throw new BadRequestException(
+        'Use PATCH /employees/:id/status to change employment status',
+      );
+    }
+
+    if (dto.userId !== undefined && dto.userId !== existing.userId) {
+      if (dto.userId) {
+        const targetUser = await this.prisma.user.findUnique({
+          where: { id: dto.userId },
+          include: { employee: { select: { id: true } } },
+        });
+        if (!targetUser) {
+          throw new NotFoundException('Target user account not found');
+        }
+        if (targetUser.role === RoleCode.SUPER_ADMIN && actor.role !== RoleCode.SUPER_ADMIN) {
+          throw new ForbiddenException('Only Super Admin can link a SUPER_ADMIN account');
+        }
+        if (targetUser.employee && targetUser.employee.id !== id) {
+          throw new ConflictException('Target user account is already linked to another employee');
+        }
+      } else if (existing.userId) {
+        const prevUser = await this.prisma.user.findUnique({
+          where: { id: existing.userId },
+          select: { role: true },
+        });
+        if (prevUser?.role === RoleCode.SUPER_ADMIN && actor.role !== RoleCode.SUPER_ADMIN) {
+          throw new ForbiddenException('Only Super Admin can unlink a SUPER_ADMIN account');
+        }
+      }
+    }
+
     const updated = await this.prisma.employee.update({
       where: { id },
       data: {
@@ -285,9 +322,6 @@ export class EmployeesService {
           ? { emergencyContactPhone: dto.emergencyContactPhone?.trim() || null }
           : {}),
         ...(dto.employmentType !== undefined ? { employmentType: dto.employmentType } : {}),
-        ...(dto.employmentStatus !== undefined
-          ? { employmentStatus: dto.employmentStatus }
-          : {}),
         ...(dto.hireDate !== undefined
           ? { hireDate: dto.hireDate ? new Date(dto.hireDate) : null }
           : {}),
@@ -327,6 +361,8 @@ export class EmployeesService {
         departmentId: updated.departmentId,
         positionId: updated.positionId,
         supervisorId: updated.supervisorId,
+        previousUserId: existing.userId,
+        newUserId: updated.userId,
       },
       ipAddress,
     });
@@ -343,16 +379,31 @@ export class EmployeesService {
     const existing = await this.prisma.employee.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Employee not found');
 
+    const shouldDeactivateUser =
+      Boolean(dto.deactivateLinkedUser) &&
+      Boolean(existing.userId) &&
+      (dto.employmentStatus === EmploymentStatus.RESIGNED ||
+        dto.employmentStatus === EmploymentStatus.SUSPENDED);
+
+    if (shouldDeactivateUser && existing.userId) {
+      const linkedUser = await this.prisma.user.findUnique({
+        where: { id: existing.userId },
+        select: { role: true },
+      });
+      if (linkedUser?.role === RoleCode.SUPER_ADMIN && actor.role !== RoleCode.SUPER_ADMIN) {
+        throw new ForbiddenException('Only Super Admin can deactivate a SUPER_ADMIN account');
+      }
+    }
+
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (
-        dto.deactivateLinkedUser &&
-        existing.userId &&
-        (dto.employmentStatus === EmploymentStatus.RESIGNED ||
-          dto.employmentStatus === EmploymentStatus.SUSPENDED)
-      ) {
+      if (shouldDeactivateUser && existing.userId) {
         await tx.user.update({
           where: { id: existing.userId },
           data: { isActive: false },
+        });
+        await tx.refreshToken.updateMany({
+          where: { userId: existing.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
         });
       }
 
@@ -367,6 +418,10 @@ export class EmployeesService {
         include: EMPLOYEE_INCLUDE,
       });
     });
+
+    if (shouldDeactivateUser && existing.userId) {
+      this.realtime.disconnectUser(existing.userId);
+    }
 
     await this.audit.record({
       action: AuditAction.EMPLOYEE_STATUS_CHANGED,

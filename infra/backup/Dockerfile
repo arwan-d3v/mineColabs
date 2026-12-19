@@ -8,4 +8,4 @@ RUN chmod +x /usr/local/bin/backup.sh
 # Default: run daily at 02:00 UTC
 ENV BACKUP_CRON="0 2 * * *"
 
-CMD ["/bin/sh", "-c", "echo \"${BACKUP_CRON} /usr/local/bin/backup.sh >> /var/log/backup.log 2>&1\" > /etc/crontabs/root && crond -f -l 2"]
+CMD ["/bin/sh", "-c", "echo \"${BACKUP_CRON} /usr/local/bin/backup.sh >> /proc/1/fd/1 2>&1\" > /etc/crontabs/root && crond -f -l 2"]

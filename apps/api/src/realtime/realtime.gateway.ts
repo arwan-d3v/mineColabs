@@ -7,12 +7,36 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { RoleCode } from '@prisma/client';
+import { PERMISSIONS } from '@minecolabs/shared';
 import { Server, Socket } from 'socket.io';
+import { PrismaService } from '../prisma/prisma.service';
+import { RbacService } from '../rbac/rbac.service';
+
+function validateWsCorsOrigin(
+  requestOrigin: string | undefined,
+  callback: (err: Error | null, allow?: boolean) => void,
+) {
+  const raw = process.env.CORS_ORIGIN?.trim();
+  if (!raw) {
+    callback(null, false);
+    return;
+  }
+  const allowed = raw
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (!requestOrigin || allowed.includes(requestOrigin)) {
+    callback(null, true);
+    return;
+  }
+  callback(null, false);
+}
 
 @WebSocketGateway({
   namespace: '/realtime',
   cors: {
-    origin: process.env.CORS_ORIGIN?.split(',') ?? true,
+    origin: validateWsCorsOrigin,
     credentials: true,
   },
   transports: ['websocket', 'polling'],
@@ -26,6 +50,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   constructor(
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+    private readonly rbac: RbacService,
   ) {}
 
   async handleConnection(client: Socket) {
@@ -39,16 +65,43 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         return;
       }
 
-      const payload = await this.jwtService.verifyAsync(token, {
+      const payload = await this.jwtService.verifyAsync<{ sub: string }>(token, {
         secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
       });
 
-      client.data.user = payload;
-      await client.join('operations');
-      if (payload.role) {
-        await client.join(`role:${payload.role}`);
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { id: true, email: true, role: true, isActive: true },
+      });
+
+      if (!user || !user.isActive) {
+        this.logger.warn(`Rejected inactive/unknown socket user: ${client.id}`);
+        client.disconnect(true);
+        return;
       }
-      this.logger.log(`Client connected: ${client.id} (${payload.email})`);
+
+      const permissions = await this.rbac.getPermissionsForRole(user.role);
+      const isSuperAdmin = user.role === RoleCode.SUPER_ADMIN;
+
+      client.data.user = {
+        sub: user.id,
+        email: user.email,
+        role: user.role,
+        permissions,
+      };
+
+      await client.join(`user:${user.id}`);
+      await client.join(`role:${user.role}`);
+
+      if (isSuperAdmin || permissions.includes(PERMISSIONS.TICKET_READ)) {
+        await client.join('tickets');
+        await client.join('operations');
+      }
+      if (isSuperAdmin || permissions.includes(PERMISSIONS.AUDIT_READ)) {
+        await client.join('audit');
+      }
+
+      this.logger.log(`Client connected: ${client.id} (${user.email})`);
     } catch {
       this.logger.warn(`Rejected unauthorized socket connection: ${client.id}`);
       client.disconnect(true);
@@ -60,6 +113,18 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   emitToOperations(event: string, payload: unknown) {
-    this.server?.to('operations').emit(event, payload);
+    this.server?.to('tickets').emit(event, payload);
+  }
+
+  emitToTickets(event: string, payload: unknown) {
+    this.server?.to('tickets').emit(event, payload);
+  }
+
+  emitToAudit(event: string, payload: unknown) {
+    this.server?.to('audit').emit(event, payload);
+  }
+
+  disconnectUser(userId: string) {
+    this.server?.in(`user:${userId}`).disconnectSockets(true);
   }
 }

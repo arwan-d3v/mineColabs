@@ -1,9 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import {
   AttendanceStatus,
   AuditAction,
@@ -34,6 +37,11 @@ import {
 } from '@minecolabs/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import {
+  formatSiteHhMm,
+  getSiteDateParts,
+  toSiteDateKey,
+} from '../common/utils/timezone.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkforceService } from '../workforce/workforce.service';
 import { UpsertCompensationProfileDto } from './dto/payroll.dto';
@@ -54,7 +62,7 @@ export class PayrollService {
       const obj = item as Record<string, unknown>;
       const label = typeof obj.label === 'string' ? obj.label.trim() : '';
       const amount = Number(obj.amount);
-      if (label && Number.isFinite(amount)) {
+      if (label && Number.isFinite(amount) && amount >= 0) {
         out.push({ label, amount });
       }
     }
@@ -105,13 +113,16 @@ export class PayrollService {
     };
   }
 
-  private async getOrCreateProfile(employeeId: string): Promise<CompensationProfileDto> {
-    const existing = await this.prisma.employeeCompensationProfile.findUnique({
+  private async getOrCreateProfile(
+    employeeId: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<CompensationProfileDto> {
+    const existing = await db.employeeCompensationProfile.findUnique({
       where: { employeeId },
     });
     if (existing) return this.mapProfile(existing);
 
-    const emp = await this.prisma.employee.findUnique({
+    const emp = await db.employee.findUnique({
       where: { id: employeeId },
       include: { position: { select: { title: true } } },
     });
@@ -124,7 +135,7 @@ export class PayrollService {
       titleUpper.includes('ADMIN') ||
       titleUpper.includes('DIRECTOR');
 
-    const created = await this.prisma.employeeCompensationProfile.create({
+    const created = await db.employeeCompensationProfile.create({
       data: {
         employeeId,
         gradeLabel: isStaff ? 'Staff / S2A' : 'Non Staff / S1A',
@@ -139,15 +150,15 @@ export class PayrollService {
   }
 
   private resolveDefaultCutoff16To15(): { from: string; to: string; name: string } {
-    const now = new Date();
-    const y = now.getUTCFullYear();
-    const m = now.getUTCMonth();
+    const parts = getSiteDateParts(new Date());
+    const y = parts.year;
+    const m = parts.month - 1;
     const start =
-      now.getUTCDate() >= 16
+      parts.day >= 16
         ? new Date(Date.UTC(y, m, 16))
         : new Date(Date.UTC(y, m - 1, 16));
     const end =
-      now.getUTCDate() >= 16
+      parts.day >= 16
         ? new Date(Date.UTC(y, m + 1, 15))
         : new Date(Date.UTC(y, m, 15));
     const from = start.toISOString().slice(0, 10);
@@ -161,7 +172,32 @@ export class PayrollService {
 
   private formatHhMm(dt: Date | null): string {
     if (!dt) return '00:00';
-    return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    return formatSiteHhMm(dt);
+  }
+
+  private sanitizePositiveAmount(val: unknown): number {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return n;
+  }
+
+  private stripEmployerControlledFields(
+    dto: UpsertCompensationProfileDto,
+  ): UpsertCompensationProfileDto {
+    const {
+      jkkRatePct: _jkk,
+      jkmRatePct: _jkm,
+      bpjsKesEmpPct: _bpjsEmp,
+      bpjsKesCompPct: _bpjsComp,
+      bpjsKesCap: _bpjsCap,
+      jhtEmpPct: _jht,
+      jpEmpPct: _jp,
+      jpCap: _jpCap,
+      naturaTaxEstimate: _natura,
+      verify: _verify,
+      ...rest
+    } = dto;
+    return rest;
   }
 
   private sanitizeNullableString(val: string | null | undefined): string | null {
@@ -210,12 +246,18 @@ export class PayrollService {
     if (dto.customAllowances !== undefined) {
       snap.customAllowances = dto.customAllowances
         .filter((c) => c && typeof c.label === 'string' && c.label.trim())
-        .map((c) => ({ label: c.label.trim(), amount: Number(c.amount) || 0 }));
+        .map((c) => ({
+          label: c.label.trim(),
+          amount: this.sanitizePositiveAmount(c.amount),
+        }));
     }
     if (dto.customDeductions !== undefined) {
       snap.customDeductions = dto.customDeductions
         .filter((c) => c && typeof c.label === 'string' && c.label.trim())
-        .map((c) => ({ label: c.label.trim(), amount: Number(c.amount) || 0 }));
+        .map((c) => ({
+          label: c.label.trim(),
+          amount: this.sanitizePositiveAmount(c.amount),
+        }));
     }
     return snap;
   }
@@ -283,125 +325,115 @@ export class PayrollService {
       throw new BadRequestException('Akun Anda belum terhubung dengan profil karyawan.');
     }
     const employeeId = actor.employee.id;
-    const existing = await this.getOrCreateProfile(employeeId);
-    const snapshot = this.extractProposedSnapshot(dto);
-    const reasonText =
-      this.sanitizeNullableString(dto.reason) ??
-      (existing.isHrVerified
-        ? 'Pengajuan perubahan data kompensasi resmi oleh karyawan'
-        : 'Pengisian / pembaruan mandiri profil kompensasi (menunggu verifikasi HR)');
+    const safeDto = this.stripEmployerControlledFields(dto);
+    const snapshot = this.extractProposedSnapshot(safeDto);
 
-    // Upsert a single active PENDING request for this employee so HR queue stays clean
-    const existingPending = await this.prisma.compensationChangeRequest.findFirst({
-      where: { employeeId, status: CompensationRequestStatus.PENDING },
-      orderBy: { createdAt: 'desc' },
-    });
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      const existing = await this.getOrCreateProfile(employeeId, tx);
+      const reasonText =
+        this.sanitizeNullableString(safeDto.reason) ??
+        (existing.isHrVerified
+          ? 'Pengajuan perubahan data kompensasi resmi oleh karyawan'
+          : 'Pengisian / pembaruan mandiri profil kompensasi (menunggu verifikasi HR)');
 
-    if (existing.isHrVerified) {
-      // Official profile stays protected until Admin HR approves, employee submits Change Request
-      const savedReq = existingPending
-        ? await this.prisma.compensationChangeRequest.update({
-            where: { id: existingPending.id },
-            data: {
-              proposedData: snapshot as Prisma.InputJsonValue,
-              reason: reasonText,
-              submittedById: actor.id,
-            },
-            include: {
-              employee: {
-                include: {
-                  department: { select: { name: true } },
-                  position: { select: { title: true } },
-                },
-              },
-            },
-          })
-        : await this.prisma.compensationChangeRequest.create({
-            data: {
-              employeeId,
-              status: CompensationRequestStatus.PENDING,
-              proposedData: snapshot as Prisma.InputJsonValue,
-              reason: reasonText,
-              submittedById: actor.id,
-            },
-            include: {
-              employee: {
-                include: {
-                  department: { select: { name: true } },
-                  position: { select: { title: true } },
-                },
-              },
-            },
-          });
-
-      await this.audit.record({
-        action: AuditAction.COMPENSATION_PROFILE_UPDATED,
-        entityType: 'CompensationChangeRequest',
-        entityId: savedReq.id,
-        actorId: actor.id,
-        metadata: {
-          source: 'SELF_CHANGE_REQUEST',
-          employeeId,
-          reason: reasonText,
-        },
-        ipAddress,
+      const existingPending = await tx.compensationChangeRequest.findFirst({
+        where: { employeeId, status: CompensationRequestStatus.PENDING },
+        orderBy: { createdAt: 'desc' },
       });
 
+      const upsertPending = () =>
+        existingPending
+          ? tx.compensationChangeRequest.update({
+              where: { id: existingPending.id },
+              data: {
+                proposedData: snapshot as Prisma.InputJsonValue,
+                reason: reasonText,
+                submittedById: actor.id,
+              },
+              include: {
+                employee: {
+                  include: {
+                    department: { select: { name: true } },
+                    position: { select: { title: true } },
+                  },
+                },
+              },
+            })
+          : tx.compensationChangeRequest.create({
+              data: {
+                employeeId,
+                status: CompensationRequestStatus.PENDING,
+                proposedData: snapshot as Prisma.InputJsonValue,
+                reason: reasonText,
+                submittedById: actor.id,
+              },
+              include: {
+                employee: {
+                  include: {
+                    department: { select: { name: true } },
+                    position: { select: { title: true } },
+                  },
+                },
+              },
+            });
+
+      if (existing.isHrVerified) {
+        const savedReq = await upsertPending();
+        return {
+          mode: 'CHANGE_REQUEST' as const,
+          profile: existing,
+          savedReq,
+          reasonText,
+        };
+      }
+
+      const updatedProfile = await this.saveProfileInternal(
+        employeeId,
+        safeDto,
+        actor.id,
+        'SELF_UPDATE',
+        ipAddress,
+        tx,
+      );
+      const savedReq = await upsertPending();
       return {
-        mode: 'CHANGE_REQUEST',
-        profile: existing,
-        pendingChangeRequest: await this.mapChangeRequest(savedReq, false),
+        mode: 'DIRECT_SAVED' as const,
+        profile: updatedProfile,
+        savedReq,
+        reasonText,
       };
-    }
+    });
 
-    // Not yet verified by HR: save directly to self-input profile AND queue for HR verification
-    const updatedProfile = await this.saveProfileInternal(
-      employeeId,
-      dto,
-      actor.id,
-      'SELF_UPDATE',
+    await this.audit.record({
+      action: AuditAction.COMPENSATION_PROFILE_UPDATED,
+      entityType:
+        txResult.mode === 'CHANGE_REQUEST'
+          ? 'CompensationChangeRequest'
+          : 'EmployeeCompensationProfile',
+      entityId:
+        txResult.mode === 'CHANGE_REQUEST' ? txResult.savedReq.id : txResult.profile.id,
+      actorId: actor.id,
+      metadata:
+        txResult.mode === 'CHANGE_REQUEST'
+          ? {
+              source: 'SELF_CHANGE_REQUEST',
+              employeeId,
+              reason: txResult.reasonText,
+            }
+          : {
+              source: 'SELF_UPDATE',
+              employeeId,
+              basicSalary: txResult.profile.basicSalary,
+              ptkpStatus: txResult.profile.ptkpStatus,
+              isCampProvided: txResult.profile.isCampProvided,
+            },
       ipAddress,
-    );
-
-    const savedReq = existingPending
-      ? await this.prisma.compensationChangeRequest.update({
-          where: { id: existingPending.id },
-          data: {
-            proposedData: snapshot as Prisma.InputJsonValue,
-            reason: reasonText,
-            submittedById: actor.id,
-          },
-          include: {
-            employee: {
-              include: {
-                department: { select: { name: true } },
-                position: { select: { title: true } },
-              },
-            },
-          },
-        })
-      : await this.prisma.compensationChangeRequest.create({
-          data: {
-            employeeId,
-            status: CompensationRequestStatus.PENDING,
-            proposedData: snapshot as Prisma.InputJsonValue,
-            reason: reasonText,
-            submittedById: actor.id,
-          },
-          include: {
-            employee: {
-              include: {
-                department: { select: { name: true } },
-                position: { select: { title: true } },
-              },
-            },
-          },
-        });
+    });
 
     return {
-      mode: 'DIRECT_SAVED',
-      profile: updatedProfile,
-      pendingChangeRequest: await this.mapChangeRequest(savedReq, false),
+      mode: txResult.mode,
+      profile: txResult.profile,
+      pendingChangeRequest: await this.mapChangeRequest(txResult.savedReq, false),
     };
   }
 
@@ -412,19 +444,25 @@ export class PayrollService {
     if (!actor.employee?.id) {
       throw new BadRequestException('Akun Anda belum terhubung dengan profil karyawan.');
     }
-    const req = await this.prisma.compensationChangeRequest.findUnique({
-      where: { id: requestId },
-    });
-    if (!req || req.employeeId !== actor.employee.id) {
-      throw new NotFoundException('Pengajuan perubahan tidak ditemukan.');
-    }
-    if (req.status !== CompensationRequestStatus.PENDING) {
-      throw new BadRequestException('Hanya pengajuan berstatus PENDING yang dapat dibatalkan.');
-    }
-    await this.prisma.compensationChangeRequest.update({
-      where: { id: requestId },
+    const employeeId = actor.employee.id;
+    const result = await this.prisma.compensationChangeRequest.updateMany({
+      where: {
+        id: requestId,
+        employeeId,
+        status: CompensationRequestStatus.PENDING,
+      },
       data: { status: CompensationRequestStatus.CANCELLED },
     });
+    if (result.count !== 1) {
+      const existing = await this.prisma.compensationChangeRequest.findUnique({
+        where: { id: requestId },
+        select: { id: true, employeeId: true, status: true },
+      });
+      if (!existing || existing.employeeId !== employeeId) {
+        throw new NotFoundException('Pengajuan perubahan tidak ditemukan.');
+      }
+      throw new BadRequestException('Hanya pengajuan berstatus PENDING yang dapat dibatalkan.');
+    }
     return { cancelled: true };
   }
 
@@ -434,44 +472,72 @@ export class PayrollService {
     actor: AuthenticatedUser,
     ipAddress?: string,
   ): Promise<CompensationProfileDto> {
-    const saved = await this.saveProfileInternal(
-      employeeId,
-      dto,
-      actor.id,
-      'HR_UPDATE',
-      ipAddress,
-    );
-
-    if (dto.verify !== undefined) {
-      const verifiedProfile = await this.setHrVerification(
+    const result = await this.prisma.$transaction(async (tx) => {
+      const saved = await this.saveProfileInternal(
         employeeId,
-        dto.verify,
-        actor,
+        dto,
+        actor.id,
+        'HR_UPDATE',
         ipAddress,
+        tx,
       );
-      if (dto.verify) {
-        await this.prisma.compensationChangeRequest.updateMany({
-          where: { employeeId, status: CompensationRequestStatus.PENDING },
-          data: {
-            status: CompensationRequestStatus.APPROVED,
-            reviewedById: actor.id,
-            reviewedAt: new Date(),
-            reviewNote: 'Disetujui & diperbarui langsung oleh Admin HR',
-          },
-        });
-      }
-      return verifiedProfile;
-    }
 
-    return saved;
+      if (dto.verify !== undefined) {
+        const verifiedProfile = await this.setHrVerification(
+          employeeId,
+          dto.verify,
+          actor,
+          ipAddress,
+          tx,
+        );
+        if (dto.verify) {
+          await tx.compensationChangeRequest.updateMany({
+            where: { employeeId, status: CompensationRequestStatus.PENDING },
+            data: {
+              status: CompensationRequestStatus.APPROVED,
+              reviewedById: actor.id,
+              reviewedAt: new Date(),
+              reviewNote: 'Disetujui & diperbarui langsung oleh Admin HR',
+            },
+          });
+        }
+        return verifiedProfile;
+      }
+
+      return saved;
+    });
+
+    await this.audit.record({
+      action: AuditAction.COMPENSATION_PROFILE_UPDATED,
+      entityType: 'EmployeeCompensationProfile',
+      entityId: result.id,
+      actorId: actor.id,
+      metadata: {
+        source: 'HR_UPDATE',
+        employeeId,
+        basicSalary: result.basicSalary,
+        ptkpStatus: result.ptkpStatus,
+        isCampProvided: result.isCampProvided,
+        verified: dto.verify,
+      },
+      ipAddress,
+    });
+
+    return result;
   }
 
   async listHrChangeRequests(status?: string): Promise<CompensationChangeRequestDto[]> {
+    let statusFilter: CompensationRequestStatus | undefined;
+    if (status && status !== 'ALL') {
+      const validStatuses = Object.values(CompensationRequestStatus) as string[];
+      if (!validStatuses.includes(status)) {
+        throw new BadRequestException(`Invalid status filter: ${status}`);
+      }
+      statusFilter = status as CompensationRequestStatus;
+    }
+
     const rows = await this.prisma.compensationChangeRequest.findMany({
-      where:
-        status && status !== 'ALL'
-          ? { status: status as CompensationRequestStatus }
-          : undefined,
+      where: statusFilter ? { status: statusFilter } : undefined,
       include: {
         employee: {
           include: {
@@ -493,59 +559,82 @@ export class PayrollService {
     actor: AuthenticatedUser,
     ipAddress?: string,
   ): Promise<CompensationChangeRequestDto> {
-    const req = await this.prisma.compensationChangeRequest.findUnique({
-      where: { id: requestId },
-      include: {
-        employee: {
-          include: {
-            department: { select: { name: true } },
-            position: { select: { title: true } },
-          },
-        },
-      },
-    });
-    if (!req) throw new NotFoundException('Pengajuan perubahan tidak ditemukan.');
-    if (req.status !== CompensationRequestStatus.PENDING) {
-      throw new BadRequestException('Pengajuan ini sudah diproses sebelumnya.');
-    }
-
     const cleanNote = this.sanitizeNullableString(reviewNote);
-
-    if (decision === 'APPROVED') {
-      const proposed = (req.proposedData || {}) as UpsertCompensationProfileDto;
-      await this.saveProfileInternal(
-        req.employeeId,
-        proposed,
-        actor.id,
-        'HR_UPDATE',
-        ipAddress,
-      );
-      await this.setHrVerification(req.employeeId, true, actor, ipAddress);
-    }
-
-    const updated = await this.prisma.compensationChangeRequest.update({
-      where: { id: requestId },
-      data: {
-        status:
-          decision === 'APPROVED'
-            ? CompensationRequestStatus.APPROVED
-            : CompensationRequestStatus.REJECTED,
-        reviewedById: actor.id,
-        reviewedAt: new Date(),
-        reviewNote:
-          cleanNote ??
-          (decision === 'APPROVED'
-            ? 'Disetujui & diverifikasi oleh Admin HR'
-            : 'Ditolak oleh Admin HR'),
-      },
-      include: {
-        employee: {
-          include: {
-            department: { select: { name: true } },
-            position: { select: { title: true } },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const req = await tx.compensationChangeRequest.findUnique({
+        where: { id: requestId },
+        include: {
+          employee: {
+            include: {
+              department: { select: { name: true } },
+              position: { select: { title: true } },
+            },
           },
         },
-      },
+      });
+      if (!req) throw new NotFoundException('Pengajuan perubahan tidak ditemukan.');
+      if (req.status !== CompensationRequestStatus.PENDING) {
+        throw new BadRequestException('Pengajuan ini sudah diproses sebelumnya.');
+      }
+
+      const claimed = await tx.compensationChangeRequest.updateMany({
+        where: { id: requestId, status: CompensationRequestStatus.PENDING },
+        data: {
+          status:
+            decision === 'APPROVED'
+              ? CompensationRequestStatus.APPROVED
+              : CompensationRequestStatus.REJECTED,
+          reviewedById: actor.id,
+          reviewedAt: new Date(),
+          reviewNote:
+            cleanNote ??
+            (decision === 'APPROVED'
+              ? 'Disetujui & diverifikasi oleh Admin HR'
+              : 'Ditolak oleh Admin HR'),
+        },
+      });
+
+      if (claimed.count !== 1) {
+        throw new ConflictException('Pengajuan ini sedang/sudah diproses secara bersamaan.');
+      }
+
+      if (decision === 'APPROVED') {
+        const rawProposed =
+          req.proposedData && typeof req.proposedData === 'object'
+            ? (req.proposedData as Record<string, unknown>)
+            : {};
+        const dtoInstance = plainToInstance(UpsertCompensationProfileDto, rawProposed);
+        const errors = await validate(dtoInstance, {
+          whitelist: true,
+          forbidNonWhitelisted: false,
+        });
+        if (errors.length > 0) {
+          throw new BadRequestException(
+            'Data pengajuan kompensasi tidak valid dan tidak dapat disetujui.',
+          );
+        }
+        await this.saveProfileInternal(
+          req.employeeId,
+          dtoInstance,
+          actor.id,
+          'HR_UPDATE',
+          ipAddress,
+          tx,
+        );
+        await this.setHrVerification(req.employeeId, true, actor, ipAddress, tx);
+      }
+
+      return tx.compensationChangeRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        include: {
+          employee: {
+            include: {
+              department: { select: { name: true } },
+              position: { select: { title: true } },
+            },
+          },
+        },
+      });
     });
 
     await this.audit.record({
@@ -554,7 +643,7 @@ export class PayrollService {
       entityId: updated.id,
       actorId: actor.id,
       metadata: {
-        employeeId: req.employeeId,
+        employeeId: updated.employeeId,
         decision,
         reviewNote: updated.reviewNote,
       },
@@ -567,11 +656,12 @@ export class PayrollService {
   private async saveProfileInternal(
     employeeId: string,
     dto: UpsertCompensationProfileDto,
-    actorId: string,
-    source: 'SELF_UPDATE' | 'HR_UPDATE',
-    ipAddress?: string,
+    _actorId: string,
+    _source: 'SELF_UPDATE' | 'HR_UPDATE',
+    _ipAddress?: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
   ): Promise<CompensationProfileDto> {
-    await this.getOrCreateProfile(employeeId);
+    await this.getOrCreateProfile(employeeId, db);
 
     const data: Prisma.EmployeeCompensationProfileUpdateInput = {
       ...(dto.gradeLabel !== undefined && typeof dto.gradeLabel === 'string'
@@ -628,7 +718,7 @@ export class PayrollService {
               .filter((c) => c && typeof c.label === 'string' && c.label.trim())
               .map((c) => ({
                 label: c.label.trim(),
-                amount: Number(c.amount) || 0,
+                amount: this.sanitizePositiveAmount(c.amount),
               })) as Prisma.InputJsonValue,
           }
         : {}),
@@ -638,30 +728,15 @@ export class PayrollService {
               .filter((c) => c && typeof c.label === 'string' && c.label.trim())
               .map((c) => ({
                 label: c.label.trim(),
-                amount: Number(c.amount) || 0,
+                amount: this.sanitizePositiveAmount(c.amount),
               })) as Prisma.InputJsonValue,
           }
         : {}),
     };
 
-    const updated = await this.prisma.employeeCompensationProfile.update({
+    const updated = await db.employeeCompensationProfile.update({
       where: { employeeId },
       data,
-    });
-
-    await this.audit.record({
-      action: AuditAction.COMPENSATION_PROFILE_UPDATED,
-      entityType: 'EmployeeCompensationProfile',
-      entityId: updated.id,
-      actorId,
-      metadata: {
-        source,
-        employeeId,
-        basicSalary: updated.basicSalary,
-        ptkpStatus: updated.ptkpStatus,
-        isCampProvided: updated.isCampProvided,
-      },
-      ipAddress,
     });
 
     return this.mapProfile(updated);
@@ -672,10 +747,12 @@ export class PayrollService {
     verified: boolean,
     actor: AuthenticatedUser,
     ipAddress?: string,
+    db?: Prisma.TransactionClient,
   ): Promise<CompensationProfileDto> {
-    await this.getOrCreateProfile(employeeId);
+    const client = db ?? this.prisma;
+    await this.getOrCreateProfile(employeeId, client);
 
-    const updated = await this.prisma.employeeCompensationProfile.update({
+    const updated = await client.employeeCompensationProfile.update({
       where: { employeeId },
       data: {
         isHrVerified: verified,
@@ -684,14 +761,16 @@ export class PayrollService {
       },
     });
 
-    await this.audit.record({
-      action: AuditAction.COMPENSATION_VERIFIED,
-      entityType: 'EmployeeCompensationProfile',
-      entityId: updated.id,
-      actorId: actor.id,
-      metadata: { employeeId, verified },
-      ipAddress,
-    });
+    if (!db) {
+      await this.audit.record({
+        action: AuditAction.COMPENSATION_VERIFIED,
+        entityType: 'EmployeeCompensationProfile',
+        entityId: updated.id,
+        actorId: actor.id,
+        metadata: { employeeId, verified },
+        ipAddress,
+      });
+    }
 
     return this.mapProfile(updated);
   }
@@ -801,7 +880,7 @@ export class PayrollService {
     // Aggregate On-Call Callout hours per YYYY-MM-DD date
     const onCallHoursByDate = new Map<string, number>();
     for (const c of onCallCallouts) {
-      const key = c.calledAt.toISOString().slice(0, 10);
+      const key = toSiteDateKey(c.calledAt);
       let mins = c.durationMinutes || 0;
       if (mins <= 0 && c.arrivedAt && c.resolvedAt && c.resolvedAt > c.arrivedAt) {
         mins = Math.round((c.resolvedAt.getTime() - c.arrivedAt.getTime()) / 60_000);

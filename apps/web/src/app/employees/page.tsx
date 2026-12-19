@@ -213,7 +213,7 @@ export default function EmployeesOrgPage() {
     setPositionId(positions.find((p) => p.defaultRoleCode === RoleCode.TECHNICIAN)?.id ?? '');
     setSupervisorId('');
     setCreateLoginAccount(true);
-    setLoginPassword('ChangeMe123!');
+    setLoginPassword('');
     setRoleCode(RoleCode.TECHNICIAN);
     setShowEmpModal(true);
   };

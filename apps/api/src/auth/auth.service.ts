@@ -1,13 +1,17 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { AuditAction, RoleCode } from '@prisma/client';
+import { AuditAction, Prisma, RoleCode } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { createHash } from 'crypto';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { LoginDto } from './dto/auth.dto';
+
+// Dummy bcrypt hash (cost 12) used to mitigate timing-based user enumeration
+const DUMMY_PASSWORD_HASH =
+  '$2a$12$C6UzMDM.H6dfI/f/IKxGhu6S9nN.7yI4p7W6J0tW1z0e2lX5E9c6a';
 
 @Injectable()
 export class AuthService {
@@ -23,18 +27,29 @@ export class AuthService {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private async issueTokens(user: {
-    id: string;
-    email: string;
-    fullName: string;
-    role: RoleCode;
-    employee?: {
+  private getRefreshExpiry(refreshToken: string): Date {
+    const decoded = this.jwtService.decode(refreshToken) as { exp?: number } | null;
+    if (decoded && typeof decoded.exp === 'number') {
+      return new Date(decoded.exp * 1000);
+    }
+    return new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  }
+
+  private async issueTokens(
+    user: {
       id: string;
-      employeeCode: string;
-      position?: { title: string } | null;
-      department?: { name: string } | null;
-    } | null;
-  }) {
+      email: string;
+      fullName: string;
+      role: RoleCode;
+      employee?: {
+        id: string;
+        employeeCode: string;
+        position?: { title: string } | null;
+        department?: { name: string } | null;
+      } | null;
+    },
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
     const payload = { sub: user.id, email: user.email, role: user.role };
 
     const [accessToken, refreshToken, permissions] = await Promise.all([
@@ -49,8 +64,8 @@ export class AuthService {
       this.rbac.getPermissionsForRole(user.role),
     ]);
 
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    await this.prisma.refreshToken.create({
+    const expiresAt = this.getRefreshExpiry(refreshToken);
+    await db.refreshToken.create({
       data: {
         tokenHash: this.hashToken(refreshToken),
         userId: user.id,
@@ -95,6 +110,7 @@ export class AuthService {
     });
 
     if (!user || !user.isActive) {
+      await bcrypt.compare(dto.password, DUMMY_PASSWORD_HASH);
       throw new UnauthorizedException('Invalid credentials');
     }
 
@@ -126,38 +142,58 @@ export class AuthService {
     }
 
     const tokenHash = this.hashToken(refreshToken);
-    const stored = await this.prisma.refreshToken.findUnique({
-      where: { tokenHash },
-      include: {
-        user: {
-          include: {
-            employee: {
-              select: {
-                id: true,
-                employeeCode: true,
-                position: { select: { title: true } },
-                department: { select: { name: true } },
+
+    return this.prisma.$transaction(async (tx) => {
+      const stored = await tx.refreshToken.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            include: {
+              employee: {
+                select: {
+                  id: true,
+                  employeeCode: true,
+                  position: { select: { title: true } },
+                  department: { select: { name: true } },
+                },
               },
             },
           },
         },
-      },
+      });
+
+      if (!stored) {
+        throw new UnauthorizedException('Refresh token has been revoked or expired');
+      }
+
+      if (stored.userId !== payload.sub) {
+        throw new UnauthorizedException('Token subject mismatch');
+      }
+
+      if (stored.revokedAt) {
+        // Reuse detection: revoke all remaining active tokens for this user
+        await tx.refreshToken.updateMany({
+          where: { userId: stored.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        throw new UnauthorizedException('Refresh token reuse detected; please login again');
+      }
+
+      if (stored.expiresAt < new Date() || !stored.user.isActive) {
+        throw new UnauthorizedException('Refresh token has been revoked or expired');
+      }
+
+      const revoked = await tx.refreshToken.updateMany({
+        where: { id: stored.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
+      if (revoked.count !== 1) {
+        throw new UnauthorizedException('Refresh token has already been rotated');
+      }
+
+      return this.issueTokens(stored.user, tx);
     });
-
-    if (!stored || stored.revokedAt || stored.expiresAt < new Date() || !stored.user.isActive) {
-      throw new UnauthorizedException('Refresh token has been revoked or expired');
-    }
-
-    if (stored.userId !== payload.sub) {
-      throw new UnauthorizedException('Token subject mismatch');
-    }
-
-    await this.prisma.refreshToken.update({
-      where: { id: stored.id },
-      data: { revokedAt: new Date() },
-    });
-
-    return this.issueTokens(stored.user);
   }
 
   async logout(refreshToken: string) {

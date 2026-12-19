@@ -46,7 +46,9 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
-      CORS_ORIGIN: ${CORS_ORIGIN:-https://app.example.com}
+      CORS_ORIGIN: ${CORS_ORIGIN:?CORS_ORIGIN is required}
+      SITE_TIMEZONE: ${SITE_TIMEZONE:-Asia/Makassar}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
     expose:
       - "4000"
     healthcheck:
@@ -83,7 +85,7 @@ services:
       - minecolabs_internal
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2025.1.0
     container_name: minecolabs-cloudflared
     restart: unless-stopped
     depends_on:
@@ -91,7 +93,9 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
-    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN is required}
+    command: tunnel --no-autoupdate run
     mem_limit: 256m
     networks:
       - minecolabs_internal

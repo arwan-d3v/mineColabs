@@ -1437,7 +1437,7 @@ export function lookupTerPph21(
       : category === 'B'
         ? TER_B_BRACKETS
         : TER_A_BRACKETS;
-  const gross = Math.max(0, taxableGross);
+  const gross = Number.isFinite(taxableGross) ? Math.max(0, taxableGross) : 0;
   const found = table.find(([limit]) => gross <= limit);
   const ratePct = found ? found[1] : 34.0;
   return {
@@ -1467,7 +1467,8 @@ export function computeDailyOvertimeBreakdown(
   calcHours: number;
   amount: number;
 } {
-  const h = Math.max(0, workHours);
+  const h = Number.isFinite(workHours) ? Math.max(0, workHours) : 0;
+  const safeHourlyRate = Number.isFinite(hourlyRate) ? Math.max(0, hourlyRate) : 0;
   let overtimeHours = 0;
   let idx15 = 0;
   let idx20 = 0;
@@ -1496,7 +1497,7 @@ export function computeDailyOvertimeBreakdown(
 
   const calcHours =
     Math.round((idx15 * 1.5 + idx20 * 2 + idx30 * 3 + idx40 * 4) * 100) / 100;
-  const amount = Math.round(calcHours * hourlyRate * 100) / 100;
+  const amount = Math.round(calcHours * safeHourlyRate * 100) / 100;
 
   return {
     overtimeHours: Math.round(overtimeHours * 100) / 100,
@@ -1563,9 +1564,13 @@ export function calculatePayrollTotals(params: {
     thrAmount = months >= 12 ? p.basicSalary : Math.round((p.basicSalary * months) / 12);
   }
 
+  const sanitizeAmount = (val: unknown) => {
+    const n = Number(val);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
   const customAllowances = Array.isArray(p.customAllowances) ? p.customAllowances : [];
   const customAllowancesTotal = round2(
-    customAllowances.reduce((acc, item) => acc + (Number(item.amount) || 0), 0),
+    customAllowances.reduce((acc, item) => acc + sanitizeAmount(item.amount), 0),
   );
 
   const totalGross = round2(
@@ -1593,7 +1598,7 @@ export function calculatePayrollTotals(params: {
 
   const customDeductions = Array.isArray(p.customDeductions) ? p.customDeductions : [];
   const customDeductionsTotal = round2(
-    customDeductions.reduce((acc, item) => acc + (Number(item.amount) || 0), 0),
+    customDeductions.reduce((acc, item) => acc + sanitizeAmount(item.amount), 0),
   );
 
   const deductionsBeforeRounding = round2(
