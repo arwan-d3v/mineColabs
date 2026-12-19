@@ -1,0 +1,216 @@
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+
+export class CompensationLineItemInputDto {
+  @IsString()
+  @MaxLength(80)
+  label!: string;
+
+  @IsNumber()
+  amount!: number;
+}
+
+export class UpsertCompensationProfileDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  gradeLabel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  contractType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  pohLocation?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  workLocation?: string;
+
+  @IsOptional()
+  @IsIn(['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3'])
+  ptkpStatus?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isCampProvided?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  basicSalary?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  accomFixedRate?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(31)
+  accomFixedDays?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  accomDailyRate?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  accomZeroAlpaRate?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  fieldDailyRate?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  fieldNoAbsenceRate?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  nightShiftRate?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  includeFixedInOtBase?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  includeFixedInBpjsBase?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(6)
+  workPatternDays?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(4)
+  @Max(16)
+  defaultShiftHours?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(10)
+  jkkRatePct?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(5)
+  jkmRatePct?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(10)
+  bpjsKesEmpPct?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(10)
+  bpjsKesCompPct?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  bpjsKesCap?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(10)
+  jhtEmpPct?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(10)
+  jpEmpPct?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  jpCap?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  naturaTaxEstimate?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  bankName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  bankAccountNo?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CompensationLineItemInputDto)
+  customAllowances?: CompensationLineItemInputDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CompensationLineItemInputDto)
+  customDeductions?: CompensationLineItemInputDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reason?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  verify?: boolean;
+}
+
+export class VerifyCompensationDto {
+  @IsBoolean()
+  verified!: boolean;
+}
+
+export class ReviewCompensationChangeRequestDto {
+  @IsIn(['APPROVED', 'REJECTED'])
+  decision!: 'APPROVED' | 'REJECTED';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reviewNote?: string | null;
+}

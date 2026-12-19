@@ -1,18 +1,42 @@
 {
   "name": "MineColabs — Mining FMS Platform",
   "short_name": "MineColabs",
-  "description": "Industrial operational ticketing, approvals, and real-time FMS collaboration platform",
-  "start_url": "/",
+  "description": "Industrial operational ticketing, workforce roster, attendance, and real-time FMS collaboration platform",
+  "id": "/",
+  "start_url": "/?shell=pwa",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#F2F5F9",
   "theme_color": "#2478D4",
   "orientation": "portrait-primary",
+  "categories": ["business", "productivity", "utilities"],
   "icons": [
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "FMS Work Orders",
+      "short_name": "Work Orders",
+      "url": "/?shell=pwa",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Roster & Clock-In",
+      "short_name": "Workforce",
+      "url": "/workforce?shell=pwa",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "KPI Dashboard",
+      "short_name": "KPI",
+      "url": "/kpi?shell=pwa",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
     }
   ]
 }

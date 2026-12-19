@@ -74,6 +74,8 @@ export const PERMISSIONS = {
   WORKFORCE_READ: 'workforce:read',
   WORKFORCE_WRITE: 'workforce:write',
   WORKFORCE_APPROVE: 'workforce:approve',
+  PAYROLL_SELF: 'payroll:self',
+  PAYROLL_ADMIN: 'payroll:admin',
   KPI_READ: 'kpi:read',
   EMPLOYEE_READ: 'employee:read',
   EMPLOYEE_WRITE: 'employee:write',
@@ -175,6 +177,8 @@ export enum AuditAction {
   ATTENDANCE_LOGGED = 'ATTENDANCE_LOGGED',
   ONCALL_UPDATED = 'ONCALL_UPDATED',
   TRAINING_RECORDED = 'TRAINING_RECORDED',
+  COMPENSATION_PROFILE_UPDATED = 'COMPENSATION_PROFILE_UPDATED',
+  COMPENSATION_VERIFIED = 'COMPENSATION_VERIFIED',
 }
 
 export const SOCKET_EVENTS = {
@@ -619,6 +623,48 @@ export enum TrainingCategory {
   LEADERSHIP = 'LEADERSHIP',
 }
 
+export enum ScheduleCategory {
+  FIELD_SHIFT = 'FIELD_SHIFT',
+  STAFF_OFFICE = 'STAFF_OFFICE',
+  NON_STAFF_OFFICE = 'NON_STAFF_OFFICE',
+}
+
+export enum RosterPositionGroup {
+  SPV = 'SPV',
+  FM = 'FM',
+  NST = 'NST',
+  OFFICE = 'OFFICE',
+}
+
+export type RosterCellDayType =
+  | 'WORK'
+  | 'NS'
+  | 'LS'
+  | 'OFF'
+  | 'OTW'
+  | 'ROSTER_LEAVE'
+  | 'OS'
+  | 'LEAVE';
+
+export interface WeeklyShiftSlotDto {
+  weekIndex: number; // 1-based week index in period (1..13+ for 90 days)
+  dayType: 'WORK' | 'OFF' | 'ROSTER_LEAVE';
+  shiftCode: string | null;
+  label?: string;
+}
+
+export interface RosterPeriodDto {
+  id: string;
+  code: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  cutoffDay: number;
+  isClosed: boolean;
+  isDefault: boolean;
+  notes: string | null;
+}
+
 export interface ShiftTemplateDto {
   id: string;
   code: string;
@@ -634,10 +680,14 @@ export interface WorkCyclePatternDto {
   id: string;
   code: string;
   name: string;
+  scheduleCategory: ScheduleCategory;
+  periodDays: number;
   workDays: number;
   offDays: number;
   leaveCycleWorkDays: number;
   leaveCycleOffDays: number;
+  weeklyShiftPlan: WeeklyShiftSlotDto[] | null;
+  officeWorkWeekdays: number[];
   isCustom: boolean;
   description: string | null;
   isActive: boolean;
@@ -664,10 +714,20 @@ export interface EmployeeRosterAssignmentDto {
 
 export interface RosterDayCellDto {
   date: string;
-  dayType: 'WORK' | 'OFF' | 'ROSTER_LEAVE' | 'LEAVE';
+  weekIndex: number; // 1-based week inside the queried period
+  dayType: RosterCellDayType;
   shiftCode: string | null;
   shiftTime: string | null;
+  // On-site continuous day counter (1..60 for SPV/FM, 1..90 for NST); null during OTW/RR/OS/LEAVE
+  dayCounter: number | null;
+  // True during last 7 days before RR (e.g. 54..60 for 60d Staff, 84..90 for 90d NST)
+  isCountdownAlert?: boolean;
+  // True if transitioning directly from NS -> DS/LS without an intervening OFF day
+  isFatigueWarning?: boolean;
+  isWeekend?: boolean;
   isOnCall: boolean;
+  isOverride?: boolean;
+  overrideNote?: string | null;
   leaveType?: LeaveType | null;
 }
 
@@ -677,10 +737,63 @@ export interface RosterRowDto {
   fullName: string;
   departmentName: string | null;
   positionTitle: string | null;
+  rosterGroup: RosterPositionGroup;
+  hasValidKimper: boolean;
+  kimperStatus: 'VALID' | 'EXPIRING_SOON' | 'EXPIRED' | 'NONE';
+  kimperExpiresAt: string | null;
+  scheduleCategory: ScheduleCategory;
   patternCode: string | null;
   patternLabel: string;
+  periodDays: number;
+  maxOnSiteDays: number;
+  rrDays: number;
+  useOtwDay: boolean;
+  useOsDay: boolean;
+  fixedOffWeekdays: number[];
+  hasWeeklyRotation: boolean;
   shiftCode: string | null;
   days: RosterDayCellDto[];
+}
+
+export interface RosterDailyCoverageDto {
+  date: string;
+  isWeekend: boolean;
+  dayShift: {
+    total: number;
+    spv: number;
+    fm: number;
+    nst: number;
+    office: number;
+    kimper: number;
+    lsCount: number;
+  };
+  nightShift: {
+    total: number;
+    spv: number;
+    fm: number;
+    nst: number;
+    kimper: number;
+    pengawas: number; // SPV + FM (+ LS supervising night if applicable)
+  };
+  alerts: string[];
+}
+
+export interface RosterCalendarResponseDto {
+  from: string;
+  to: string;
+  totalDays: number;
+  period: RosterPeriodDto | null;
+  dates: string[];
+  weeks: Array<{
+    weekIndex: number;
+    label: string;
+    startDate: string;
+    endDate: string;
+    dates: string[];
+  }>;
+  rows: RosterRowDto[];
+  coverage: RosterDailyCoverageDto[];
+  coverageAlertsCount: number;
 }
 
 export interface LeaveRequestDto {
@@ -728,6 +841,12 @@ export interface AttendanceLogDto {
   clockInLat: number | null;
   clockInLng: number | null;
   notes: string | null;
+  isVerifiedBySpv?: boolean;
+  verifiedByName?: string | null;
+  verifiedAt?: string | null;
+  verifiedWorkHours?: number | null;
+  verifiedOvertimeHrs?: number | null;
+  verificationNote?: string | null;
 }
 
 export interface OnCallScheduleDto {
@@ -889,4 +1008,663 @@ export interface KpiDashboardDto {
   statusBreakdown: Array<{ status: TicketStatus; count: number }>;
   technicians: TechnicianKpiRowDto[];
   equipment: EquipmentReliabilityRowDto[];
+}
+
+// =============================================================================
+// Private Compensation, Payslip Estimation & HR Payroll Summary (Cutoff 16–15)
+// =============================================================================
+
+export type PtkpStatus =
+  | 'TK/0'
+  | 'TK/1'
+  | 'TK/2'
+  | 'TK/3'
+  | 'K/0'
+  | 'K/1'
+  | 'K/2'
+  | 'K/3';
+
+export interface CompensationLineItemDto {
+  label: string;
+  amount: number;
+}
+
+export interface CompensationProfileDto {
+  id: string;
+  employeeId: string;
+  gradeLabel: string;
+  contractType: string;
+  pohLocation: string;
+  workLocation: string;
+  ptkpStatus: PtkpStatus;
+  isCampProvided: boolean;
+  basicSalary: number;
+  accomFixedRate: number;
+  accomFixedDays: number;
+  accomDailyRate: number;
+  accomZeroAlpaRate: number;
+  fieldDailyRate: number;
+  fieldNoAbsenceRate: number;
+  nightShiftRate: number;
+  includeFixedInOtBase: boolean;
+  includeFixedInBpjsBase: boolean;
+  workPatternDays: number;
+  defaultShiftHours: number;
+  jkkRatePct: number;
+  jkmRatePct: number;
+  bpjsKesEmpPct: number;
+  bpjsKesCompPct: number;
+  bpjsKesCap: number;
+  jhtEmpPct: number;
+  jpEmpPct: number;
+  jpCap: number;
+  naturaTaxEstimate: number;
+  bankName: string | null;
+  bankAccountNo: string | null;
+  customAllowances: CompensationLineItemDto[];
+  customDeductions: CompensationLineItemDto[];
+  isHrVerified: boolean;
+  verifiedById: string | null;
+  verifiedAt: string | null;
+  notes: string | null;
+}
+
+export type PayrollDailyKind =
+  | 'DAY'
+  | 'NIGHT'
+  | 'DAY_OVERTIME'
+  | 'NIGHT_OVERTIME'
+  | 'OFF'
+  | 'RR'
+  | 'PUBLIC_HOLIDAY'
+  | 'ABSENT'
+  | 'SICK'
+  | 'PERMIT';
+
+export type PayrollDataMode = 'hybrid' | 'forecast' | 'actual_verified';
+export type PayrollDailySource = 'VERIFIED' | 'ACTUAL' | 'FORECAST';
+
+export interface PayrollDailyRowDto {
+  date: string;
+  statusCode: 'K' | 'L' | 'OFF' | 'RR' | 'PH' | 'A' | 'S' | 'I';
+  inTime: string;
+  outTime: string;
+  workHours: number;
+  paidWorkHours: number;
+  overtimeHours: number;
+  idx15: number;
+  idx20: number;
+  idx30: number;
+  idx40: number;
+  calcHours: number;
+  amount: number;
+  kind: PayrollDailyKind;
+  remark: string;
+  dataSource: PayrollDailySource;
+  rosterShiftCode: string | null;
+  onCallHours: number;
+  isVerifiedBySpv: boolean;
+  verifiedByName: string | null;
+}
+
+export interface PayrollAttendanceSummaryDto {
+  workDays: number;
+  nightDays: number;
+  overtimeHours: number;
+  calcHoursTotal: number;
+  absentDays: number;
+  swpDays: number;
+  swopDays: number;
+  pwpDays: number;
+  pwopDays: number;
+  offDays: number;
+  rrDays: number;
+  publicHolidayDays: number;
+}
+
+export type CompensationChangeRequestStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CANCELLED';
+
+export interface CompensationChangeRequestDto {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  departmentName: string | null;
+  positionTitle: string | null;
+  status: CompensationChangeRequestStatus;
+  proposedData: Partial<CompensationProfileDto>;
+  currentProfile?: CompensationProfileDto;
+  reason: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+}
+
+export interface CompensationSelfUpdateResultDto {
+  mode: 'DIRECT_SAVED' | 'CHANGE_REQUEST';
+  profile: CompensationProfileDto;
+  pendingChangeRequest: CompensationChangeRequestDto | null;
+}
+
+export interface PayrollStatementDto {
+  period: {
+    id: string | null;
+    code: string;
+    name: string;
+    from: string;
+    to: string;
+    totalDays: number;
+  };
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    departmentName: string | null;
+    positionTitle: string | null;
+    hireDate: string | null;
+  };
+  profile: CompensationProfileDto;
+  dailyRows: PayrollDailyRowDto[];
+  attendanceSummary: PayrollAttendanceSummaryDto;
+  earnings: {
+    basicSalary: number;
+    accomFixed: number;
+    accomDaily: number;
+    accomZeroAlpaBonus: number;
+    accomTotal: number;
+    fieldBase: number;
+    fieldFullAttendanceBonus: number;
+    fieldTotal: number;
+    nightShiftTotal: number;
+    overtimeTotal: number;
+    jmstekCompanyPassThrough: number; // JKK + JKM (default 2.04%)
+    bpjsKesCompanyNatura: number; // 4%
+    naturaTaxAllowance: number;
+    thrAmount: number;
+    customAllowances: CompensationLineItemDto[];
+    customAllowancesTotal: number;
+    totalGross: number;
+  };
+  deductions: {
+    bpjsKesCompanyOffset: number;
+    jhtEmployee: number; // 2%
+    jmstekCompanyOffset: number; // 2.04%
+    bpjsKesEmployee: number; // 1%
+    jpEmployee: number; // 1% capped
+    pph21TerCategory: 'A' | 'B' | 'C';
+    pph21TerRatePct: number;
+    pph21TaxableGross: number;
+    pph21Amount: number;
+    naturaTaxOffset: number;
+    customDeductions: CompensationLineItemDto[];
+    customDeductionsTotal: number;
+    roundingAdjustment: number;
+    totalDeductions: number;
+  };
+  netSalary: number;
+  hourlyOtRate: number;
+  bpjsBaseWage: number;
+  bonusEligibility: {
+    accomZeroAlpaEligible: boolean;
+    fieldZeroAbsenceEligible: boolean;
+  };
+  dataMode: PayrollDataMode;
+  sourceCounts: {
+    verifiedDays: number;
+    actualDays: number;
+    forecastDays: number;
+    onCallDays: number;
+    onCallHoursTotal: number;
+  };
+  pendingChangeRequest?: CompensationChangeRequestDto | null;
+  lastChangeRequest?: CompensationChangeRequestDto | null;
+}
+
+export interface HrPayrollSummaryRowDto {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  departmentName: string | null;
+  positionTitle: string | null;
+  gradeLabel: string;
+  ptkpStatus: PtkpStatus;
+  isCampProvided: boolean;
+  isHrVerified: boolean;
+  hasPendingChangeRequest: boolean;
+  pendingChangeRequestId: string | null;
+  workDays: number;
+  nightDays: number;
+  overtimeHours: number;
+  absentDays: number;
+  verifiedDays: number;
+  actualDays: number;
+  forecastDays: number;
+  onCallHours: number;
+  basicSalary: number;
+  allowancesTotal: number;
+  overtimeTotal: number;
+  totalGross: number;
+  bpjsEmployeeTotal: number;
+  pph21Amount: number;
+  totalDeductions: number;
+  netSalary: number;
+}
+
+export interface HrPayrollSummaryDto {
+  dataMode: PayrollDataMode;
+  period: {
+    id: string | null;
+    code: string;
+    name: string;
+    from: string;
+    to: string;
+    totalDays: number;
+  };
+  totals: {
+    employeeCount: number;
+    verifiedCount: number;
+    selfInputCount: number;
+    pendingRequestsCount: number;
+    totalBasicSalary: number;
+    totalAllowances: number;
+    totalOvertime: number;
+    totalGross: number;
+    totalBpjsEmployee: number;
+    totalPph21: number;
+    totalDeductions: number;
+    totalNetSalary: number;
+  };
+  rows: HrPayrollSummaryRowDto[];
+}
+
+// --- Pure Shared Indonesian Mining Payroll Engine (PP 35/2021 + PP 58/2023 TER) ---
+
+const TER_A_BRACKETS: Array<[number, number]> = [
+  [5400000, 0],
+  [5650000, 0.25],
+  [5950000, 0.5],
+  [6300000, 0.75],
+  [6750000, 1.0],
+  [7500000, 1.25],
+  [8550000, 1.5],
+  [9650000, 1.75],
+  [10050000, 2.0],
+  [10350000, 2.25],
+  [10700000, 2.5],
+  [11050000, 3.0],
+  [11600000, 3.5],
+  [12500000, 4.0],
+  [13750000, 5.0],
+  [15100000, 6.0],
+  [16950000, 7.0],
+  [19750000, 8.0],
+  [24150000, 9.0],
+  [26450000, 10.0],
+  [28000000, 11.0],
+  [30050000, 12.0],
+  [32400000, 13.0],
+  [35400000, 14.0],
+  [39100000, 15.0],
+  [43850000, 16.0],
+  [47800000, 17.0],
+  [51400000, 18.0],
+  [56300000, 19.0],
+  [62200000, 20.0],
+  [68600000, 21.0],
+  [77500000, 22.0],
+  [89000000, 23.0],
+  [103000000, 24.0],
+  [125000000, 25.0],
+  [157000000, 26.0],
+  [206000000, 27.0],
+  [337000000, 28.0],
+  [454000000, 29.0],
+  [550000000, 30.0],
+  [695000000, 31.0],
+  [910000000, 32.0],
+  [1400000000, 33.0],
+  [Number.POSITIVE_INFINITY, 34.0],
+];
+
+const TER_B_BRACKETS: Array<[number, number]> = [
+  [6200000, 0],
+  [6500000, 0.25],
+  [6850000, 0.5],
+  [7300000, 0.75],
+  [9200000, 1.0],
+  [10750000, 1.5],
+  [11250000, 2.0],
+  [11600000, 2.5],
+  [12600000, 3.0],
+  [13600000, 4.0],
+  [14950000, 5.0],
+  [16400000, 6.0],
+  [18450000, 7.0],
+  [21850000, 8.0],
+  [26000000, 9.0],
+  [27700000, 10.0],
+  [29350000, 11.0],
+  [31450000, 12.0],
+  [33950000, 13.0],
+  [37100000, 14.0],
+  [41100000, 15.0],
+  [45800000, 16.0],
+  [49500000, 17.0],
+  [53800000, 18.0],
+  [58500000, 19.0],
+  [64000000, 20.0],
+  [71000000, 21.0],
+  [80000000, 22.0],
+  [93000000, 23.0],
+  [109000000, 24.0],
+  [129000000, 25.0],
+  [163000000, 26.0],
+  [211000000, 27.0],
+  [374000000, 28.0],
+  [459000000, 29.0],
+  [555000000, 30.0],
+  [704000000, 31.0],
+  [957000000, 32.0],
+  [1405000000, 33.0],
+  [Number.POSITIVE_INFINITY, 34.0],
+];
+
+const TER_C_BRACKETS: Array<[number, number]> = [
+  [6600000, 0],
+  [6950000, 0.25],
+  [7350000, 0.5],
+  [7800000, 0.75],
+  [8850000, 1.0],
+  [9800000, 1.25],
+  [10950000, 1.5],
+  [11200000, 1.75],
+  [12050000, 2.0],
+  [12950000, 3.0],
+  [14150000, 4.0],
+  [15550000, 5.0],
+  [17050000, 6.0],
+  [19500000, 7.0],
+  [22700000, 8.0],
+  [26600000, 9.0],
+  [28100000, 10.0],
+  [30100000, 11.0],
+  [32600000, 12.0],
+  [35400000, 13.0],
+  [38900000, 14.0],
+  [43000000, 15.0],
+  [47400000, 16.0],
+  [51200000, 17.0],
+  [55800000, 18.0],
+  [60400000, 19.0],
+  [66700000, 20.0],
+  [74500000, 21.0],
+  [83200000, 22.0],
+  [95600000, 23.0],
+  [110000000, 24.0],
+  [134000000, 25.0],
+  [169000000, 26.0],
+  [221000000, 27.0],
+  [390000000, 28.0],
+  [463000000, 29.0],
+  [561000000, 30.0],
+  [709000000, 31.0],
+  [965000000, 32.0],
+  [1419000000, 33.0],
+  [Number.POSITIVE_INFINITY, 34.0],
+];
+
+export function getPph21TerCategory(ptkp: PtkpStatus | string): 'A' | 'B' | 'C' {
+  if (ptkp === 'K/3') return 'C';
+  if (ptkp === 'TK/2' || ptkp === 'TK/3' || ptkp === 'K/1' || ptkp === 'K/2') {
+    return 'B';
+  }
+  return 'A';
+}
+
+export function lookupTerPph21(
+  taxableGross: number,
+  ptkp: PtkpStatus | string,
+): { category: 'A' | 'B' | 'C'; ratePct: number; taxAmount: number } {
+  const category = getPph21TerCategory(ptkp);
+  const table =
+    category === 'C'
+      ? TER_C_BRACKETS
+      : category === 'B'
+        ? TER_B_BRACKETS
+        : TER_A_BRACKETS;
+  const gross = Math.max(0, taxableGross);
+  const found = table.find(([limit]) => gross <= limit);
+  const ratePct = found ? found[1] : 34.0;
+  return {
+    category,
+    ratePct,
+    taxAmount: Math.round((gross * ratePct) / 100),
+  };
+}
+
+/**
+ * Exact Indonesian Mining Overtime Index Calculator (matches PT Darma Henwa payslip):
+ * - DAY (12.5h): reg 8h -> OT 4.5h -> 1.0*1.5 + 3.5*2.0 = 8.50 calc hours
+ * - NIGHT (12.5h): reg 7h -> OT 5.5h -> 1.0*1.5 + 4.5*2.0 = 10.50 calc hours
+ * - DAY_OVERTIME (12.5h, 6th day / holiday): full 12.5h OT -> 8.0*2.0 + 1.0*3.0 + 3.5*4.0 = 33.00 calc hours
+ * - NIGHT_OVERTIME (12.5h, 6th day / holiday): full 12.5h OT -> 7.0*2.0 + 1.0*3.0 + 4.5*4.0 = 35.00 calc hours
+ */
+export function computeDailyOvertimeBreakdown(
+  kind: PayrollDailyKind,
+  workHours: number,
+  hourlyRate: number,
+): {
+  overtimeHours: number;
+  idx15: number;
+  idx20: number;
+  idx30: number;
+  idx40: number;
+  calcHours: number;
+  amount: number;
+} {
+  const h = Math.max(0, workHours);
+  let overtimeHours = 0;
+  let idx15 = 0;
+  let idx20 = 0;
+  let idx30 = 0;
+  let idx40 = 0;
+
+  if (kind === 'DAY') {
+    overtimeHours = Math.max(0, h - 8);
+    idx15 = Math.min(1, overtimeHours);
+    idx20 = Math.max(0, overtimeHours - 1);
+  } else if (kind === 'NIGHT') {
+    overtimeHours = Math.max(0, h - 7);
+    idx15 = Math.min(1, overtimeHours);
+    idx20 = Math.max(0, overtimeHours - 1);
+  } else if (kind === 'DAY_OVERTIME') {
+    overtimeHours = h;
+    idx20 = Math.min(8, overtimeHours);
+    idx30 = Math.min(1, Math.max(0, overtimeHours - 8));
+    idx40 = Math.max(0, overtimeHours - 9);
+  } else if (kind === 'NIGHT_OVERTIME') {
+    overtimeHours = h;
+    idx20 = Math.min(7, overtimeHours);
+    idx30 = Math.min(1, Math.max(0, overtimeHours - 7));
+    idx40 = Math.max(0, overtimeHours - 8);
+  }
+
+  const calcHours =
+    Math.round((idx15 * 1.5 + idx20 * 2 + idx30 * 3 + idx40 * 4) * 100) / 100;
+  const amount = Math.round(calcHours * hourlyRate * 100) / 100;
+
+  return {
+    overtimeHours: Math.round(overtimeHours * 100) / 100,
+    idx15: Math.round(idx15 * 100) / 100,
+    idx20: Math.round(idx20 * 100) / 100,
+    idx30: Math.round(idx30 * 100) / 100,
+    idx40: Math.round(idx40 * 100) / 100,
+    calcHours,
+    amount,
+  };
+}
+
+export function calculatePayrollTotals(params: {
+  profile: CompensationProfileDto;
+  attendanceSummary: PayrollAttendanceSummaryDto;
+  overtimeTotal: number;
+  includeThr?: boolean;
+  tenureMonths?: number;
+}): Pick<
+  PayrollStatementDto,
+  'earnings' | 'deductions' | 'netSalary' | 'hourlyOtRate' | 'bpjsBaseWage' | 'bonusEligibility'
+> {
+  const { profile: p, attendanceSummary: att, overtimeTotal, includeThr, tenureMonths } = params;
+
+  const accomFixedFull = p.isCampProvided ? 0 : p.accomFixedRate * p.accomFixedDays;
+  const otBaseWage = p.includeFixedInOtBase ? p.basicSalary + accomFixedFull : p.basicSalary;
+  const hourlyOtRate = otBaseWage / 173;
+  const bpjsBaseWage = p.includeFixedInBpjsBase ? p.basicSalary + accomFixedFull : p.basicSalary;
+
+  const effDays = Math.max(0, att.workDays);
+  const accomZeroAlpaEligible = att.absentDays === 0;
+  const fieldZeroAbsenceEligible =
+    att.absentDays === 0 &&
+    att.swpDays === 0 &&
+    att.swopDays === 0 &&
+    att.pwpDays === 0 &&
+    att.pwopDays === 0;
+
+  const accomFixed = accomFixedFull;
+  const accomDaily = p.accomDailyRate * effDays;
+  const accomZeroAlpaBonus = accomZeroAlpaEligible ? p.accomZeroAlpaRate * effDays : 0;
+  const accomTotal = accomFixed + accomDaily + accomZeroAlpaBonus;
+
+  const fieldBase = p.fieldDailyRate * effDays;
+  const fieldFullAttendanceBonus = fieldZeroAbsenceEligible
+    ? p.fieldNoAbsenceRate * effDays
+    : 0;
+  const fieldTotal = fieldBase + fieldFullAttendanceBonus;
+
+  const nightShiftTotal = p.nightShiftRate * Math.max(0, att.nightDays);
+
+  // Pass-through employer contributions (matches real payslip: Jmstek 2.04% & BPJS Kes 4%)
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+  const jmstekCompanyPassThrough = round2(
+    (bpjsBaseWage * (p.jkkRatePct + p.jkmRatePct)) / 100,
+  );
+  const bpjsKesBase = Math.min(bpjsBaseWage, p.bpjsKesCap);
+  const bpjsKesCompanyNatura = round2((bpjsKesBase * p.bpjsKesCompPct) / 100);
+  const naturaTaxAllowance = round2(Math.max(0, p.naturaTaxEstimate || 0));
+
+  let thrAmount = 0;
+  if (includeThr) {
+    const months = Math.max(1, tenureMonths ?? 12);
+    thrAmount = months >= 12 ? p.basicSalary : Math.round((p.basicSalary * months) / 12);
+  }
+
+  const customAllowances = Array.isArray(p.customAllowances) ? p.customAllowances : [];
+  const customAllowancesTotal = round2(
+    customAllowances.reduce((acc, item) => acc + (Number(item.amount) || 0), 0),
+  );
+
+  const totalGross = round2(
+    p.basicSalary +
+      accomTotal +
+      fieldTotal +
+      nightShiftTotal +
+      overtimeTotal +
+      jmstekCompanyPassThrough +
+      bpjsKesCompanyNatura +
+      naturaTaxAllowance +
+      thrAmount +
+      customAllowancesTotal,
+  );
+
+  // Employee deductions
+  const jhtEmployee = round2((bpjsBaseWage * p.jhtEmpPct) / 100);
+  const bpjsKesEmployee = round2((bpjsKesBase * p.bpjsKesEmpPct) / 100);
+  const jpBase = Math.min(bpjsBaseWage, p.jpCap);
+  const jpEmployee = round2((jpBase * p.jpEmpPct) / 100);
+
+  // PPh 21 TER (PP 58/2023)
+  const pph21TaxableGross = Math.max(0, totalGross - naturaTaxAllowance);
+  const ter = lookupTerPph21(pph21TaxableGross, p.ptkpStatus);
+
+  const customDeductions = Array.isArray(p.customDeductions) ? p.customDeductions : [];
+  const customDeductionsTotal = round2(
+    customDeductions.reduce((acc, item) => acc + (Number(item.amount) || 0), 0),
+  );
+
+  const deductionsBeforeRounding = round2(
+    bpjsKesCompanyNatura +
+      jhtEmployee +
+      jmstekCompanyPassThrough +
+      bpjsKesEmployee +
+      jpEmployee +
+      ter.taxAmount +
+      naturaTaxAllowance +
+      customDeductionsTotal,
+  );
+
+  const rawNet = Math.max(0, round2(totalGross - deductionsBeforeRounding));
+  // Round down to nearest Rp 100 (matches payslip Pembulatan e.g. 39.83 / 68.33 -> .800)
+  const netSalary = Math.floor(rawNet / 100) * 100;
+  const roundingAdjustment = round2(rawNet - netSalary);
+  const totalDeductions = round2(deductionsBeforeRounding + roundingAdjustment);
+
+  return {
+    earnings: {
+      basicSalary: p.basicSalary,
+      accomFixed,
+      accomDaily,
+      accomZeroAlpaBonus,
+      accomTotal,
+      fieldBase,
+      fieldFullAttendanceBonus,
+      fieldTotal,
+      nightShiftTotal,
+      overtimeTotal: round2(overtimeTotal),
+      jmstekCompanyPassThrough,
+      bpjsKesCompanyNatura,
+      naturaTaxAllowance,
+      thrAmount,
+      customAllowances,
+      customAllowancesTotal,
+      totalGross,
+    },
+    deductions: {
+      bpjsKesCompanyOffset: bpjsKesCompanyNatura,
+      jhtEmployee,
+      jmstekCompanyOffset: jmstekCompanyPassThrough,
+      bpjsKesEmployee,
+      jpEmployee,
+      pph21TerCategory: ter.category,
+      pph21TerRatePct: ter.ratePct,
+      pph21TaxableGross: round2(pph21TaxableGross),
+      pph21Amount: ter.taxAmount,
+      naturaTaxOffset: naturaTaxAllowance,
+      customDeductions,
+      customDeductionsTotal,
+      roundingAdjustment,
+      totalDeductions,
+    },
+    netSalary,
+    hourlyOtRate,
+    bpjsBaseWage,
+    bonusEligibility: {
+      accomZeroAlpaEligible,
+      fieldZeroAbsenceEligible,
+    },
+  };
+}
+
+export function formatIdr(amount: number, decimals = 0): string {
+  const num = Number.isFinite(amount) ? amount : 0;
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(num);
 }

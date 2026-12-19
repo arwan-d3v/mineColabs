@@ -105,6 +105,8 @@ enum AuditAction {
   ATTENDANCE_LOGGED
   ONCALL_UPDATED
   TRAINING_RECORDED
+  COMPENSATION_PROFILE_UPDATED
+  COMPENSATION_VERIFIED
 }
 
 enum LeaveType {
@@ -135,6 +137,19 @@ enum TrainingCategory {
   TECHNICAL
   PERMIT
   LEADERSHIP
+}
+
+enum ScheduleCategory {
+  FIELD_SHIFT
+  STAFF_OFFICE
+  NON_STAFF_OFFICE
+}
+
+enum RosterPositionGroup {
+  SPV
+  FM
+  NST
+  OFFICE
 }
 
 // =============================================================================
@@ -360,11 +375,14 @@ model Employee {
 
   manpowerEntries       TicketManpower[]
   rosterAssignment      EmployeeRosterAssignment?
+  rosterOverrides       EmployeeRosterOverride[]
   leaveRequests         LeaveRequest[]
   attendanceLogs        AttendanceLog[]
   onCallSchedules       OnCallSchedule[]
   onCallCallouts        OnCallCallout[]
-  trainingRecords       EmployeeTrainingRecord[]
+  trainingRecords           EmployeeTrainingRecord[]
+  compensationProfile       EmployeeCompensationProfile?
+  compensationChangeRequests CompensationChangeRequest[]
 
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
@@ -401,6 +419,7 @@ model User {
   completedWorkDone     TicketWorkDone[]
   statusTransitions     TicketStatusHistory[]
   approvedLeaves        LeaveRequest[]        @relation("LeaveApprover")
+  verifiedAttendances   AttendanceLog[]       @relation("AttendanceVerifier")
   auditLogs             AuditLog[]
 
   @@index([role])
@@ -601,18 +620,25 @@ model ShiftTemplate {
   createdAt    DateTime                   @default(now())
   updatedAt    DateTime                   @updatedAt
 
-  assignments  EmployeeRosterAssignment[]
+  assignments     EmployeeRosterAssignment[]
+  rosterOverrides EmployeeRosterOverride[]
 }
 
 model WorkCyclePattern {
   id                 String                     @id @default(cuid())
   code               String                     @unique
   name               String
+  scheduleCategory   ScheduleCategory           @default(FIELD_SHIFT)
+  periodDays         Int                        @default(30)
   workDays           Int                        @default(5)
   offDays            Int                        @default(2)
-  // Optional long field-break / roster leave cycle (e.g., 42 days on-site : 14 days leave)
+  // Optional long field-break / roster leave cycle (e.g., 42 days on-site : 14 days leave, or 76:14 in 90d)
   leaveCycleWorkDays Int                        @default(0)
   leaveCycleOffDays  Int                        @default(0)
+  // Per-week shift rotation plan JSON: [{ weekIndex: 1, dayType: "WORK"|"OFF"|"ROSTER_LEAVE", shiftCode: "SHIFT_PAGI"|null }]
+  weeklyShiftPlan    Json?
+  // Active weekdays for STAFF_OFFICE / NON_STAFF_OFFICE (0=Sun, 1=Mon, ..., 6=Sat)
+  officeWorkWeekdays Int[]                      @default([1, 2, 3, 4, 5])
   isCustom           Boolean                    @default(false)
   description        String?
   isActive           Boolean                    @default(true)
@@ -622,22 +648,67 @@ model WorkCyclePattern {
   assignments        EmployeeRosterAssignment[]
 }
 
+model RosterPeriod {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  startDate DateTime // UTC midnight
+  endDate   DateTime // UTC midnight
+  cutoffDay Int      @default(20) // e.g., 20 means 21st -> 20th monthly tutup buku
+  isClosed  Boolean  @default(false)
+  isDefault Boolean  @default(false)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([startDate, endDate])
+}
+
+model EmployeeRosterOverride {
+  id              String         @id @default(cuid())
+  employeeId      String
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  workDate        DateTime       // UTC midnight
+  // WORK (DS) | NS | LS (Long Shift) | OFF | OTW | RR (ROSTER_LEAVE) | OS
+  dayType         String         @default("WORK")
+  shiftTemplateId String?
+  shiftTemplate   ShiftTemplate? @relation(fields: [shiftTemplateId], references: [id], onDelete: SetNull)
+  notes           String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([employeeId, workDate])
+  @@index([workDate])
+}
+
 model EmployeeRosterAssignment {
-  id                 String           @id @default(cuid())
-  employeeId         String           @unique
-  employee           Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  id                 String               @id @default(cuid())
+  employeeId         String               @unique
+  employee           Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   patternId          String
-  pattern            WorkCyclePattern @relation(fields: [patternId], references: [id])
+  pattern            WorkCyclePattern     @relation(fields: [patternId], references: [id])
   shiftTemplateId    String
-  shiftTemplate      ShiftTemplate    @relation(fields: [shiftTemplateId], references: [id])
-  effectiveStartDate DateTime         @default(now())
-  cycleOffsetDays    Int              @default(0)
-  annualLeaveQuota   Int              @default(12)
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  shiftTemplate      ShiftTemplate        @relation(fields: [shiftTemplateId], references: [id])
+  effectiveStartDate DateTime             @default(now())
+  cycleOffsetDays    Int                  @default(0)
+  annualLeaveQuota   Int                  @default(12)
+  // Mining Operational Roster fields
+  rosterGroup        RosterPositionGroup  @default(NST)
+  // Optional fixed weekly off-day(s): 0=Sun, 1=Mon, ..., 6=Sat (applies on both DS and NS unless overridden)
+  fixedOffWeekdays   Int[]                @default([])
+  // Cycle on-site target days (e.g. 60 for SPV/FM, 90 for NST) & RR days (default 14)
+  maxOnSiteDays      Int                  @default(90)
+  rrDays             Int                  @default(14)
+  useOtwDay          Boolean              @default(false)
+  useOsDay           Boolean              @default(false)
+  // Anchor: on-site day number (1..maxOnSiteDays) at effectiveStartDate for seamless carry-over
+  initialDayCounter  Int                  @default(1)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
 
   @@index([patternId])
   @@index([shiftTemplateId])
+  @@index([rosterGroup])
 }
 
 model LeaveRequest {
@@ -677,11 +748,18 @@ model AttendanceLog {
   workedMinutes     Int              @default(0)
   overtimeMinutes   Int              @default(0)
   status            AttendanceStatus @default(PRESENT)
-  clockInLat        Float?
-  clockInLng        Float?
-  notes             String?
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
+  clockInLat          Float?
+  clockInLng          Float?
+  notes               String?
+  isVerifiedBySpv     Boolean          @default(false)
+  verifiedById        String?
+  verifiedBy          User?            @relation("AttendanceVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt          DateTime?
+  verifiedWorkHours   Float?
+  verifiedOvertimeHrs Float?
+  verificationNote    String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
 
   @@unique([employeeId, workDate])
   @@index([workDate])
@@ -755,4 +833,88 @@ model EmployeeTrainingRecord {
   @@index([employeeId])
   @@index([trainingId])
   @@index([expiresAt])
+}
+
+// =============================================================================
+// Private Compensation, Payslip Estimation & HR Payroll Summary (Cutoff 16-15)
+// =============================================================================
+
+model EmployeeCompensationProfile {
+  id                        String    @id @default(cuid())
+  employeeId                String    @unique
+  employee                  Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  gradeLabel                String    @default("Non Staff / S1A")
+  contractType              String    @default("PKWT - Kontrak 6 Bulan")
+  pohLocation               String    @default("Bengalon, Prov. Kalimantan Timur")
+  workLocation              String    @default("Bengalon, Prov. Kalimantan Timur")
+  ptkpStatus                String    @default("TK/0") // TK/0..3, K/0..3 -> TER A/B/C
+  isCampProvided            Boolean   @default(false)
+
+  // Earnings Rates (IDR)
+  basicSalary               Float     @default(4269700)
+  accomFixedRate            Float     @default(60000)
+  accomFixedDays            Int       @default(20)
+  accomDailyRate            Float     @default(10000)
+  accomZeroAlpaRate         Float     @default(5000)
+  fieldDailyRate            Float     @default(35000)
+  fieldNoAbsenceRate        Float     @default(5000)
+  nightShiftRate            Float     @default(30000)
+
+  // Optional Calculation Checkboxes & Shift Defaults
+  includeFixedInOtBase      Boolean   @default(false)
+  includeFixedInBpjsBase    Boolean   @default(false)
+  workPatternDays           Int       @default(6)     // 6 or 5 workdays/week
+  defaultShiftHours         Float     @default(12.5)  // Mining 12.5h shift default
+
+  // Normative BPJS & Natura Rates (%)
+  jkkRatePct                Float     @default(1.74)  // Mining JKK 1.74%
+  jkmRatePct                Float     @default(0.30)  // JKM 0.30% (JKK+JKM = 2.04%)
+  bpjsKesEmpPct             Float     @default(1.0)
+  bpjsKesCompPct            Float     @default(4.0)
+  bpjsKesCap                Float     @default(12000000)
+  jhtEmpPct                 Float     @default(2.0)
+  jpEmpPct                  Float     @default(1.0)
+  jpCap                     Float     @default(10547400)
+  naturaTaxEstimate         Float     @default(0)     // Optional Tunj. Pajak Natura / Pajak Natura pass-through
+
+  // Bank & Optional Custom Lines (JSON: [{ label: string, amount: number }])
+  bankName                  String?
+  bankAccountNo             String?
+  customAllowances          Json?
+  customDeductions          Json?
+
+  // HR Verification / Lock State (if locked, employee can only run What-If Simulator)
+  isHrVerified              Boolean   @default(false)
+  verifiedById              String?
+  verifiedAt                DateTime?
+  notes                     String?
+
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+}
+
+enum CompensationRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model CompensationChangeRequest {
+  id            String                    @id @default(cuid())
+  employeeId    String
+  employee      Employee                  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  status        CompensationRequestStatus @default(PENDING)
+  proposedData  Json
+  reason        String?
+  submittedById String?
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewNote    String?
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+
+  @@index([employeeId, status])
+  @@index([status, createdAt(sort: Desc)])
 }

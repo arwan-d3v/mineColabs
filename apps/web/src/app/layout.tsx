@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/lib/auth-context';
+import { DeviceProvider } from '@/lib/device-context';
+import { FeedbackProvider } from '@/lib/feedback-context';
+import { I18nProvider } from '@/lib/i18n-context';
 import { ThemeProvider } from '@/lib/theme-context';
 import { PwaRegister } from '@/components/PwaRegister';
 
@@ -26,6 +29,9 @@ export const viewport: Viewport = {
   ],
   width: 'device-width',
   initialScale: 1,
+  minimumScale: 1,
+  maximumScale: 5,
+  viewportFit: 'cover',
 };
 
 const THEME_INIT_SCRIPT = `
@@ -37,6 +43,16 @@ const THEME_INIT_SCRIPT = `
     } else {
       document.documentElement.classList.remove('dark');
     }
+    var loc = localStorage.getItem('mc_locale') || 'id';
+    document.documentElement.lang = loc;
+    document.documentElement.dataset.locale = loc;
+    var w = window.innerWidth;
+    var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || !!window.navigator.standalone;
+    var isApk = document.referrer.indexOf('android-app://') === 0 || /; wv\\)/i.test(navigator.userAgent) || !!window.Capacitor;
+    var ov = localStorage.getItem('mc_view_override') || 'auto';
+    var isMob = w < 768 || ov === 'mobile' || ((isStandalone || isApk) && w < 1024 && ov !== 'desktop');
+    document.documentElement.dataset.shell = isApk ? 'apk' : (isStandalone ? 'pwa' : 'web');
+    document.documentElement.dataset.layout = isMob ? 'mobile' : 'desktop';
   } catch (e) {}
 })();
 `;
@@ -47,7 +63,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="id" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -57,10 +73,16 @@ export default function RootLayout({
         />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen font-sans antialiased">
+      <body className="min-h-screen w-full max-w-full overflow-x-clip font-sans antialiased">
         <ThemeProvider>
-          <PwaRegister />
-          <AuthProvider>{children}</AuthProvider>
+          <I18nProvider>
+            <DeviceProvider>
+              <FeedbackProvider>
+                <PwaRegister />
+                <AuthProvider>{children}</AuthProvider>
+              </FeedbackProvider>
+            </DeviceProvider>
+          </I18nProvider>
         </ThemeProvider>
       </body>
     </html>

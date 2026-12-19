@@ -9,6 +9,7 @@ import { HealthModule } from './health/health.module';
 import { KpiModule } from './kpi/kpi.module';
 import { MastersModule } from './masters/masters.module';
 import { OrganizationModule } from './organization/organization.module';
+import { PayrollModule } from './payroll/payroll.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PublicModule } from './public/public.module';
 import { RbacModule } from './rbac/rbac.module';
@@ -39,6 +40,7 @@ import { WorkforceModule } from './workforce/workforce.module';
     OrganizationModule,
     MastersModule,
     WorkforceModule,
+    PayrollModule,
     KpiModule,
     EmployeesModule,
     UsersModule,

@@ -2,6 +2,7 @@
 
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { useDevice } from '@/lib/device-context';
 
 export function ClayCard({
   children,
@@ -40,6 +41,8 @@ export function GlassModal({
   maxWidthClass = 'max-w-lg',
   children,
 }: GlassModalProps) {
+  const { isMobileLayout } = useDevice();
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -51,17 +54,59 @@ export function GlassModal({
 
   if (!open) return null;
 
+  if (isMobileLayout) {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="mc-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-[#0D1520]/60 backdrop-blur-[5px]"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div className="glass-sheet mc-sheet-up safe-pb flex max-h-[90dvh] w-full max-w-xl flex-col rounded-t-[20px]">
+          <div className="flex justify-center pt-2.5 pb-1">
+            <span className="h-1 w-10 rounded-full bg-mc-border-strong" aria-hidden="true" />
+          </div>
+          <div className="flex items-start justify-between gap-3 border-b border-mc-border px-4 pb-3 pt-1">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-mc-text">{title}</h2>
+              {subtitle && (
+                <p className="mt-0.5 text-[11px] leading-snug text-mc-text-secondary">
+                  {subtitle}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="tactile-btn-secondary inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ctrl text-mc-text-secondary"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto px-4 py-4">{children}</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0D1520]/55 p-4 backdrop-blur-[4px]"
+      className="mc-backdrop-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0D1520]/55 p-4 backdrop-blur-[5px]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
-        className={`glass-surface my-6 w-full ${maxWidthClass} rounded-overlay p-6`}
+        className={`frosted-dialog mc-modal-pop my-6 max-h-[90vh] w-full ${maxWidthClass} flex flex-col rounded-overlay`}
       >
-        <div className="mb-4 flex items-start justify-between gap-4 border-b border-mc-border pb-3">
+        <div className="flex items-start justify-between gap-4 border-b border-mc-border px-6 py-4">
           <div>
             <h2 className="text-lg font-semibold text-mc-text">{title}</h2>
             {subtitle && (
@@ -77,7 +122,7 @@ export function GlassModal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        {children}
+        <div className="overflow-y-auto px-6 py-5">{children}</div>
       </div>
     </div>
   );

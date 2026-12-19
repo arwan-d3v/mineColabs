@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@minecolabs/shared": "0.1.0",
+    "html-to-image": "^1.11.11",
+    "jspdf": "^2.5.2",
     "lucide-react": "^0.469.0",
     "next": "^15.1.6",
     "react": "^19.0.0",

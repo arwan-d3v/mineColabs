@@ -8,6 +8,8 @@ import {
   MaterialRequestStatus,
   PrismaClient,
   RoleCode,
+  RosterPositionGroup,
+  ScheduleCategory,
   TicketPriority,
   TicketStatus,
   TrainingCategory,
@@ -31,6 +33,8 @@ const PERMISSION_DEFS = [
   { code: 'workforce:read', module: 'Workforce', label: 'Lihat Roster, Attendance, On-Call & Training', description: 'Melihat jadwal shift, absensi, on-call, dan matriks training' },
   { code: 'workforce:write', module: 'Workforce', label: 'Kelola Roster, Attendance, On-Call & Training', description: 'Mengatur siklus kerja/cuti, koreksi absensi, jadwal on-call, dan sertifikasi' },
   { code: 'workforce:approve', module: 'Workforce', label: 'Approve / Reject Pengajuan Cuti', description: 'Menyetujui atau menolak pengajuan cuti karyawan' },
+  { code: 'payroll:self', module: 'Payroll', label: 'Lihat & Simulasi Kompensasi Pribadi', description: 'Halaman private estimasi gaji, tunjangan, lembur, dan simulasi milik sendiri' },
+  { code: 'payroll:admin', module: 'Payroll', label: 'HR Payroll Summary & Verifikasi', description: 'Akses khusus Admin HR & Super Admin untuk rekap payroll seluruh karyawan & lock verifikasi' },
   { code: 'kpi:read', module: 'KPI', label: 'Lihat KPI & Laporan Performa', description: 'Melihat dashboard KPI (Performance Ratio, Attendance, Completion, Redo, MTTR/MTBF)' },
   { code: 'employee:read', module: 'Employees', label: 'Lihat Karyawan', description: 'Melihat direktori dan profil karyawan' },
   { code: 'employee:write', module: 'Employees', label: 'Kelola Karyawan', description: 'Membuat, mengubah, dan mengarsipkan data karyawan' },
@@ -87,6 +91,7 @@ const ROLE_DEFS: Array<{
       'workforce:read',
       'workforce:write',
       'workforce:approve',
+      'payroll:self',
       'kpi:read',
       'employee:read',
       'org:read',
@@ -111,6 +116,7 @@ const ROLE_DEFS: Array<{
       'master:read',
       'workforce:read',
       'workforce:write',
+      'payroll:self',
       'kpi:read',
       'employee:read',
       'org:read',
@@ -132,6 +138,7 @@ const ROLE_DEFS: Array<{
       'ticket:comment',
       'master:read',
       'workforce:read',
+      'payroll:self',
       'kpi:read',
       'employee:read',
       'org:read',
@@ -152,6 +159,7 @@ const ROLE_DEFS: Array<{
       'ticket:comment',
       'master:read',
       'workforce:read',
+      'payroll:self',
       'kpi:read',
       'employee:read',
       'org:read',
@@ -1097,9 +1105,35 @@ async function main() {
     update: {},
     create: {
       code: 'NON_SHIFT',
-      name: 'Non-Shift (Office / Staff)',
+      name: 'Non-Shift (Staff Office)',
       startTime: '08:00',
       endTime: '17:00',
+      breakMinutes: 60,
+      isOvernight: false,
+    },
+  });
+
+  const shiftNonStaffOffice = await prisma.shiftTemplate.upsert({
+    where: { code: 'NON_STAFF_OFFICE' },
+    update: {},
+    create: {
+      code: 'NON_STAFF_OFFICE',
+      name: 'Non-Staff Office (Support / Admin)',
+      startTime: '07:30',
+      endTime: '16:30',
+      breakMinutes: 60,
+      isOvernight: false,
+    },
+  });
+
+  await prisma.shiftTemplate.upsert({
+    where: { code: 'LONG_SHIFT' },
+    update: {},
+    create: {
+      code: 'LONG_SHIFT',
+      name: 'Long Shift Pengawasan (SPV / FM Urgent)',
+      startTime: '07:00',
+      endTime: '19:00',
       breakMinutes: 60,
       isOvernight: false,
     },
@@ -1111,6 +1145,8 @@ async function main() {
     create: {
       code: 'CYCLE-5-2',
       name: '5:2 Standard (5 Work : 2 Off)',
+      scheduleCategory: ScheduleCategory.FIELD_SHIFT,
+      periodDays: 28,
       workDays: 5,
       offDays: 2,
       leaveCycleWorkDays: 0,
@@ -1120,12 +1156,50 @@ async function main() {
     },
   });
 
+  const patStaffOffice = await prisma.workCyclePattern.upsert({
+    where: { code: 'STAFF-OFFICE-52' },
+    update: {},
+    create: {
+      code: 'STAFF-OFFICE-52',
+      name: 'Staff Office Schedule (Sen–Jum)',
+      scheduleCategory: ScheduleCategory.STAFF_OFFICE,
+      periodDays: 30,
+      workDays: 5,
+      offDays: 2,
+      leaveCycleWorkDays: 0,
+      leaveCycleOffDays: 0,
+      officeWorkWeekdays: [1, 2, 3, 4, 5],
+      isCustom: false,
+      description: 'Jadwal kantor Staff tetap Senin–Jumat (Sabtu & Minggu libur)',
+    },
+  });
+
+  const patNonStaffOffice = await prisma.workCyclePattern.upsert({
+    where: { code: 'NON-STAFF-OFFICE' },
+    update: {},
+    create: {
+      code: 'NON-STAFF-OFFICE',
+      name: 'Non-Staff Office Schedule (Sen–Sab)',
+      scheduleCategory: ScheduleCategory.NON_STAFF_OFFICE,
+      periodDays: 30,
+      workDays: 6,
+      offDays: 1,
+      leaveCycleWorkDays: 0,
+      leaveCycleOffDays: 0,
+      officeWorkWeekdays: [1, 2, 3, 4, 5, 6],
+      isCustom: false,
+      description: 'Jadwal operasional Non-Staff Office Senin–Sabtu (Minggu libur)',
+    },
+  });
+
   const pat61 = await prisma.workCyclePattern.upsert({
     where: { code: 'CYCLE-6-1' },
     update: {},
     create: {
       code: 'CYCLE-6-1',
       name: '6:1 Field Ops (6 Work : 1 Off)',
+      scheduleCategory: ScheduleCategory.FIELD_SHIFT,
+      periodDays: 28,
       workDays: 6,
       offDays: 1,
       leaveCycleWorkDays: 0,
@@ -1141,6 +1215,8 @@ async function main() {
     create: {
       code: 'CYCLE-4-2',
       name: '4:2 Rotation (4 Work : 2 Off)',
+      scheduleCategory: ScheduleCategory.FIELD_SHIFT,
+      periodDays: 30,
       workDays: 4,
       offDays: 2,
       leaveCycleWorkDays: 0,
@@ -1156,6 +1232,8 @@ async function main() {
     create: {
       code: 'ROSTER-42-14',
       name: 'Site Roster 6W:2W (6:1 + 14d Field Break)',
+      scheduleCategory: ScheduleCategory.FIELD_SHIFT,
+      periodDays: 56,
       workDays: 6,
       offDays: 1,
       leaveCycleWorkDays: 42,
@@ -1165,12 +1243,46 @@ async function main() {
     },
   });
 
+  const weeklyPlan90d = Array.from({ length: 13 }, (_, idx) => {
+    const weekIndex = idx + 1;
+    if (weekIndex >= 12) {
+      return { weekIndex, dayType: 'ROSTER_LEAVE', shiftCode: null, label: `Week ${weekIndex} · Field Break` };
+    }
+    const isPagiBlock = Math.floor(idx / 2) % 2 === 0;
+    return {
+      weekIndex,
+      dayType: 'WORK',
+      shiftCode: isPagiBlock ? 'SHIFT_PAGI' : 'SHIFT_MALAM',
+      label: `Week ${weekIndex} · ${isPagiBlock ? '2W Pagi' : '2W Malam'}`,
+    };
+  });
+
+  const patRoster90d = await prisma.workCyclePattern.upsert({
+    where: { code: 'ROSTER-90D-2WPM' },
+    update: { weeklyShiftPlan: weeklyPlan90d, periodDays: 90 },
+    create: {
+      code: 'ROSTER-90D-2WPM',
+      name: '90D Rotating 2W Pagi / 2W Malam (6:1)',
+      scheduleCategory: ScheduleCategory.FIELD_SHIFT,
+      periodDays: 90,
+      workDays: 6,
+      offDays: 1,
+      leaveCycleWorkDays: 77,
+      leaveCycleOffDays: 13,
+      weeklyShiftPlan: weeklyPlan90d,
+      isCustom: true,
+      description: 'Siklus 90 hari kerja rotasi 2 minggu Shift Pagi & 2 minggu Shift Malam (6:1) + cuti roster akhir periode',
+    },
+  });
+
   await prisma.workCyclePattern.upsert({
     where: { code: 'ROSTER-21-7' },
     update: {},
     create: {
       code: 'ROSTER-21-7',
       name: 'Site Roster 3W:1W (21d On : 7d Leave)',
+      scheduleCategory: ScheduleCategory.FIELD_SHIFT,
+      periodDays: 28,
       workDays: 6,
       offDays: 1,
       leaveCycleWorkDays: 21,
@@ -1180,25 +1292,183 @@ async function main() {
     },
   });
 
+  // Seed default Tutup Buku (Closing Book 16 – 15) Roster Periods
+  const todayRef = new Date();
+  const y = todayRef.getUTCFullYear();
+  const m = todayRef.getUTCMonth();
+  const closingStart =
+    todayRef.getUTCDate() >= 16
+      ? new Date(Date.UTC(y, m, 16))
+      : new Date(Date.UTC(y, m - 1, 16));
+  const closingEnd =
+    todayRef.getUTCDate() >= 16
+      ? new Date(Date.UTC(y, m + 1, 15))
+      : new Date(Date.UTC(y, m, 15));
+  const period90Start = new Date(Date.UTC(y, m, 1));
+  const period90End = new Date(period90Start.getTime() + 89 * 86400_000);
+
+  await prisma.rosterPeriod.upsert({
+    where: { code: 'TB-CURRENT' },
+    update: {
+      name: 'Tutup Buku 1 Bulan (Tgl 16 – 15)',
+      startDate: closingStart,
+      endDate: closingEnd,
+      cutoffDay: 15,
+      notes: 'Periode tutup buku bulanan standar payroll & absensi (tgl 16 s/d 15)',
+    },
+    create: {
+      code: 'TB-CURRENT',
+      name: 'Tutup Buku 1 Bulan (Tgl 16 – 15)',
+      startDate: closingStart,
+      endDate: closingEnd,
+      cutoffDay: 15,
+      isDefault: true,
+      notes: 'Periode tutup buku bulanan standar payroll & absensi (tgl 16 s/d 15)',
+    },
+  });
+
+  await prisma.rosterPeriod.upsert({
+    where: { code: 'CYCLE-90D' },
+    update: {},
+    create: {
+      code: 'CYCLE-90D',
+      name: 'Periode Rotasi 90 Hari (13 Minggu)',
+      startDate: period90Start,
+      endDate: period90End,
+      cutoffDay: 30,
+      isDefault: false,
+      notes: 'Horizon 90 hari kerja untuk rotasi 2 minggu Pagi / 2 minggu Malam & cuti roster',
+    },
+  });
+
   // Assign individual roster patterns with staggered offsets
   const baseDate = new Date();
   baseDate.setUTCHours(0, 0, 0, 0);
   baseDate.setUTCDate(baseDate.getUTCDate() - 28);
 
+  const patRoster60Staff = await prisma.workCyclePattern.upsert({
+    where: { code: 'ROSTER-60D-STAFF' },
+    update: {},
+    create: {
+      code: 'ROSTER-60D-STAFF',
+      name: 'Staff Roster 60D : 14D RR (SPV / FM)',
+      scheduleCategory: ScheduleCategory.FIELD_SHIFT,
+      periodDays: 74,
+      workDays: 6,
+      offDays: 1,
+      leaveCycleWorkDays: 60,
+      leaveCycleOffDays: 14,
+      isCustom: false,
+      description: 'Siklus Staff Pengawas (SPV & FM): 60 hari on-site (Day 1–60) + OTW/OFF + 14 hari RR + OS',
+    },
+  });
+
   const rosterAssignments = [
-    { empId: empDirector.id, patternId: pat52.id, shiftId: shiftNon.id, offset: 0 },
-    { empId: empAdmin.id, patternId: pat52.id, shiftId: shiftNon.id, offset: 0 },
-    { empId: empSupervisor.id, patternId: pat61.id, shiftId: shiftPagi.id, offset: 0 },
-    { empId: empForeman.id, patternId: patRoster4214.id, shiftId: shiftPagi.id, offset: 3 },
-    { empId: empLeader.id, patternId: pat61.id, shiftId: shiftPagi.id, offset: 1 },
-    { empId: empTech1.id, patternId: pat52.id, shiftId: shiftPagi.id, offset: 2 },
-    { empId: empTech2.id, patternId: patRoster4214.id, shiftId: shiftMalam.id, offset: 5 },
+    {
+      empId: empDirector.id,
+      patternId: patStaffOffice.id,
+      shiftId: shiftNon.id,
+      offset: 0,
+      rosterGroup: RosterPositionGroup.OFFICE,
+      fixedOffWeekdays: [0, 6],
+      maxOnSiteDays: 60,
+      rrDays: 14,
+      useOtwDay: false,
+      useOsDay: false,
+      initialDayCounter: 1,
+    },
+    {
+      empId: empAdmin.id,
+      patternId: patNonStaffOffice.id,
+      shiftId: shiftNonStaffOffice.id,
+      offset: 0,
+      rosterGroup: RosterPositionGroup.OFFICE,
+      fixedOffWeekdays: [0],
+      maxOnSiteDays: 90,
+      rrDays: 14,
+      useOtwDay: false,
+      useOsDay: false,
+      initialDayCounter: 1,
+    },
+    {
+      empId: empSupervisor.id,
+      patternId: patRoster60Staff.id,
+      shiftId: shiftPagi.id,
+      offset: 0,
+      rosterGroup: RosterPositionGroup.SPV,
+      fixedOffWeekdays: [5], // Fixed Friday OFF
+      maxOnSiteDays: 60,
+      rrDays: 14,
+      useOtwDay: true,
+      useOsDay: true,
+      initialDayCounter: 24,
+    },
+    {
+      empId: empForeman.id,
+      patternId: patRoster60Staff.id,
+      shiftId: shiftPagi.id,
+      offset: 3,
+      rosterGroup: RosterPositionGroup.FM,
+      fixedOffWeekdays: [4], // Fixed Thursday OFF
+      maxOnSiteDays: 60,
+      rrDays: 14,
+      useOtwDay: true,
+      useOsDay: true,
+      initialDayCounter: 48,
+    },
+    {
+      empId: empLeader.id,
+      patternId: patRoster60Staff.id,
+      shiftId: shiftMalam.id,
+      offset: 1,
+      rosterGroup: RosterPositionGroup.FM,
+      fixedOffWeekdays: [2], // Fixed Tuesday OFF
+      maxOnSiteDays: 60,
+      rrDays: 14,
+      useOtwDay: true,
+      useOsDay: false,
+      initialDayCounter: 12,
+    },
+    {
+      empId: empTech1.id,
+      patternId: patRoster90d.id,
+      shiftId: shiftPagi.id,
+      offset: 0,
+      rosterGroup: RosterPositionGroup.NST,
+      fixedOffWeekdays: [0], // Fixed Sunday OFF (both DS & NS)
+      maxOnSiteDays: 90,
+      rrDays: 14,
+      useOtwDay: false,
+      useOsDay: true,
+      initialDayCounter: 60,
+    },
+    {
+      empId: empTech2.id,
+      patternId: patRoster90d.id,
+      shiftId: shiftMalam.id,
+      offset: 14,
+      rosterGroup: RosterPositionGroup.NST,
+      fixedOffWeekdays: [3], // Fixed Wednesday OFF (both DS & NS)
+      maxOnSiteDays: 90,
+      rrDays: 14,
+      useOtwDay: false,
+      useOsDay: false,
+      initialDayCounter: 18,
+    },
   ];
 
   for (const ra of rosterAssignments) {
     await prisma.employeeRosterAssignment.upsert({
       where: { employeeId: ra.empId },
-      update: {},
+      update: {
+        rosterGroup: ra.rosterGroup,
+        fixedOffWeekdays: ra.fixedOffWeekdays,
+        maxOnSiteDays: ra.maxOnSiteDays,
+        rrDays: ra.rrDays,
+        useOtwDay: ra.useOtwDay,
+        useOsDay: ra.useOsDay,
+        initialDayCounter: ra.initialDayCounter,
+      },
       create: {
         employeeId: ra.empId,
         patternId: ra.patternId,
@@ -1206,6 +1476,13 @@ async function main() {
         effectiveStartDate: baseDate,
         cycleOffsetDays: ra.offset,
         annualLeaveQuota: 12,
+        rosterGroup: ra.rosterGroup,
+        fixedOffWeekdays: ra.fixedOffWeekdays,
+        maxOnSiteDays: ra.maxOnSiteDays,
+        rrDays: ra.rrDays,
+        useOtwDay: ra.useOtwDay,
+        useOsDay: ra.useOsDay,
+        initialDayCounter: ra.initialDayCounter,
       },
     });
   }
@@ -1520,6 +1797,35 @@ async function main() {
             { fromStatus: TicketStatus.PENDING_APPROVAL, toStatus: TicketStatus.APPROVED, changedById: uSupervisor.id, reason: 'Passed 280 bar hold test cleanly', durationMinutes: 20 },
           ],
         },
+      },
+    });
+  }
+
+  // Seed Compensation Profiles (Private Payroll Module)
+  const compSeeds = [
+    { empId: empDirector.id, grade: 'Management / M1', contract: 'PKWTT - Permanent', ptkp: 'K/2', camp: false, basic: 18500000, verified: true },
+    { empId: empAdmin.id, grade: 'Staff / S2A', contract: 'PKWTT - Permanent', ptkp: 'TK/0', camp: false, basic: 7500000, verified: true },
+    { empId: empSupervisor.id, grade: 'Staff / SPV', contract: 'PKWTT - Permanent', ptkp: 'K/1', camp: true, basic: 11200000, verified: true },
+    { empId: empForeman.id, grade: 'Staff / FM', contract: 'PKWTT - Permanent', ptkp: 'K/1', camp: true, basic: 8400000, verified: false },
+    { empId: empLeader.id, grade: 'Non Staff / S1B', contract: 'PKWTT - Permanent', ptkp: 'K/1', camp: true, basic: 5600000, verified: false },
+    { empId: empTech1.id, grade: 'Non Staff / S1A', contract: 'PKWT - Kontrak 6 Bulan', ptkp: 'K/1', camp: false, basic: 4269700, verified: false },
+    { empId: empTech2.id, grade: 'Non Staff / S1A', contract: 'PKWT - Kontrak 6 Bulan', ptkp: 'TK/0', camp: true, basic: 4269700, verified: false },
+  ];
+
+  for (const cs of compSeeds) {
+    await prisma.employeeCompensationProfile.upsert({
+      where: { employeeId: cs.empId },
+      update: {},
+      create: {
+        employeeId: cs.empId,
+        gradeLabel: cs.grade,
+        contractType: cs.contract,
+        ptkpStatus: cs.ptkp,
+        isCampProvided: cs.camp,
+        basicSalary: cs.basic,
+        isHrVerified: cs.verified,
+        verifiedById: cs.verified ? uAdmin.id : null,
+        verifiedAt: cs.verified ? new Date() : null,
       },
     });
   }

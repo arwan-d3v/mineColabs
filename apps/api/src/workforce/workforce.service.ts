@@ -9,23 +9,41 @@ import {
   AuditAction,
   EmploymentStatus,
   LeaveStatus,
+  Prisma,
+  RosterPositionGroup,
+  ScheduleCategory,
+  TrainingCategory,
 } from '@prisma/client';
-import { RosterDayCellDto, RosterRowDto } from '@minecolabs/shared';
+import {
+  RosterCalendarResponseDto,
+  RosterCellDayType,
+  RosterDailyCoverageDto,
+  RosterDayCellDto,
+  RosterPositionGroup as SharedRosterPositionGroup,
+  RosterRowDto,
+  ScheduleCategory as SharedScheduleCategory,
+  WeeklyShiftSlotDto,
+} from '@minecolabs/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssignRosterDto,
+  BulkRosterOverrideDto,
   ClockActionDto,
   CreateLeaveRequestDto,
   CreateOnCallCalloutDto,
   CreateOnCallScheduleDto,
+  CreateRosterPeriodDto,
   CreateShiftTemplateDto,
   CreateTrainingCatalogDto,
   CreateWorkCyclePatternDto,
   DecideLeaveRequestDto,
   ManualAttendanceDto,
   RecordTrainingDto,
+  ToggleKimperDto,
+  UpdateShiftTemplateDto,
+  VerifyAttendanceDto,
 } from './dto/workforce.dto';
 
 @Injectable()
@@ -49,7 +67,13 @@ export class WorkforceService {
     return { h: Number(hStr) || 0, m: Number(mStr) || 0 };
   }
 
-  // --- Shift Templates ---
+  private isTimeOvernight(startTime: string, endTime: string): boolean {
+    const s = this.parseHhMm(startTime);
+    const e = this.parseHhMm(endTime);
+    return e.h * 60 + e.m <= s.h * 60 + s.m;
+  }
+
+  // --- Shift Templates (Custom Jam Masuk & Jam Keluar) ---
   findShifts() {
     return this.prisma.shiftTemplate.findMany({
       where: { isActive: true },
@@ -60,35 +84,154 @@ export class WorkforceService {
   async createShift(dto: CreateShiftTemplateDto, actorId: string, ipAddress?: string) {
     const code = this.normalizeCode(dto.code);
     const exists = await this.prisma.shiftTemplate.findUnique({ where: { code } });
-    if (exists) throw new ConflictException(`Shift code ${code} already exists`);
+    if (exists && exists.isActive) {
+      throw new ConflictException(`Shift code ${code} already exists`);
+    }
 
-    const shift = await this.prisma.shiftTemplate.create({
-      data: {
-        code,
-        name: dto.name.trim(),
-        startTime: dto.startTime,
-        endTime: dto.endTime,
-        breakMinutes: dto.breakMinutes ?? 60,
-        isOvernight: dto.isOvernight ?? false,
-      },
-    });
+    const isOvernight =
+      dto.isOvernight !== undefined
+        ? dto.isOvernight
+        : this.isTimeOvernight(dto.startTime, dto.endTime);
+
+    const shift = exists
+      ? await this.prisma.shiftTemplate.update({
+          where: { id: exists.id },
+          data: {
+            name: dto.name.trim(),
+            startTime: dto.startTime,
+            endTime: dto.endTime,
+            breakMinutes: dto.breakMinutes ?? 60,
+            isOvernight,
+            isActive: true,
+          },
+        })
+      : await this.prisma.shiftTemplate.create({
+          data: {
+            code,
+            name: dto.name.trim(),
+            startTime: dto.startTime,
+            endTime: dto.endTime,
+            breakMinutes: dto.breakMinutes ?? 60,
+            isOvernight,
+          },
+        });
 
     await this.audit.record({
       action: AuditAction.WORKFORCE_ROSTER_UPDATED,
       entityType: 'ShiftTemplate',
       entityId: shift.id,
       actorId,
-      metadata: { code: shift.code, startTime: shift.startTime, endTime: shift.endTime },
+      metadata: {
+        operation: exists ? 'REACTIVATE_SHIFT' : 'CREATE_SHIFT',
+        code: shift.code,
+        startTime: shift.startTime,
+        endTime: shift.endTime,
+        breakMinutes: shift.breakMinutes,
+        isOvernight: shift.isOvernight,
+      },
       ipAddress,
     });
     return shift;
   }
 
-  // --- Work & Leave Cycle Patterns (including Custom Manual Cycles) ---
+  async updateShift(
+    id: string,
+    dto: UpdateShiftTemplateDto,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const existing = await this.prisma.shiftTemplate.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Shift template not found');
+
+    const nextStart = dto.startTime ?? existing.startTime;
+    const nextEnd = dto.endTime ?? existing.endTime;
+    const nextOvernight =
+      dto.isOvernight !== undefined
+        ? dto.isOvernight
+        : dto.startTime !== undefined || dto.endTime !== undefined
+          ? this.isTimeOvernight(nextStart, nextEnd)
+          : existing.isOvernight;
+
+    const updated = await this.prisma.shiftTemplate.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        startTime: nextStart,
+        endTime: nextEnd,
+        ...(dto.breakMinutes !== undefined ? { breakMinutes: dto.breakMinutes } : {}),
+        isOvernight: nextOvernight,
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+      },
+    });
+
+    await this.audit.record({
+      action: AuditAction.WORKFORCE_ROSTER_UPDATED,
+      entityType: 'ShiftTemplate',
+      entityId: updated.id,
+      actorId,
+      metadata: {
+        operation: 'UPDATE_SHIFT',
+        code: updated.code,
+        startTime: updated.startTime,
+        endTime: updated.endTime,
+        breakMinutes: updated.breakMinutes,
+        isOvernight: updated.isOvernight,
+      },
+      ipAddress,
+    });
+    return updated;
+  }
+
+  async deactivateShift(id: string, actorId: string, ipAddress?: string) {
+    const existing = await this.prisma.shiftTemplate.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Shift template not found');
+
+    await this.prisma.shiftTemplate.update({
+      where: { id },
+      data: { isActive: false },
+    });
+
+    await this.audit.record({
+      action: AuditAction.WORKFORCE_ROSTER_UPDATED,
+      entityType: 'ShiftTemplate',
+      entityId: id,
+      actorId,
+      metadata: { operation: 'DEACTIVATE_SHIFT', code: existing.code },
+      ipAddress,
+    });
+    return { ok: true };
+  }
+
+  private parseWeeklyShiftPlan(raw: Prisma.JsonValue | null | undefined): WeeklyShiftSlotDto[] {
+    if (!Array.isArray(raw)) return [];
+    const parsed: WeeklyShiftSlotDto[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      const weekIndex = Number(obj.weekIndex);
+      const dayType = obj.dayType;
+      if (
+        !Number.isFinite(weekIndex) ||
+        weekIndex < 1 ||
+        (dayType !== 'WORK' && dayType !== 'OFF' && dayType !== 'ROSTER_LEAVE')
+      ) {
+        continue;
+      }
+      parsed.push({
+        weekIndex,
+        dayType,
+        shiftCode: typeof obj.shiftCode === 'string' && obj.shiftCode ? obj.shiftCode : null,
+        label: typeof obj.label === 'string' ? obj.label : undefined,
+      });
+    }
+    return parsed.sort((a, b) => a.weekIndex - b.weekIndex);
+  }
+
+  // --- Work & Leave Cycle Patterns (including Custom Manual Cycles, 90-Day Weekly Rotations & Non-Staff Office) ---
   findPatterns() {
     return this.prisma.workCyclePattern.findMany({
       where: { isActive: true },
-      orderBy: [{ isCustom: 'asc' }, { code: 'asc' }],
+      orderBy: [{ scheduleCategory: 'asc' }, { isCustom: 'asc' }, { code: 'asc' }],
     });
   }
 
@@ -97,14 +240,37 @@ export class WorkforceService {
     const exists = await this.prisma.workCyclePattern.findUnique({ where: { code } });
     if (exists) throw new ConflictException(`Work cycle code ${code} already exists`);
 
+    const scheduleCategory = dto.scheduleCategory ?? ScheduleCategory.FIELD_SHIFT;
+    const periodDays = dto.periodDays ?? 30;
+    const officeWorkWeekdays =
+      dto.officeWorkWeekdays && dto.officeWorkWeekdays.length > 0
+        ? Array.from(new Set(dto.officeWorkWeekdays)).sort((a, b) => a - b)
+        : scheduleCategory === ScheduleCategory.NON_STAFF_OFFICE
+          ? [1, 2, 3, 4, 5, 6]
+          : [1, 2, 3, 4, 5];
+
+    const weeklyShiftPlanJson =
+      dto.weeklyShiftPlan && dto.weeklyShiftPlan.length > 0
+        ? (dto.weeklyShiftPlan.map((slot) => ({
+            weekIndex: slot.weekIndex,
+            dayType: slot.dayType,
+            shiftCode: slot.shiftCode ?? null,
+            ...(slot.label ? { label: slot.label.trim() } : {}),
+          })) as Prisma.InputJsonValue)
+        : Prisma.JsonNull;
+
     const pattern = await this.prisma.workCyclePattern.create({
       data: {
         code,
         name: dto.name.trim(),
+        scheduleCategory,
+        periodDays,
         workDays: dto.workDays,
         offDays: dto.offDays,
         leaveCycleWorkDays: dto.leaveCycleWorkDays ?? 0,
         leaveCycleOffDays: dto.leaveCycleOffDays ?? 0,
+        weeklyShiftPlan: weeklyShiftPlanJson,
+        officeWorkWeekdays,
         isCustom: dto.isCustom ?? true,
         description: dto.description?.trim() || null,
       },
@@ -117,20 +283,300 @@ export class WorkforceService {
       actorId,
       metadata: {
         code: pattern.code,
+        scheduleCategory: pattern.scheduleCategory,
+        periodDays: pattern.periodDays,
         workDays: pattern.workDays,
         offDays: pattern.offDays,
-        leaveCycleWorkDays: pattern.leaveCycleWorkDays,
-        leaveCycleOffDays: pattern.leaveCycleOffDays,
+        weeklyWeeksConfigured: dto.weeklyShiftPlan?.length ?? 0,
       },
       ipAddress,
     });
     return pattern;
   }
 
+  // --- Custom Closing / Cutoff Periods (Periode Tutup Buku) ---
+  findPeriods() {
+    return this.prisma.rosterPeriod.findMany({
+      orderBy: [{ isDefault: 'desc' }, { startDate: 'desc' }],
+    });
+  }
+
+  async createPeriod(dto: CreateRosterPeriodDto, actorId: string, ipAddress?: string) {
+    const code = this.normalizeCode(dto.code);
+    const exists = await this.prisma.rosterPeriod.findUnique({ where: { code } });
+    if (exists) throw new ConflictException(`Roster period code ${code} already exists`);
+
+    const startDate = this.toUtcMidnight(dto.startDate);
+    const endDate = this.toUtcMidnight(dto.endDate);
+    if (endDate < startDate) {
+      throw new BadRequestException('Period end date cannot be earlier than start date');
+    }
+    const spanDays = Math.floor((endDate.getTime() - startDate.getTime()) / 86400_000) + 1;
+    if (spanDays > 120) {
+      throw new BadRequestException('Roster period cannot exceed 120 days');
+    }
+
+    const period = await this.prisma.$transaction(async (tx) => {
+      if (dto.isDefault) {
+        await tx.rosterPeriod.updateMany({ data: { isDefault: false } });
+      }
+      return tx.rosterPeriod.create({
+        data: {
+          code,
+          name: dto.name.trim(),
+          startDate,
+          endDate,
+          cutoffDay: dto.cutoffDay ?? endDate.getUTCDate(),
+          isDefault: dto.isDefault ?? false,
+          notes: dto.notes?.trim() || null,
+        },
+      });
+    });
+
+    await this.audit.record({
+      action: AuditAction.WORKFORCE_ROSTER_UPDATED,
+      entityType: 'RosterPeriod',
+      entityId: period.id,
+      actorId,
+      metadata: {
+        code: period.code,
+        startDate: period.startDate.toISOString().slice(0, 10),
+        endDate: period.endDate.toISOString().slice(0, 10),
+        spanDays,
+      },
+      ipAddress,
+    });
+    return period;
+  }
+
+  async bulkUpsertOverrides(
+    dto: BulkRosterOverrideDto,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    if (!dto.dates || dto.dates.length === 0) {
+      throw new BadRequestException('At least one date must be selected');
+    }
+    if (dto.dates.length > 120) {
+      throw new BadRequestException('Cannot update more than 120 dates in a single batch');
+    }
+
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: dto.employeeId },
+      include: { rosterAssignment: true },
+    });
+    if (!employee) throw new NotFoundException('Employee not found');
+
+    const normalizedDates = Array.from(
+      new Set(dto.dates.map((d) => this.toUtcMidnight(d).toISOString())),
+    ).map((iso) => new Date(iso));
+
+    if (dto.clear) {
+      const deleted = await this.prisma.employeeRosterOverride.deleteMany({
+        where: {
+          employeeId: dto.employeeId,
+          workDate: { in: normalizedDates },
+        },
+      });
+      await this.audit.record({
+        action: AuditAction.WORKFORCE_ROSTER_UPDATED,
+        entityType: 'EmployeeRosterOverride',
+        entityId: employee.id,
+        actorId,
+        metadata: {
+          operation: 'CLEAR_OVERRIDES',
+          employeeCode: employee.employeeCode,
+          datesCount: normalizedDates.length,
+          deletedCount: deleted.count,
+        },
+        ipAddress,
+      });
+      return { ok: true, cleared: deleted.count };
+    }
+
+    const dayType = dto.dayType ?? 'WORK';
+    let shiftTemplateId: string | null = null;
+    if ((dayType === 'WORK' || dayType === 'NS' || dayType === 'LS') && dto.shiftTemplateId) {
+      const shift = await this.prisma.shiftTemplate.findUnique({
+        where: { id: dto.shiftTemplateId },
+      });
+      if (!shift) throw new NotFoundException('Shift template not found');
+      shiftTemplateId = shift.id;
+    } else if (dayType === 'NS') {
+      const ns = await this.prisma.shiftTemplate.findUnique({ where: { code: 'SHIFT_MALAM' } });
+      shiftTemplateId = ns?.id ?? null;
+    } else if (dayType === 'LS') {
+      const ls = await this.prisma.shiftTemplate.findUnique({ where: { code: 'LONG_SHIFT' } });
+      shiftTemplateId = ls?.id ?? null;
+    }
+
+    const fixedOffs = employee.rosterAssignment?.fixedOffWeekdays ?? [];
+    const respectFixedOff = dto.respectFixedOff === true && (dayType === 'WORK' || dayType === 'NS');
+
+    await this.prisma.$transaction(
+      normalizedDates.map((workDate) => {
+        const isFixedOff = respectFixedOff && fixedOffs.includes(workDate.getUTCDay());
+        const effectiveType = isFixedOff ? 'OFF' : dayType;
+        const effectiveShiftId = isFixedOff ? null : shiftTemplateId;
+        return this.prisma.employeeRosterOverride.upsert({
+          where: {
+            employeeId_workDate: {
+              employeeId: dto.employeeId,
+              workDate,
+            },
+          },
+          update: {
+            dayType: effectiveType,
+            shiftTemplateId: effectiveShiftId,
+            notes: dto.notes?.trim() || null,
+          },
+          create: {
+            employeeId: dto.employeeId,
+            workDate,
+            dayType: effectiveType,
+            shiftTemplateId: effectiveShiftId,
+            notes: dto.notes?.trim() || null,
+          },
+        });
+      }),
+    );
+
+    await this.audit.record({
+      action: AuditAction.WORKFORCE_ROSTER_UPDATED,
+      entityType: 'EmployeeRosterOverride',
+      entityId: employee.id,
+      actorId,
+      metadata: {
+        operation: 'BULK_UPSERT',
+        employeeCode: employee.employeeCode,
+        dayType,
+        shiftTemplateId,
+        respectFixedOff,
+        datesCount: normalizedDates.length,
+      },
+      ipAddress,
+    });
+
+    return { ok: true, updatedCount: normalizedDates.length };
+  }
+
+  // --- 2-Way KIMPER Sync (Roster KIMPER Checklist <-> Training Matrix HSE-KIMPER) ---
+  async toggleKimper(dto: ToggleKimperDto, actorId: string, ipAddress?: string) {
+    const employee = await this.prisma.employee.findUnique({
+      where: { id: dto.employeeId },
+    });
+    if (!employee) throw new NotFoundException('Employee not found');
+
+    let kimperCatalog = await this.prisma.trainingCatalog.findUnique({
+      where: { code: 'HSE-KIMPER' },
+    });
+    if (!kimperCatalog) {
+      kimperCatalog = await this.prisma.trainingCatalog.create({
+        data: {
+          code: 'HSE-KIMPER',
+          name: 'Mine Permit & Induction (KIMPER)',
+          category: TrainingCategory.PERMIT,
+          validityMonths: 12,
+          isMandatory: true,
+        },
+      });
+    }
+
+    const now = new Date();
+
+    if (dto.active) {
+      const months = dto.validityMonths ?? (kimperCatalog.validityMonths || 12);
+      const expiresAt = new Date(now);
+      expiresAt.setUTCMonth(expiresAt.getUTCMonth() + months);
+
+      const record = await this.prisma.employeeTrainingRecord.create({
+        data: {
+          employeeId: employee.id,
+          trainingId: kimperCatalog.id,
+          completedAt: now,
+          expiresAt,
+          certificateNo:
+            dto.certificateNo?.trim() ||
+            `KMP-${now.getUTCFullYear()}-${employee.employeeCode}`,
+          provider: 'Roster KIMPER Sync',
+          score: 100,
+          notes: 'Activated & synced via Workforce Roster KIMPER checklist',
+        },
+      });
+
+      await this.audit.record({
+        action: AuditAction.TRAINING_RECORDED,
+        entityType: 'EmployeeTrainingRecord',
+        entityId: record.id,
+        actorId,
+        metadata: {
+          operation: 'KIMPER_SYNC_ACTIVATE',
+          employeeCode: employee.employeeCode,
+          expiresAt: expiresAt.toISOString().slice(0, 10),
+        },
+        ipAddress,
+      });
+
+      return { ok: true, active: true, recordId: record.id, expiresAt };
+    }
+
+    // Deactivate: expire any currently valid HSE-KIMPER records for this employee
+    const yesterday = new Date(now.getTime() - 86400_000);
+    const updated = await this.prisma.employeeTrainingRecord.updateMany({
+      where: {
+        employeeId: employee.id,
+        trainingId: kimperCatalog.id,
+        OR: [{ expiresAt: null }, { expiresAt: { gte: now } }],
+      },
+      data: {
+        expiresAt: yesterday,
+        notes: 'Deactivated via Workforce Roster KIMPER checklist',
+      },
+    });
+
+    await this.audit.record({
+      action: AuditAction.TRAINING_RECORDED,
+      entityType: 'EmployeeTrainingRecord',
+      entityId: employee.id,
+      actorId,
+      metadata: {
+        operation: 'KIMPER_SYNC_DEACTIVATE',
+        employeeCode: employee.employeeCode,
+        expiredRecords: updated.count,
+      },
+      ipAddress,
+    });
+
+    return { ok: true, active: false, expiredRecords: updated.count };
+  }
+
+  private inferRosterGroup(
+    positionTitle?: string | null,
+    scheduleCategory?: ScheduleCategory,
+  ): RosterPositionGroup {
+    if (
+      scheduleCategory === ScheduleCategory.STAFF_OFFICE ||
+      scheduleCategory === ScheduleCategory.NON_STAFF_OFFICE
+    ) {
+      return RosterPositionGroup.OFFICE;
+    }
+    const title = (positionTitle || '').toUpperCase();
+    if (title.includes('SUPERVISOR') || title.includes('SPV') || title.includes('DIRECTOR')) {
+      return RosterPositionGroup.SPV;
+    }
+    if (title.includes('FOREMAN') || title.includes('LEADER')) {
+      return RosterPositionGroup.FM;
+    }
+    return RosterPositionGroup.NST;
+  }
+
   // --- Roster Assignment & Dynamic Calendar ---
   async assignRoster(dto: AssignRosterDto, actorId: string, ipAddress?: string) {
     const [employee, pattern, shift] = await Promise.all([
-      this.prisma.employee.findUnique({ where: { id: dto.employeeId } }),
+      this.prisma.employee.findUnique({
+        where: { id: dto.employeeId },
+        include: { position: { select: { title: true } } },
+      }),
       this.prisma.workCyclePattern.findUnique({ where: { id: dto.patternId } }),
       this.prisma.shiftTemplate.findUnique({ where: { id: dto.shiftTemplateId } }),
     ]);
@@ -140,10 +586,31 @@ export class WorkforceService {
     if (!shift) throw new NotFoundException('Shift template not found');
 
     const effectiveStartDate = this.toUtcMidnight(dto.effectiveStartDate);
+    const weeklySlots = this.parseWeeklyShiftPlan(pattern.weeklyShiftPlan);
+    const resolvedGroup =
+      dto.rosterGroup ??
+      this.inferRosterGroup(employee.position?.title, pattern.scheduleCategory);
+
+    const defaultMaxOnSite =
+      resolvedGroup === RosterPositionGroup.SPV || resolvedGroup === RosterPositionGroup.FM
+        ? 60
+        : 90;
+    const maxOnSiteDays =
+      dto.maxOnSiteDays ??
+      (pattern.leaveCycleWorkDays > 0 ? pattern.leaveCycleWorkDays : defaultMaxOnSite);
+    const rrDays =
+      dto.rrDays ?? (pattern.leaveCycleOffDays > 0 ? pattern.leaveCycleOffDays : 14);
+    const fixedOffWeekdays =
+      dto.fixedOffWeekdays !== undefined
+        ? Array.from(new Set(dto.fixedOffWeekdays)).sort((a, b) => a - b)
+        : undefined;
+
     const patternSummary =
-      pattern.leaveCycleWorkDays > 0 && pattern.leaveCycleOffDays > 0
-        ? `${pattern.workDays}:${pattern.offDays} / R${pattern.leaveCycleWorkDays}:${pattern.leaveCycleOffDays}`
-        : `${pattern.workDays}:${pattern.offDays}`;
+      pattern.scheduleCategory === ScheduleCategory.NON_STAFF_OFFICE
+        ? `Non-Staff Office (${pattern.officeWorkWeekdays.length}d/w)`
+        : pattern.scheduleCategory === ScheduleCategory.STAFF_OFFICE
+          ? `Staff Office (${pattern.officeWorkWeekdays.length}d/w)`
+          : `${resolvedGroup} ${maxOnSiteDays}:${rrDays} (${pattern.workDays}:${pattern.offDays})`;
 
     const assignment = await this.prisma.$transaction(async (tx) => {
       await tx.employee.update({
@@ -161,6 +628,15 @@ export class WorkforceService {
           shiftTemplateId: shift.id,
           effectiveStartDate,
           cycleOffsetDays: dto.cycleOffsetDays ?? 0,
+          rosterGroup: resolvedGroup,
+          maxOnSiteDays,
+          rrDays,
+          ...(fixedOffWeekdays !== undefined ? { fixedOffWeekdays } : {}),
+          ...(dto.useOtwDay !== undefined ? { useOtwDay: dto.useOtwDay } : {}),
+          ...(dto.useOsDay !== undefined ? { useOsDay: dto.useOsDay } : {}),
+          ...(dto.initialDayCounter !== undefined
+            ? { initialDayCounter: dto.initialDayCounter }
+            : {}),
           ...(dto.annualLeaveQuota !== undefined
             ? { annualLeaveQuota: dto.annualLeaveQuota }
             : {}),
@@ -172,6 +648,16 @@ export class WorkforceService {
           effectiveStartDate,
           cycleOffsetDays: dto.cycleOffsetDays ?? 0,
           annualLeaveQuota: dto.annualLeaveQuota ?? 12,
+          rosterGroup: resolvedGroup,
+          fixedOffWeekdays: fixedOffWeekdays ?? [],
+          maxOnSiteDays,
+          rrDays,
+          useOtwDay:
+            dto.useOtwDay ??
+            (resolvedGroup === RosterPositionGroup.SPV ||
+              resolvedGroup === RosterPositionGroup.FM),
+          useOsDay: dto.useOsDay ?? false,
+          initialDayCounter: dto.initialDayCounter ?? 1,
         },
         include: {
           employee: { select: { id: true, employeeCode: true, fullName: true } },
@@ -188,9 +674,13 @@ export class WorkforceService {
       actorId,
       metadata: {
         employeeCode: employee.employeeCode,
+        rosterGroup: assignment.rosterGroup,
+        maxOnSiteDays: assignment.maxOnSiteDays,
+        rrDays: assignment.rrDays,
+        fixedOffWeekdays: assignment.fixedOffWeekdays,
         patternCode: pattern.code,
         shiftCode: shift.code,
-        cycleOffsetDays: assignment.cycleOffsetDays,
+        weeklySlots: weeklySlots.length,
       },
       ipAddress,
     });
@@ -199,12 +689,53 @@ export class WorkforceService {
   }
 
   async getRosterCalendar(params: {
+    periodId?: string;
     from?: string;
+    to?: string;
     days?: number;
     departmentId?: string;
-  }): Promise<{ dates: string[]; rows: RosterRowDto[] }> {
-    const startDate = this.toUtcMidnight(params.from);
-    const numDays = Math.min(Math.max(params.days ?? 14, 1), 31);
+    scheduleCategory?: string;
+  }): Promise<RosterCalendarResponseDto> {
+    let activePeriod: {
+      id: string;
+      code: string;
+      name: string;
+      startDate: Date;
+      endDate: Date;
+      cutoffDay: number;
+      isClosed: boolean;
+      isDefault: boolean;
+      notes: string | null;
+    } | null = null;
+
+    if (params.periodId) {
+      activePeriod = await this.prisma.rosterPeriod.findUnique({
+        where: { id: params.periodId },
+      });
+    }
+
+    let startDate: Date;
+    let numDays: number;
+
+    if (activePeriod) {
+      startDate = this.toUtcMidnight(activePeriod.startDate);
+      const pEnd = this.toUtcMidnight(activePeriod.endDate);
+      numDays = Math.min(
+        Math.max(Math.floor((pEnd.getTime() - startDate.getTime()) / 86400_000) + 1, 1),
+        93,
+      );
+    } else if (params.from && params.to) {
+      startDate = this.toUtcMidnight(params.from);
+      const endTarget = this.toUtcMidnight(params.to);
+      numDays = Math.min(
+        Math.max(Math.floor((endTarget.getTime() - startDate.getTime()) / 86400_000) + 1, 1),
+        93,
+      );
+    } else {
+      startDate = this.toUtcMidnight(params.from);
+      numDays = Math.min(Math.max(params.days ?? 14, 1), 93);
+    }
+
     const endDate = new Date(startDate.getTime() + (numDays - 1) * 86400_000);
 
     const dates: string[] = [];
@@ -213,7 +744,27 @@ export class WorkforceService {
       dates.push(d.toISOString().slice(0, 10));
     }
 
-    const [employees, approvedLeaves, onCalls] = await Promise.all([
+    const weeks: RosterCalendarResponseDto['weeks'] = [];
+    for (let i = 0; i < dates.length; i += 7) {
+      const slice = dates.slice(i, i + 7);
+      const weekIndex = Math.floor(i / 7) + 1;
+      weeks.push({
+        weekIndex,
+        label: `W${weekIndex} (${slice[0].slice(5)} – ${slice[slice.length - 1].slice(5)})`,
+        startDate: slice[0],
+        endDate: slice[slice.length - 1],
+        dates: slice,
+      });
+    }
+
+    const [
+      employees,
+      approvedLeaves,
+      onCalls,
+      overrides,
+      shiftTemplates,
+      kimperRecords,
+    ] = await Promise.all([
       this.prisma.employee.findMany({
         where: {
           employmentStatus: { in: [EmploymentStatus.ACTIVE, EmploymentStatus.ON_LEAVE] },
@@ -242,106 +793,508 @@ export class WorkforceService {
           endAt: { gte: startDate },
         },
       }),
+      this.prisma.employeeRosterOverride.findMany({
+        where: {
+          workDate: { gte: startDate, lte: endDate },
+        },
+        include: { shiftTemplate: true },
+      }),
+      this.prisma.shiftTemplate.findMany({
+        where: { isActive: true },
+      }),
+      this.prisma.employeeTrainingRecord.findMany({
+        where: {
+          training: { code: 'HSE-KIMPER' },
+        },
+        orderBy: { completedAt: 'desc' },
+      }),
     ]);
 
-    const rows: RosterRowDto[] = employees.map((emp) => {
-      const assign = emp.rosterAssignment;
-      const pattern = assign?.pattern;
-      const shift = assign?.shiftTemplate;
-      const effStart = assign ? this.toUtcMidnight(assign.effectiveStartDate) : startDate;
-      const offset = assign?.cycleOffsetDays ?? 0;
+    const shiftByCode = new Map(shiftTemplates.map((s) => [s.code, s]));
+    const overrideMap = new Map(
+      overrides.map((o) => [`${o.employeeId}:${o.workDate.toISOString().slice(0, 10)}`, o]),
+    );
 
-      const empLeaves = approvedLeaves.filter((l) => l.employeeId === emp.id);
-      const empOnCalls = onCalls.filter((oc) => oc.employeeId === emp.id);
-
-      const dayCells: RosterDayCellDto[] = dates.map((dateStr) => {
-        const dayUtc = new Date(`${dateStr}T00:00:00.000Z`);
-        const dayEndUtc = new Date(dayUtc.getTime() + 86399_000);
-
-        const isOnCall = empOnCalls.some(
-          (oc) => oc.startAt <= dayEndUtc && oc.endAt >= dayUtc,
-        );
-
-        const matchingLeave = empLeaves.find((l) => {
-          const ls = this.toUtcMidnight(l.startDate);
-          const le = this.toUtcMidnight(l.endDate);
-          return dayUtc >= ls && dayUtc <= le;
+    // Map latest HSE-KIMPER record per employee (synced directly with Training Matrix!)
+    const nowMs = Date.now();
+    const kimperByEmp = new Map<
+      string,
+      {
+        hasValidKimper: boolean;
+        status: 'VALID' | 'EXPIRING_SOON' | 'EXPIRED' | 'NONE';
+        expiresAt: string | null;
+      }
+    >();
+    for (const rec of kimperRecords) {
+      if (kimperByEmp.has(rec.employeeId)) continue;
+      if (!rec.expiresAt) {
+        kimperByEmp.set(rec.employeeId, {
+          hasValidKimper: true,
+          status: 'VALID',
+          expiresAt: null,
         });
-
-        if (matchingLeave) {
-          return {
-            date: dateStr,
-            dayType: 'LEAVE',
-            shiftCode: null,
-            shiftTime: null,
-            isOnCall,
-            leaveType: matchingLeave.leaveType as unknown as RosterDayCellDto['leaveType'],
-          };
+      } else {
+        const daysLeft = Math.floor((rec.expiresAt.getTime() - nowMs) / 86400_000);
+        if (daysLeft < 0) {
+          kimperByEmp.set(rec.employeeId, {
+            hasValidKimper: false,
+            status: 'EXPIRED',
+            expiresAt: rec.expiresAt.toISOString(),
+          });
+        } else if (daysLeft <= 30) {
+          kimperByEmp.set(rec.employeeId, {
+            hasValidKimper: true,
+            status: 'EXPIRING_SOON',
+            expiresAt: rec.expiresAt.toISOString(),
+          });
+        } else {
+          kimperByEmp.set(rec.employeeId, {
+            hasValidKimper: true,
+            status: 'VALID',
+            expiresAt: rec.expiresAt.toISOString(),
+          });
         }
+      }
+    }
 
-        if (!pattern || !shift) {
-          // Default 5:2 Mon-Fri fallback
+    const GROUP_ORDER: Record<string, number> = {
+      SPV: 0,
+      FM: 1,
+      NST: 2,
+      OFFICE: 3,
+    };
+
+    const rows: RosterRowDto[] = employees
+      .map((emp) => {
+        const assign = emp.rosterAssignment;
+        const pattern = assign?.pattern;
+        const shift = assign?.shiftTemplate;
+        const effStart = assign ? this.toUtcMidnight(assign.effectiveStartDate) : startDate;
+        const offset = assign?.cycleOffsetDays ?? 0;
+        const weeklyPlan = this.parseWeeklyShiftPlan(pattern?.weeklyShiftPlan);
+        const scheduleCategory = (pattern?.scheduleCategory ??
+          (emp.defaultShiftLabel === 'NON_STAFF_OFFICE'
+            ? ScheduleCategory.NON_STAFF_OFFICE
+            : emp.defaultShiftLabel === 'NON_SHIFT'
+              ? ScheduleCategory.STAFF_OFFICE
+              : ScheduleCategory.FIELD_SHIFT)) as unknown as SharedScheduleCategory;
+
+        const rosterGroup = (assign?.rosterGroup ??
+          this.inferRosterGroup(
+            emp.position?.title,
+            pattern?.scheduleCategory,
+          )) as unknown as SharedRosterPositionGroup;
+
+        const isOfficeSchedule =
+          pattern?.scheduleCategory === ScheduleCategory.STAFF_OFFICE ||
+          pattern?.scheduleCategory === ScheduleCategory.NON_STAFF_OFFICE;
+
+        const maxOnSiteDays =
+          assign?.maxOnSiteDays ??
+          (rosterGroup === SharedRosterPositionGroup.SPV ||
+          rosterGroup === SharedRosterPositionGroup.FM
+            ? 60
+            : 90);
+        const rrDays = isOfficeSchedule ? 0 : assign?.rrDays ?? 14;
+        const useOtwDay = isOfficeSchedule ? false : assign?.useOtwDay ?? false;
+        const useOsDay = isOfficeSchedule ? false : assign?.useOsDay ?? false;
+        const fixedOffWeekdays = assign?.fixedOffWeekdays ?? [];
+        const initialDayCounter = Math.max(1, assign?.initialDayCounter ?? 1);
+
+        const kimperInfo = kimperByEmp.get(emp.id) ?? {
+          hasValidKimper: false,
+          status: 'NONE' as const,
+          expiresAt: null,
+        };
+
+        const empLeaves = approvedLeaves.filter((l) => l.employeeId === emp.id);
+        const empOnCalls = onCalls.filter((oc) => oc.employeeId === emp.id);
+
+        const dayCells: RosterDayCellDto[] = dates.map((dateStr, idx) => {
+          const weekIndex = Math.floor(idx / 7) + 1;
+          const dayUtc = new Date(`${dateStr}T00:00:00.000Z`);
+          const dayEndUtc = new Date(dayUtc.getTime() + 86399_000);
           const dow = dayUtc.getUTCDay();
-          const isWork = dow >= 1 && dow <= 5;
-          return {
-            date: dateStr,
-            dayType: isWork ? 'WORK' : 'OFF',
-            shiftCode: isWork ? emp.defaultShiftLabel || 'SHIFT_PAGI' : null,
-            shiftTime: isWork ? '07:00-16:00' : null,
-            isOnCall,
-          };
-        }
+          const isWeekend = dow === 0 || dow === 6;
 
-        const diffDays = Math.floor((dayUtc.getTime() - effStart.getTime()) / 86400_000);
-        const totalShifted = diffDays + offset;
+          const isOnCall = empOnCalls.some(
+            (oc) => oc.startAt <= dayEndUtc && oc.endAt >= dayUtc,
+          );
 
-        // Check long roster leave cycle first (e.g. 42d on : 14d field break)
-        if (pattern.leaveCycleWorkDays > 0 && pattern.leaveCycleOffDays > 0) {
-          const macroLen = pattern.leaveCycleWorkDays + pattern.leaveCycleOffDays;
-          const macroPos = ((totalShifted % macroLen) + macroLen) % macroLen;
-          if (macroPos >= pattern.leaveCycleWorkDays) {
+          // Calculate continuous on-site day counter (1..60 SPV/FM, 1..90 NST) and macro travel/RR phase
+          const diffDays = Math.floor((dayUtc.getTime() - effStart.getTime()) / 86400_000);
+          const totalShifted = diffDays + offset + (initialDayCounter - 1);
+
+          let macroPhase: 'ONSITE' | 'OTW' | 'ROSTER_LEAVE' | 'OS' = 'ONSITE';
+          let computedDayCounter: number | null = null;
+          let isCountdownAlert = false;
+
+          if (!isOfficeSchedule && rrDays > 0) {
+            const otwLen = useOtwDay ? 1 : 0;
+            const osLen = useOsDay ? 1 : 0;
+            const macroLen = maxOnSiteDays + otwLen + rrDays + osLen;
+            const macroPos = ((totalShifted % macroLen) + macroLen) % macroLen;
+
+            if (macroPos < maxOnSiteDays) {
+              macroPhase = 'ONSITE';
+              computedDayCounter = macroPos + 1;
+              isCountdownAlert = computedDayCounter >= Math.max(1, maxOnSiteDays - 6);
+            } else if (macroPos < maxOnSiteDays + otwLen) {
+              macroPhase = 'OTW';
+            } else if (macroPos < maxOnSiteDays + otwLen + rrDays) {
+              macroPhase = 'ROSTER_LEAVE';
+            } else {
+              macroPhase = 'OS';
+            }
+          }
+
+          // 1. Approved Leave Request takes top priority
+          const matchingLeave = empLeaves.find((l) => {
+            const ls = this.toUtcMidnight(l.startDate);
+            const le = this.toUtcMidnight(l.endDate);
+            return dayUtc >= ls && dayUtc <= le;
+          });
+
+          if (matchingLeave) {
             return {
               date: dateStr,
-              dayType: 'ROSTER_LEAVE',
+              weekIndex,
+              dayType: 'LEAVE',
               shiftCode: null,
               shiftTime: null,
+              dayCounter: null,
+              isWeekend,
+              isOnCall,
+              leaveType: matchingLeave.leaveType as unknown as RosterDayCellDto['leaveType'],
+            };
+          }
+
+          // 2. Explicit Per-Day / Per-Week Period Override (supports WORK/DS, NS, LS, OFF, OTW, ROSTER_LEAVE, OS)
+          const override = overrideMap.get(`${emp.id}:${dateStr}`);
+          if (override) {
+            const validTypes: RosterCellDayType[] = [
+              'WORK',
+              'NS',
+              'LS',
+              'OFF',
+              'OTW',
+              'ROSTER_LEAVE',
+              'OS',
+            ];
+            let ovType: RosterCellDayType = validTypes.includes(
+              override.dayType as RosterCellDayType,
+            )
+              ? (override.dayType as RosterCellDayType)
+              : 'WORK';
+
+            const ovShift =
+              override.shiftTemplate ??
+              (ovType === 'NS'
+                ? shiftByCode.get('SHIFT_MALAM')
+                : ovType === 'LS'
+                  ? shiftByCode.get('LONG_SHIFT')
+                  : shift) ??
+              null;
+
+            // Backward compatibility: if override stored WORK with SHIFT_MALAM, treat as NS
+            if (ovType === 'WORK' && ovShift?.isOvernight) {
+              ovType = 'NS';
+            }
+            if (ovType === 'WORK' && ovShift?.code === 'LONG_SHIFT') {
+              ovType = 'LS';
+            }
+
+            const isTravelOrRr =
+              ovType === 'OTW' || ovType === 'ROSTER_LEAVE' || ovType === 'OS';
+
+            return {
+              date: dateStr,
+              weekIndex,
+              dayType: ovType,
+              shiftCode:
+                ovType === 'WORK' || ovType === 'NS' || ovType === 'LS'
+                  ? ovShift?.code ?? (ovType === 'NS' ? 'SHIFT_MALAM' : ovType === 'LS' ? 'LONG_SHIFT' : 'SHIFT_PAGI')
+                  : null,
+              shiftTime:
+                (ovType === 'WORK' || ovType === 'NS' || ovType === 'LS') && ovShift
+                  ? `${ovShift.startTime}-${ovShift.endTime}`
+                  : null,
+              dayCounter: isTravelOrRr ? null : computedDayCounter,
+              isCountdownAlert: !isTravelOrRr && ovType === 'WORK' && isCountdownAlert,
+              isWeekend,
+              isOnCall,
+              isOverride: true,
+              overrideNote: override.notes,
+            };
+          }
+
+          // 3. Macro Travel / RR Phase (OTW -> RR -> OS -> resets to Day 1)
+          if (macroPhase !== 'ONSITE') {
+            return {
+              date: dateStr,
+              weekIndex,
+              dayType: macroPhase,
+              shiftCode: null,
+              shiftTime: null,
+              dayCounter: null,
+              isWeekend,
               isOnCall,
             };
           }
+
+          // 4. Fallback when employee has no pattern assignment
+          if (!pattern || !shift) {
+            const isWork = dow >= 1 && dow <= 5;
+            return {
+              date: dateStr,
+              weekIndex,
+              dayType: isWork ? 'WORK' : 'OFF',
+              shiftCode: isWork ? emp.defaultShiftLabel || 'SHIFT_PAGI' : null,
+              shiftTime: isWork ? '07:00-16:00' : null,
+              dayCounter: computedDayCounter,
+              isCountdownAlert: isWork && isCountdownAlert,
+              isWeekend,
+              isOnCall,
+            };
+          }
+
+          // 5. Weekly Rotation Slot (e.g., 90-day 2W Pagi / 2W Malam)
+          let activeWeekSlot: WeeklyShiftSlotDto | null = null;
+          if (weeklyPlan.length > 0) {
+            const totalPlanDays = Math.max(
+              pattern.periodDays || weeklyPlan.length * 7,
+              weeklyPlan.length * 7,
+            );
+            const planPos = ((totalShifted % totalPlanDays) + totalPlanDays) % totalPlanDays;
+            const slotIdx = Math.floor(planPos / 7) % weeklyPlan.length;
+            activeWeekSlot = weeklyPlan[slotIdx] ?? null;
+          }
+
+          if (activeWeekSlot?.dayType === 'ROSTER_LEAVE') {
+            return {
+              date: dateStr,
+              weekIndex,
+              dayType: 'ROSTER_LEAVE',
+              shiftCode: null,
+              shiftTime: null,
+              dayCounter: null,
+              isWeekend,
+              isOnCall,
+            };
+          }
+          if (activeWeekSlot?.dayType === 'OFF') {
+            return {
+              date: dateStr,
+              weekIndex,
+              dayType: 'OFF',
+              shiftCode: null,
+              shiftTime: null,
+              dayCounter: computedDayCounter,
+              isWeekend,
+              isOnCall,
+            };
+          }
+
+          // 6. Fixed Weekly Off-Day (applies consistently across both DS and NS weeks!)
+          if (fixedOffWeekdays.length > 0 && fixedOffWeekdays.includes(dow)) {
+            return {
+              date: dateStr,
+              weekIndex,
+              dayType: 'OFF',
+              shiftCode: null,
+              shiftTime: null,
+              dayCounter: computedDayCounter,
+              isWeekend,
+              isOnCall,
+            };
+          }
+
+          // 7. Resolve WORK vs OFF for Staff/Non-Staff Office or Field cycle (when no fixedOffWeekdays)
+          let isWork = true;
+          if (isOfficeSchedule) {
+            const allowedDays =
+              pattern.officeWorkWeekdays && pattern.officeWorkWeekdays.length > 0
+                ? pattern.officeWorkWeekdays
+                : [1, 2, 3, 4, 5];
+            isWork = allowedDays.includes(dow);
+          } else if (fixedOffWeekdays.length === 0) {
+            const cycleLen = Math.max(1, pattern.workDays + pattern.offDays);
+            const pos = ((totalShifted % cycleLen) + cycleLen) % cycleLen;
+            isWork = pos < pattern.workDays;
+          }
+
+          if (!isWork) {
+            return {
+              date: dateStr,
+              weekIndex,
+              dayType: 'OFF',
+              shiftCode: null,
+              shiftTime: null,
+              dayCounter: computedDayCounter,
+              isWeekend,
+              isOnCall,
+            };
+          }
+
+          const resolvedShift =
+            (activeWeekSlot?.shiftCode ? shiftByCode.get(activeWeekSlot.shiftCode) : null) ??
+            shift;
+          const resolvedType: RosterCellDayType = resolvedShift.isOvernight
+            ? 'NS'
+            : resolvedShift.code === 'LONG_SHIFT'
+              ? 'LS'
+              : 'WORK';
+
+          return {
+            date: dateStr,
+            weekIndex,
+            dayType: resolvedType,
+            shiftCode: resolvedShift.code,
+            shiftTime: `${resolvedShift.startTime}-${resolvedShift.endTime}`,
+            dayCounter: computedDayCounter,
+            isCountdownAlert: resolvedType === 'WORK' && isCountdownAlert,
+            isWeekend,
+            isOnCall,
+          };
+        });
+
+        // Fatigue Guard: flag NS -> WORK/LS direct transition without OFF day
+        for (let i = 1; i < dayCells.length; i++) {
+          if (
+            dayCells[i - 1].dayType === 'NS' &&
+            (dayCells[i].dayType === 'WORK' || dayCells[i].dayType === 'LS')
+          ) {
+            dayCells[i].isFatigueWarning = true;
+          }
         }
 
-        // Standard work:off cycle (5:2, 6:1, 4:2, or custom)
-        const cycleLen = Math.max(1, pattern.workDays + pattern.offDays);
-        const pos = ((totalShifted % cycleLen) + cycleLen) % cycleLen;
-        const isWork = pos < pattern.workDays;
+        const baseLabel = pattern
+          ? pattern.scheduleCategory === ScheduleCategory.NON_STAFF_OFFICE
+            ? `Non-Staff Office (${pattern.officeWorkWeekdays.length}d/w)`
+            : pattern.scheduleCategory === ScheduleCategory.STAFF_OFFICE
+              ? `Staff Office (${pattern.officeWorkWeekdays.length}d/w)`
+              : `${maxOnSiteDays}:${rrDays} · ${pattern.workDays}:${pattern.offDays}${weeklyPlan.length > 0 ? ' (Rot)' : ''}`
+          : emp.workPatternLabel || '5:2';
 
         return {
-          date: dateStr,
-          dayType: isWork ? 'WORK' : 'OFF',
-          shiftCode: isWork ? shift.code : null,
-          shiftTime: isWork ? `${shift.startTime}-${shift.endTime}` : null,
-          isOnCall,
+          employeeId: emp.id,
+          employeeCode: emp.employeeCode,
+          fullName: emp.fullName,
+          departmentName: emp.department?.name ?? null,
+          positionTitle: emp.position?.title ?? null,
+          rosterGroup,
+          hasValidKimper: kimperInfo.hasValidKimper,
+          kimperStatus: kimperInfo.status,
+          kimperExpiresAt: kimperInfo.expiresAt,
+          scheduleCategory,
+          patternCode: pattern?.code ?? null,
+          patternLabel: baseLabel,
+          periodDays: pattern?.periodDays ?? 30,
+          maxOnSiteDays,
+          rrDays,
+          useOtwDay,
+          useOsDay,
+          fixedOffWeekdays,
+          hasWeeklyRotation: weeklyPlan.length > 0,
+          shiftCode: shift?.code ?? emp.defaultShiftLabel ?? null,
+          days: dayCells,
         };
+      })
+      .filter((row) =>
+        params.scheduleCategory && params.scheduleCategory !== 'ALL'
+          ? row.scheduleCategory === params.scheduleCategory
+          : true,
+      )
+      .sort((a, b) => {
+        const ga = GROUP_ORDER[a.rosterGroup] ?? 9;
+        const gb = GROUP_ORDER[b.rosterGroup] ?? 9;
+        if (ga !== gb) return ga - gb;
+        return a.employeeCode.localeCompare(b.employeeCode);
       });
 
+    // Compute Daily Manpower Coverage Matrix (Day Shift & Night Shift: SPV, FM, NST, KIMPER, PENGAWAS)
+    let coverageAlertsCount = 0;
+    const coverage: RosterDailyCoverageDto[] = dates.map((dateStr, idx) => {
+      const dow = new Date(`${dateStr}T00:00:00.000Z`).getUTCDay();
+      const isWeekend = dow === 0 || dow === 6;
+
+      const dayShift = { total: 0, spv: 0, fm: 0, nst: 0, office: 0, kimper: 0, lsCount: 0 };
+      const nightShift = { total: 0, spv: 0, fm: 0, nst: 0, kimper: 0, pengawas: 0 };
+
+      for (const row of rows) {
+        const cell = row.days[idx];
+        if (!cell) continue;
+
+        if (cell.dayType === 'WORK' || cell.dayType === 'LS') {
+          dayShift.total += 1;
+          if (cell.dayType === 'LS') dayShift.lsCount += 1;
+          if (row.rosterGroup === SharedRosterPositionGroup.SPV) dayShift.spv += 1;
+          else if (row.rosterGroup === SharedRosterPositionGroup.FM) dayShift.fm += 1;
+          else if (row.rosterGroup === SharedRosterPositionGroup.NST) dayShift.nst += 1;
+          else dayShift.office += 1;
+          if (row.hasValidKimper) dayShift.kimper += 1;
+        } else if (cell.dayType === 'NS') {
+          nightShift.total += 1;
+          if (row.rosterGroup === SharedRosterPositionGroup.SPV) {
+            nightShift.spv += 1;
+            nightShift.pengawas += 1;
+          } else if (row.rosterGroup === SharedRosterPositionGroup.FM) {
+            nightShift.fm += 1;
+            nightShift.pengawas += 1;
+          } else if (row.rosterGroup === SharedRosterPositionGroup.NST) {
+            nightShift.nst += 1;
+          }
+          if (row.hasValidKimper) nightShift.kimper += 1;
+        }
+      }
+
+      const alerts: string[] = [];
+      if (nightShift.total > 0 && nightShift.pengawas === 0) {
+        alerts.push('Night Shift: PENGAWAS = 0');
+      }
+      if (nightShift.total > 0 && nightShift.kimper === 0) {
+        alerts.push('Night Shift: KIMPER = 0');
+      }
+      if (dayShift.total > 0 && dayShift.spv + dayShift.fm === 0) {
+        alerts.push('Day Shift: PENGAWAS = 0');
+      }
+      if (dayShift.total > 0 && dayShift.kimper === 0) {
+        alerts.push('Day Shift: KIMPER = 0');
+      }
+      coverageAlertsCount += alerts.length;
+
       return {
-        employeeId: emp.id,
-        employeeCode: emp.employeeCode,
-        fullName: emp.fullName,
-        departmentName: emp.department?.name ?? null,
-        positionTitle: emp.position?.title ?? null,
-        patternCode: pattern?.code ?? null,
-        patternLabel: pattern
-          ? pattern.leaveCycleOffDays > 0
-            ? `${pattern.workDays}:${pattern.offDays} (Leave ${pattern.leaveCycleWorkDays}:${pattern.leaveCycleOffDays})`
-            : `${pattern.workDays}:${pattern.offDays}`
-          : emp.workPatternLabel || '5:2',
-        shiftCode: shift?.code ?? emp.defaultShiftLabel ?? null,
-        days: dayCells,
+        date: dateStr,
+        isWeekend,
+        dayShift,
+        nightShift,
+        alerts,
       };
     });
 
-    return { dates, rows };
+    return {
+      from: dates[0],
+      to: dates[dates.length - 1],
+      totalDays: dates.length,
+      period: activePeriod
+        ? {
+            id: activePeriod.id,
+            code: activePeriod.code,
+            name: activePeriod.name,
+            startDate: activePeriod.startDate.toISOString(),
+            endDate: activePeriod.endDate.toISOString(),
+            cutoffDay: activePeriod.cutoffDay,
+            isClosed: activePeriod.isClosed,
+            isDefault: activePeriod.isDefault,
+            notes: activePeriod.notes,
+          }
+        : null,
+      dates,
+      weeks,
+      rows,
+      coverage,
+      coverageAlertsCount,
+    };
   }
 
   // --- Leave Requests ---
@@ -462,14 +1415,14 @@ export class WorkforceService {
     return updated;
   }
 
-  // --- Attendance (Jam Masuk / Jam Pulang) ---
-  findAttendance(params: { from?: string; to?: string; employeeId?: string }) {
+  // --- Attendance (Jam Masuk / Jam Pulang & Foreman/SPV Verification) ---
+  async findAttendance(params: { from?: string; to?: string; employeeId?: string }) {
     const fromDate = params.from
       ? this.toUtcMidnight(params.from)
       : new Date(this.toUtcMidnight().getTime() - 14 * 86400_000);
     const toDate = params.to ? this.toUtcMidnight(params.to) : this.toUtcMidnight();
 
-    return this.prisma.attendanceLog.findMany({
+    const rows = await this.prisma.attendanceLog.findMany({
       where: {
         workDate: { gte: fromDate, lte: toDate },
         ...(params.employeeId ? { employeeId: params.employeeId } : {}),
@@ -484,9 +1437,15 @@ export class WorkforceService {
             position: { select: { title: true } },
           },
         },
+        verifiedBy: { select: { fullName: true } },
       },
       orderBy: [{ workDate: 'desc' }, { clockInAt: 'desc' }],
     });
+
+    return rows.map((r) => ({
+      ...r,
+      verifiedByName: r.verifiedBy?.fullName ?? null,
+    }));
   }
 
   async clockIn(dto: ClockActionDto, actor: AuthenticatedUser, ipAddress?: string) {
@@ -503,7 +1462,11 @@ export class WorkforceService {
 
     const now = new Date();
     const workDate = this.toUtcMidnight(now);
-    const shift = employee.rosterAssignment?.shiftTemplate;
+    const todayOverride = await this.prisma.employeeRosterOverride.findUnique({
+      where: { employeeId_workDate: { employeeId, workDate } },
+      include: { shiftTemplate: true },
+    });
+    const shift = todayOverride?.shiftTemplate ?? employee.rosterAssignment?.shiftTemplate;
     const schedStart = shift?.startTime ?? '07:00';
     const schedEnd = shift?.endTime ?? '16:00';
 
@@ -643,23 +1606,41 @@ export class WorkforceService {
   ) {
     const employee = await this.prisma.employee.findUnique({
       where: { id: dto.employeeId },
+      include: { rosterAssignment: { include: { shiftTemplate: true } } },
     });
     if (!employee) throw new NotFoundException('Employee not found');
 
     const workDate = this.toUtcMidnight(dto.workDate);
+    const shiftCode =
+      dto.shiftCode ||
+      employee.rosterAssignment?.shiftTemplate?.code ||
+      employee.defaultShiftLabel ||
+      null;
+    const matchedShift = shiftCode
+      ? await this.prisma.shiftTemplate.findUnique({ where: { code: shiftCode } })
+      : null;
+
     const clockInAt = dto.clockInAt ? new Date(dto.clockInAt) : null;
     const clockOutAt = dto.clockOutAt ? new Date(dto.clockOutAt) : null;
 
+    const breakMins = matchedShift?.breakMinutes ?? 60;
     let workedMinutes = dto.workedMinutes ?? 0;
-    if (!dto.workedMinutes && clockInAt && clockOutAt && clockOutAt > clockInAt) {
+    if (
+      (dto.workedMinutes === undefined || dto.workedMinutes === 0) &&
+      clockInAt &&
+      clockOutAt &&
+      clockOutAt > clockInAt
+    ) {
       const raw = Math.round((clockOutAt.getTime() - clockInAt.getTime()) / 60_000);
-      workedMinutes = raw > 180 ? raw - 60 : raw;
+      workedMinutes = raw > breakMins + 120 ? raw - breakMins : raw;
     }
 
     const record = await this.prisma.attendanceLog.upsert({
       where: { employeeId_workDate: { employeeId: dto.employeeId, workDate } },
       update: {
-        shiftCode: dto.shiftCode ?? employee.defaultShiftLabel ?? null,
+        shiftCode,
+        scheduledStart: matchedShift?.startTime ?? null,
+        scheduledEnd: matchedShift?.endTime ?? null,
         clockInAt,
         clockOutAt,
         status: dto.status,
@@ -667,11 +1648,22 @@ export class WorkforceService {
         workedMinutes,
         overtimeMinutes: dto.overtimeMinutes ?? Math.max(0, workedMinutes - 480),
         notes: dto.notes?.trim() || null,
+        ...(dto.verifyBySpv
+          ? {
+              isVerifiedBySpv: true,
+              verifiedById: actorId,
+              verifiedAt: new Date(),
+              verifiedWorkHours:
+                workedMinutes > 0 ? Math.round((workedMinutes / 60) * 2) / 2 : null,
+            }
+          : {}),
       },
       create: {
         employeeId: dto.employeeId,
         workDate,
-        shiftCode: dto.shiftCode ?? employee.defaultShiftLabel ?? null,
+        shiftCode,
+        scheduledStart: matchedShift?.startTime ?? null,
+        scheduledEnd: matchedShift?.endTime ?? null,
         clockInAt,
         clockOutAt,
         status: dto.status,
@@ -679,6 +1671,15 @@ export class WorkforceService {
         workedMinutes,
         overtimeMinutes: dto.overtimeMinutes ?? Math.max(0, workedMinutes - 480),
         notes: dto.notes?.trim() || null,
+        ...(dto.verifyBySpv
+          ? {
+              isVerifiedBySpv: true,
+              verifiedById: actorId,
+              verifiedAt: new Date(),
+              verifiedWorkHours:
+                workedMinutes > 0 ? Math.round((workedMinutes / 60) * 2) / 2 : null,
+            }
+          : {}),
       },
       include: {
         employee: {
@@ -702,11 +1703,90 @@ export class WorkforceService {
         type: 'MANUAL',
         employeeCode: employee.employeeCode,
         workDate: workDate.toISOString().slice(0, 10),
+        shiftCode: record.shiftCode,
+        clockInAt: record.clockInAt?.toISOString() ?? null,
+        clockOutAt: record.clockOutAt?.toISOString() ?? null,
         status: record.status,
       },
       ipAddress,
     });
     return record;
+  }
+
+  async verifyAttendance(
+    attendanceId: string,
+    dto: VerifyAttendanceDto,
+    actor: AuthenticatedUser,
+    ipAddress?: string,
+  ) {
+    const existing = await this.prisma.attendanceLog.findUnique({
+      where: { id: attendanceId },
+      include: { employee: { select: { employeeCode: true, fullName: true } } },
+    });
+    if (!existing) throw new NotFoundException('Attendance log not found');
+
+    const cleanNote =
+      typeof dto.verificationNote === 'string' && dto.verificationNote.trim()
+        ? dto.verificationNote.trim()
+        : null;
+
+    const updated = await this.prisma.attendanceLog.update({
+      where: { id: attendanceId },
+      data: {
+        isVerifiedBySpv: dto.verified,
+        verifiedById: dto.verified ? actor.id : null,
+        verifiedAt: dto.verified ? new Date() : null,
+        verifiedWorkHours:
+          dto.verified && dto.verifiedWorkHours !== undefined
+            ? dto.verifiedWorkHours
+            : dto.verified
+              ? existing.verifiedWorkHours
+              : null,
+        verifiedOvertimeHrs:
+          dto.verified && dto.verifiedOvertimeHrs !== undefined
+            ? dto.verifiedOvertimeHrs
+            : dto.verified
+              ? existing.verifiedOvertimeHrs
+              : null,
+        verificationNote: dto.verified ? cleanNote : null,
+        ...(dto.verified && dto.verifiedWorkHours !== undefined && dto.verifiedWorkHours !== null
+          ? { workedMinutes: Math.round(dto.verifiedWorkHours * 60) }
+          : {}),
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            employeeCode: true,
+            fullName: true,
+            department: { select: { name: true } },
+            position: { select: { title: true } },
+          },
+        },
+        verifiedBy: { select: { fullName: true } },
+      },
+    });
+
+    await this.audit.record({
+      action: AuditAction.ATTENDANCE_LOGGED,
+      entityType: 'AttendanceLog',
+      entityId: updated.id,
+      actorId: actor.id,
+      metadata: {
+        type: dto.verified ? 'SPV_VERIFIED' : 'SPV_UNVERIFIED',
+        employeeCode: existing.employee.employeeCode,
+        workDate: existing.workDate.toISOString().slice(0, 10),
+        verifiedWorkHours: updated.verifiedWorkHours,
+        verifiedOvertimeHrs: updated.verifiedOvertimeHrs,
+        verificationNote: updated.verificationNote,
+      },
+      ipAddress,
+    });
+
+    return {
+      ...updated,
+      verifiedByName: updated.verifiedBy?.fullName ?? null,
+    };
   }
 
   // --- On-Call Schedules & Callouts ---

@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -17,16 +18,21 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import {
   AssignRosterDto,
+  BulkRosterOverrideDto,
   ClockActionDto,
   CreateLeaveRequestDto,
   CreateOnCallCalloutDto,
   CreateOnCallScheduleDto,
+  CreateRosterPeriodDto,
   CreateShiftTemplateDto,
   CreateTrainingCatalogDto,
   CreateWorkCyclePatternDto,
   DecideLeaveRequestDto,
   ManualAttendanceDto,
   RecordTrainingDto,
+  ToggleKimperDto,
+  UpdateShiftTemplateDto,
+  VerifyAttendanceDto,
 } from './dto/workforce.dto';
 import { WorkforceService } from './workforce.service';
 
@@ -53,6 +59,29 @@ export class WorkforceController {
     return this.workforceService.createShift(dto, actor.id, ip);
   }
 
+  @Patch('shifts/:id')
+  @Permissions(PERMISSIONS.WORKFORCE_WRITE)
+  updateShift(
+    @Param('id') id: string,
+    @Body() dto: UpdateShiftTemplateDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.workforceService.updateShift(id, dto, actor.id, ip);
+  }
+
+  @Delete('shifts/:id')
+  @Permissions(PERMISSIONS.WORKFORCE_WRITE)
+  deactivateShift(
+    @Param('id') id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.workforceService.deactivateShift(id, actor.id, ip);
+  }
+
   @Get('patterns')
   @Permissions(PERMISSIONS.WORKFORCE_READ)
   findPatterns() {
@@ -70,19 +99,43 @@ export class WorkforceController {
     return this.workforceService.createPattern(dto, actor.id, ip);
   }
 
-  // --- Roster Calendar & Assignments ---
+  // --- Custom Closing / Cutoff Periods (Periode Tutup Buku) ---
+  @Get('periods')
+  @Permissions(PERMISSIONS.WORKFORCE_READ)
+  findPeriods() {
+    return this.workforceService.findPeriods();
+  }
+
+  @Post('periods')
+  @Permissions(PERMISSIONS.WORKFORCE_WRITE)
+  createPeriod(
+    @Body() dto: CreateRosterPeriodDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.workforceService.createPeriod(dto, actor.id, ip);
+  }
+
+  // --- Roster Calendar, Assignments & Per-Day/Week Overrides ---
   @Get('roster')
   @Permissions(PERMISSIONS.WORKFORCE_READ)
   getRoster(
+    @Query('periodId') periodId?: string,
     @Query('from') from?: string,
+    @Query('to') to?: string,
     @Query('days') days?: string,
     @Query('departmentId') departmentId?: string,
+    @Query('scheduleCategory') scheduleCategory?: string,
   ) {
     const parsedDays = days ? Number.parseInt(days, 10) : 14;
     return this.workforceService.getRosterCalendar({
+      periodId,
       from,
+      to,
       days: Number.isNaN(parsedDays) ? 14 : parsedDays,
       departmentId,
+      scheduleCategory,
     });
   }
 
@@ -95,6 +148,28 @@ export class WorkforceController {
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
     return this.workforceService.assignRoster(dto, actor.id, ip);
+  }
+
+  @Post('roster/overrides/bulk')
+  @Permissions(PERMISSIONS.WORKFORCE_WRITE)
+  bulkUpsertOverrides(
+    @Body() dto: BulkRosterOverrideDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.workforceService.bulkUpsertOverrides(dto, actor.id, ip);
+  }
+
+  @Post('kimper/toggle')
+  @Permissions(PERMISSIONS.WORKFORCE_WRITE)
+  toggleKimper(
+    @Body() dto: ToggleKimperDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.workforceService.toggleKimper(dto, actor.id, ip);
   }
 
   // --- Leave Requests ---
@@ -169,6 +244,18 @@ export class WorkforceController {
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
     return this.workforceService.recordManualAttendance(dto, actor.id, ip);
+  }
+
+  @Post('attendance/:id/verify')
+  @Permissions(PERMISSIONS.WORKFORCE_WRITE)
+  verifyAttendance(
+    @Param('id') id: string,
+    @Body() dto: VerifyAttendanceDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.workforceService.verifyAttendance(id, dto, actor, ip);
   }
 
   // --- On-Call & Callouts ---

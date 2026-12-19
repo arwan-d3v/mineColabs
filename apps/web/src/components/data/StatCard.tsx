@@ -3,6 +3,7 @@
 import React from 'react';
 import { LucideIcon } from 'lucide-react';
 import { ClayCard } from '@/components/ui/Surface';
+import { useDevice } from '@/lib/device-context';
 
 export type StatTone = 'info' | 'warning' | 'critical' | 'success' | 'neutral';
 
@@ -37,27 +38,43 @@ export function StatCard({
   icon: Icon,
   tone = 'info',
 }: StatCardProps) {
+  const { isMobileLayout } = useDevice();
+
   return (
-    <ClayCard className="p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-mc-text-secondary">
+    <ClayCard className={`min-w-0 overflow-hidden ${isMobileLayout ? 'p-3' : 'p-4'}`}>
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div
+            className={`break-words font-semibold uppercase tracking-wide text-mc-text-secondary ${
+              isMobileLayout ? 'text-[10px] leading-tight' : 'text-xs'
+            }`}
+          >
             {label}
           </div>
           <div
-            className={`mt-2 text-[28px] font-bold leading-none tabular-nums ${TONE_VALUE_STYLES[tone]}`}
+            className={`mt-1.5 truncate font-bold leading-none tabular-nums ${
+              isMobileLayout ? 'text-[22px]' : 'text-[28px]'
+            } ${TONE_VALUE_STYLES[tone]}`}
           >
             {value}
           </div>
           {sublabel && (
-            <div className="mt-1.5 text-xs text-mc-text-secondary">{sublabel}</div>
+            <div
+              className={`mt-1.5 break-words text-mc-text-secondary ${
+                isMobileLayout ? 'text-[10px] leading-snug' : 'text-xs'
+              }`}
+            >
+              {sublabel}
+            </div>
           )}
         </div>
         <div
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-ctrl border ${TONE_ICON_STYLES[tone]}`}
+          className={`flex shrink-0 items-center justify-center rounded-ctrl border ${
+            isMobileLayout ? 'h-7 w-7' : 'h-9 w-9'
+          } ${TONE_ICON_STYLES[tone]}`}
           aria-hidden="true"
         >
-          <Icon className="h-4 w-4" />
+          <Icon className={isMobileLayout ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
         </div>
       </div>
     </ClayCard>

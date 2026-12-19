@@ -1,7 +1,10 @@
+import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -11,8 +14,16 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
-import { AttendanceStatus, LeaveStatus, LeaveType, TrainingCategory } from '@prisma/client';
+import {
+  AttendanceStatus,
+  LeaveStatus,
+  LeaveType,
+  RosterPositionGroup,
+  ScheduleCategory,
+  TrainingCategory,
+} from '@prisma/client';
 
 export class CreateShiftTemplateDto {
   @IsString()
@@ -44,6 +55,58 @@ export class CreateShiftTemplateDto {
   isOvernight?: boolean;
 }
 
+export class UpdateShiftTemplateDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/)
+  startTime?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/)
+  endTime?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(240)
+  breakMinutes?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isOvernight?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class WeeklyShiftSlotInputDto {
+  @IsInt()
+  @Min(1)
+  @Max(52)
+  weekIndex!: number;
+
+  @IsIn(['WORK', 'OFF', 'ROSTER_LEAVE'])
+  dayType!: 'WORK' | 'OFF' | 'ROSTER_LEAVE';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  shiftCode?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  label?: string;
+}
+
 export class CreateWorkCyclePatternDto {
   @IsString()
   @MinLength(2)
@@ -54,6 +117,16 @@ export class CreateWorkCyclePatternDto {
   @MinLength(2)
   @MaxLength(120)
   name!: string;
+
+  @IsOptional()
+  @IsEnum(ScheduleCategory)
+  scheduleCategory?: ScheduleCategory;
+
+  @IsOptional()
+  @IsInt()
+  @Min(7)
+  @Max(365)
+  periodDays?: number;
 
   @IsInt()
   @Min(1)
@@ -78,6 +151,19 @@ export class CreateWorkCyclePatternDto {
   leaveCycleOffDays?: number;
 
   @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => WeeklyShiftSlotInputDto)
+  weeklyShiftPlan?: WeeklyShiftSlotInputDto[];
+
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  officeWorkWeekdays?: number[];
+
+  @IsOptional()
   @IsBoolean()
   isCustom?: boolean;
 
@@ -85,6 +171,88 @@ export class CreateWorkCyclePatternDto {
   @IsString()
   @MaxLength(240)
   description?: string;
+}
+
+export class CreateRosterPeriodDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(36)
+  code!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  name!: string;
+
+  @IsDateString()
+  startDate!: string;
+
+  @IsDateString()
+  endDate!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  cutoffDay?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isDefault?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string;
+}
+
+export class BulkRosterOverrideDto {
+  @IsString()
+  employeeId!: string;
+
+  @IsArray()
+  @IsDateString({}, { each: true })
+  dates!: string[];
+
+  @IsOptional()
+  @IsIn(['WORK', 'NS', 'LS', 'OFF', 'OTW', 'ROSTER_LEAVE', 'OS'])
+  dayType?: 'WORK' | 'NS' | 'LS' | 'OFF' | 'OTW' | 'ROSTER_LEAVE' | 'OS';
+
+  @IsOptional()
+  @IsString()
+  shiftTemplateId?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  respectFixedOff?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  clear?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  notes?: string;
+}
+
+export class ToggleKimperDto {
+  @IsString()
+  employeeId!: string;
+
+  @IsBoolean()
+  active!: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  certificateNo?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  validityMonths?: number;
 }
 
 export class AssignRosterDto {
@@ -112,6 +280,43 @@ export class AssignRosterDto {
   @Min(0)
   @Max(60)
   annualLeaveQuota?: number;
+
+  @IsOptional()
+  @IsEnum(RosterPositionGroup)
+  rosterGroup?: RosterPositionGroup;
+
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  fixedOffWeekdays?: number[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(7)
+  @Max(180)
+  maxOnSiteDays?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  rrDays?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  useOtwDay?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  useOsDay?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(180)
+  initialDayCounter?: number;
 }
 
 export class CreateLeaveRequestDto {
@@ -204,6 +409,32 @@ export class ManualAttendanceDto {
   @IsString()
   @MaxLength(300)
   notes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  verifyBySpv?: boolean;
+}
+
+export class VerifyAttendanceDto {
+  @IsBoolean()
+  verified!: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(24)
+  verifiedWorkHours?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(24)
+  verifiedOvertimeHrs?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  verificationNote?: string | null;
 }
 
 export class CreateOnCallScheduleDto {

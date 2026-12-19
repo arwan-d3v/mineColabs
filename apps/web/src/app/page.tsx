@@ -45,6 +45,8 @@ import {
 import { GlassModal, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useDevice } from '@/lib/device-context';
+import { useI18n } from '@/lib/i18n-context';
 import { createRealtimeSocket } from '@/lib/socket';
 
 type ViewMode = 'outstanding' | 'queue' | 'hold' | 'pending' | 'all';
@@ -75,6 +77,8 @@ const PRIORITY_WEIGHT: Record<TicketPriority, number> = {
 
 export default function DashboardPage() {
   const { user, isLoading, hasPermission } = useAuth();
+  const { isMobileLayout } = useDevice();
+  const { t } = useI18n();
   const router = useRouter();
 
   const [tickets, setTickets] = useState<TicketDto[]>([]);
@@ -258,20 +262,35 @@ export default function DashboardPage() {
 
   return (
     <AppShell liveConnected={liveConnected} breadcrumb="FMS Work Orders">
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="text-[28px] font-bold leading-tight tracking-tight text-mc-text">
+      <div
+        className={`mb-5 flex flex-col justify-between gap-3 ${
+          isMobileLayout ? '' : 'sm:flex-row sm:items-end'
+        }`}
+      >
+        <div className="min-w-0">
+          <h1
+            className={`font-bold leading-tight tracking-tight text-mc-text ${
+              isMobileLayout ? 'text-xl' : 'text-[28px]'
+            }`}
+          >
             Work Order &amp; Job Queue Control
           </h1>
-          <p className="mt-1 text-sm text-mc-text-secondary">
-            Priority job queueing, outstanding backlog, hold tracking (Waiting Parts &amp; Permit), and supervisor approvals
+          <p className="mt-1 text-xs leading-relaxed text-mc-text-secondary sm:text-sm">
+            {t(
+              'Antrean pekerjaan prioritas, backlog aktif (outstanding), pemantauan hold (menunggu part & izin PTW), dan persetujuan supervisor.',
+              'Priority job queueing, outstanding backlog, hold tracking (Waiting Parts & Permit), and supervisor approvals.',
+            )}
           </p>
         </div>
 
         {canCreateTickets && (
-          <Button variant="primary" onClick={() => setShowCreateModal(true)}>
+          <Button
+            variant="primary"
+            onClick={() => setShowCreateModal(true)}
+            className={isMobileLayout ? 'w-full' : ''}
+          >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>New Work Order</span>
+            <span>{t('Buat Work Order Baru', 'New Work Order')}</span>
           </Button>
         )}
       </div>
