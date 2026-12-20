@@ -4,6 +4,12 @@ const API_BASE =
 const ACCESS_TOKEN_KEY = 'mc_access_token';
 const REFRESH_TOKEN_KEY = 'mc_refresh_token';
 
+export const AUTH_EXPIRED_EVENT = 'mc:auth-expired';
+
+// Single-flight promise lock prevents parallel 401 calls from triggering
+// refresh-token reuse detection and force-logging out the user.
+let inflightRefresh: Promise<string | null> | null = null;
+
 export function getAccessToken(): string | null {
   if (typeof window === 'undefined') return null;
   return localStorage.getItem(ACCESS_TOKEN_KEY);
@@ -26,24 +32,50 @@ export function clearTokens() {
   localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
-async function tryRefreshTokens(): Promise<string | null> {
+function notifyAuthExpired() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+  }
+}
+
+async function performRefreshTokens(): Promise<string | null> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) return null;
 
-  const res = await fetch(`${API_BASE}/api/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
-  });
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
 
-  if (!res.ok) {
-    clearTokens();
+    if (!res.ok) {
+      clearTokens();
+      notifyAuthExpired();
+      return null;
+    }
+
+    const data = await res.json();
+    if (!data?.accessToken || !data?.refreshToken) {
+      clearTokens();
+      notifyAuthExpired();
+      return null;
+    }
+
+    setTokens(data.accessToken, data.refreshToken);
+    return data.accessToken;
+  } catch {
     return null;
   }
+}
 
-  const data = await res.json();
-  setTokens(data.accessToken, data.refreshToken);
-  return data.accessToken;
+async function tryRefreshTokens(): Promise<string | null> {
+  if (!inflightRefresh) {
+    inflightRefresh = performRefreshTokens().finally(() => {
+      inflightRefresh = null;
+    });
+  }
+  return inflightRefresh;
 }
 
 export async function apiFetch<T>(

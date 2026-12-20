@@ -79,6 +79,8 @@ enum AuditAction {
   USER_LOGIN
   USER_CREATED
   USER_ROLE_CHANGED
+  USER_PROFILE_UPDATED
+  USER_PASSWORD_CHANGED
   ROLE_PERMISSIONS_UPDATED
   ORG_ENTITY_CREATED
   ORG_ENTITY_UPDATED
@@ -402,6 +404,7 @@ model User {
   id           String         @id @default(cuid())
   email        String         @unique
   fullName     String
+  avatarUrl    String?
   passwordHash String
   role         RoleCode       @default(TECHNICIAN)
   roleId       String?

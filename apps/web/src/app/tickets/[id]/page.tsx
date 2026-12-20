@@ -54,12 +54,14 @@ import {
 import { ClayCard, GlassModal, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useFeedback } from '@/lib/feedback-context';
 import { createRealtimeSocket } from '@/lib/socket';
 
 export default function TicketDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { user, isLoading, hasPermission } = useAuth();
+  const { confirm, toast } = useFeedback();
 
   const [ticket, setTicket] = useState<TicketDto | null>(null);
   const [users, setUsers] = useState<UserSummary[]>([]);
@@ -281,12 +283,25 @@ export default function TicketDetailPage() {
 
   const handleDeleteMaterial = async (materialRowId: string) => {
     if (!ticket) return;
+    const ok = await confirm({
+      tone: 'danger',
+      title: 'Hapus Item Material?',
+      description: 'Baris material / spare part ini akan dihapus dari Work Order.',
+      confirmLabel: 'Ya, Hapus Material',
+    });
+    if (!ok) return;
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/tickets/${ticket.id}/materials/${materialRowId}`, {
         method: 'DELETE',
       });
       await loadData();
+      toast({ tone: 'info', title: 'Material Dihapus' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete material';
+      setError(msg);
+      toast({ tone: 'danger', title: 'Gagal Menghapus Material', description: msg });
     } finally {
       setBusy(false);
     }
@@ -320,12 +335,25 @@ export default function TicketDetailPage() {
 
   const handleDeleteManpower = async (manpowerId: string) => {
     if (!ticket) return;
+    const ok = await confirm({
+      tone: 'danger',
+      title: 'Hapus Catatan Manpower?',
+      description: 'Entri teknisi & man-hours ini akan dihapus dari Work Order.',
+      confirmLabel: 'Ya, Hapus Manpower',
+    });
+    if (!ok) return;
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/tickets/${ticket.id}/manpower/${manpowerId}`, {
         method: 'DELETE',
       });
       await loadData();
+      toast({ tone: 'info', title: 'Manpower Dihapus' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete manpower';
+      setError(msg);
+      toast({ tone: 'danger', title: 'Gagal Menghapus Manpower', description: msg });
     } finally {
       setBusy(false);
     }
@@ -360,12 +388,25 @@ export default function TicketDetailPage() {
 
   const handleDeleteWorkDone = async (workDoneId: string) => {
     if (!ticket) return;
+    const ok = await confirm({
+      tone: 'danger',
+      title: 'Hapus Log Pekerjaan (Work Done)?',
+      description: 'Catatan langkah perbaikan ini akan dihapus dari Work Order.',
+      confirmLabel: 'Ya, Hapus Log',
+    });
+    if (!ok) return;
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/tickets/${ticket.id}/work-done/${workDoneId}`, {
         method: 'DELETE',
       });
       await loadData();
+      toast({ tone: 'info', title: 'Log Work Done Dihapus' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete work done entry';
+      setError(msg);
+      toast({ tone: 'danger', title: 'Gagal Menghapus Log', description: msg });
     } finally {
       setBusy(false);
     }

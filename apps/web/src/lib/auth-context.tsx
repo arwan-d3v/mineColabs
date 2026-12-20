@@ -2,7 +2,14 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { RoleCode, UserSummary } from '@minecolabs/shared';
-import { apiFetch, clearTokens, getAccessToken, getRefreshToken, setTokens } from './api';
+import {
+  apiFetch,
+  AUTH_EXPIRED_EVENT,
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  setTokens,
+} from './api';
 
 interface AuthContextValue {
   user: UserSummary | null;
@@ -10,6 +17,7 @@ interface AuthContextValue {
   hasPermission: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<UserSummary>;
   logout: () => Promise<void>;
+  refreshMe: () => Promise<UserSummary | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -18,6 +26,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const refreshMe = useCallback(async (): Promise<UserSummary | null> => {
+    const token = getAccessToken();
+    if (!token) {
+      setUser(null);
+      return null;
+    }
+    try {
+      const me = await apiFetch<UserSummary>('/auth/me');
+      setUser(me);
+      return me;
+    } catch {
+      clearTokens();
+      setUser(null);
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     const token = getAccessToken();
     if (!token) {
@@ -25,13 +50,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    apiFetch<UserSummary>('/auth/me')
-      .then((me) => setUser(me))
-      .catch(() => {
-        clearTokens();
-        setUser(null);
-      })
-      .finally(() => setIsLoading(false));
+    refreshMe().finally(() => setIsLoading(false));
+  }, [refreshMe]);
+
+  // Immediately clear stale auth state if single-flight token refresh fails
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onExpired = () => {
+      setUser(null);
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
   }, []);
 
   const hasPermission = useCallback(
@@ -79,7 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, hasPermission, login, logout }}>
+    <AuthContext.Provider value={{ user, isLoading, hasPermission, login, logout, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );

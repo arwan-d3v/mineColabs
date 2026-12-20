@@ -231,6 +231,7 @@ export interface UserSummary {
   id: string;
   email: string;
   fullName: string;
+  avatarUrl?: string | null;
   role: RoleCode;
   isActive?: boolean;
   permissions?: string[];
@@ -239,6 +240,32 @@ export interface UserSummary {
     employeeCode: string;
     positionTitle?: string | null;
     departmentName?: string | null;
+  } | null;
+}
+
+export interface MyProfileDto {
+  id: string;
+  email: string;
+  fullName: string;
+  avatarUrl: string | null;
+  role: RoleCode;
+  createdAt: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    nickname: string | null;
+    phone: string | null;
+    emergencyContactName: string | null;
+    emergencyContactPhone: string | null;
+    employmentType: EmploymentType;
+    employmentStatus: EmploymentStatus;
+    hireDate: string | null;
+    workPatternLabel: string | null;
+    defaultShiftLabel: string | null;
+    siteName: string | null;
+    departmentName: string | null;
+    sectionName: string | null;
+    positionTitle: string | null;
   } | null;
 }
 
@@ -1672,4 +1699,16 @@ export function formatIdr(amount: number, decimals = 0): string {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(num);
+}
+
+/**
+ * Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) and quote CSV cells safely.
+ */
+export function escapeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
 }

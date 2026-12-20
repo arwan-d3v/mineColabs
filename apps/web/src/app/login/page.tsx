@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Globe, Shield } from 'lucide-react';
+import { Eye, EyeOff, Globe, Shield } from 'lucide-react';
 import { PERMISSIONS, RoleCode } from '@minecolabs/shared';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/Button';
@@ -28,6 +28,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState(IS_DEV ? 'superadmin@minecolabs.local' : '');
   const [password, setPassword] = useState(IS_DEV ? 'ChangeMe123!' : '');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -98,15 +99,32 @@ export default function LoginPage() {
 
             <div>
               <FieldLabel htmlFor="login-password">Password</FieldLabel>
-              <TextInput
-                id="login-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                autoComplete="current-password"
-              />
+              <div className="relative">
+                <TextInput
+                  id="login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter password"
+                  autoComplete="current-password"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-ctrl p-1.5 text-mc-text-secondary transition hover:bg-mc-secondary hover:text-mc-text"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </div>
 
             {error && (

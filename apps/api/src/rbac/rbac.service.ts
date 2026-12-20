@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { AuditAction, RoleCode } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service';
 export class RbacService {
   constructor(
     private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => AuditService))
     private readonly audit: AuditService,
   ) {}
 

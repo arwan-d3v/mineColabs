@@ -17,9 +17,13 @@ import { SelectInput } from '@/components/ui/FormControls';
 import { ClayCard, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useFeedback } from '@/lib/feedback-context';
+import { useI18n } from '@/lib/i18n-context';
 
 export default function RbacAdminPage() {
   const { user, isLoading, hasPermission } = useAuth();
+  const { confirm, runWithProgress, toast } = useFeedback();
+  const { t } = useI18n();
   const router = useRouter();
 
   const canReadRbac = hasPermission(PERMISSIONS.RBAC_READ);
@@ -101,16 +105,30 @@ export default function RbacAdminPage() {
   };
 
   const saveRolePermissions = async (roleCode: RoleCode) => {
+    const perms = Array.from(draftPerms[roleCode] ?? []);
+    const ok = await confirm({
+      tone: 'warning',
+      title: t('Simpan Perubahan Hak Akses Role?', 'Save Role Permission Changes?'),
+      description: t(
+        `Hak akses untuk role ${ROLE_META[roleCode].label} akan langsung diperbarui (${perms.length} permissions).`,
+        `Permissions for ${ROLE_META[roleCode].label} will be updated immediately (${perms.length} permissions).`,
+      ),
+      confirmLabel: t('Ya, Simpan Hak Akses', 'Yes, Save Permissions'),
+    });
+    if (!ok) return;
+
     setSavingRole(roleCode);
     setError(null);
     setMessage(null);
     try {
-      const perms = Array.from(draftPerms[roleCode] ?? []);
-      const updated = await apiFetch<RbacMatrixDto>(
-        `/rbac/roles/${roleCode}/permissions`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({ permissions: perms }),
+      const updated = await runWithProgress(
+        t(`Menyimpan izin ${ROLE_META[roleCode].label}…`, `Saving ${ROLE_META[roleCode].label} permissions…`),
+        async (setStep) => {
+          setStep(55);
+          return apiFetch<RbacMatrixDto>(`/rbac/roles/${roleCode}/permissions`, {
+            method: 'PUT',
+            body: JSON.stringify({ permissions: perms }),
+          });
         },
       );
       setMatrix(updated);
@@ -119,9 +137,13 @@ export default function RbacAdminPage() {
         next.delete(roleCode);
         return next;
       });
-      setMessage(`Updated permissions for ${ROLE_META[roleCode].label}.`);
+      const msg = `Updated permissions for ${ROLE_META[roleCode].label}.`;
+      setMessage(msg);
+      toast({ tone: 'success', title: t('Hak Akses Diperbarui', 'Permissions Updated'), description: msg });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save permissions');
+      const msg = err instanceof Error ? err.message : 'Failed to save permissions';
+      setError(msg);
+      toast({ tone: 'danger', title: t('Gagal Menyimpan Izin', 'Save Failed'), description: msg });
     } finally {
       setSavingRole(null);
     }
@@ -132,18 +154,51 @@ export default function RbacAdminPage() {
     newRole: RoleCode,
     isActive: boolean,
   ) => {
+    const roleChanged = newRole !== targetUser.role;
+    const statusChanged = isActive !== (targetUser.isActive ?? true);
+    const ok = await confirm({
+      tone: !isActive ? 'danger' : 'warning',
+      title: statusChanged
+        ? isActive
+          ? t('Aktifkan Kembali Akun?', 'Reactivate Account?')
+          : t('Nonaktifkan Akun Pengguna?', 'Disable User Account?')
+        : t('Ubah Role RBAC Pengguna?', 'Change User RBAC Role?'),
+      description: t(
+        `Perubahan pada akun ${targetUser.fullName} (${targetUser.email}) akan otomatis mencabut sesi login lama dan memutus koneksi real-time akun tersebut.`,
+        `Updating ${targetUser.fullName} (${targetUser.email}) will immediately revoke active refresh tokens and disconnect live sockets for security.`,
+      ),
+      details: [
+        ...(roleChanged ? [`Role: ${ROLE_META[targetUser.role].label} → ${ROLE_META[newRole].label}`] : []),
+        ...(statusChanged ? [`Status: ${isActive ? 'Disabled → Active' : 'Active → Disabled'}`] : []),
+      ],
+      confirmLabel: !isActive
+        ? t('Ya, Nonaktifkan Akun', 'Yes, Disable Account')
+        : t('Ya, Terapkan Perubahan', 'Yes, Apply Change'),
+    });
+    if (!ok) return;
+
     setBusyUserId(targetUser.id);
     setError(null);
     setMessage(null);
     try {
-      await apiFetch(`/users/${targetUser.id}/role`, {
-        method: 'PATCH',
-        body: JSON.stringify({ role: newRole, isActive }),
-      });
+      await runWithProgress(
+        t('Memperbarui akun & sesi keamanan…', 'Updating account & security sessions…'),
+        async (setStep) => {
+          setStep(55);
+          await apiFetch(`/users/${targetUser.id}/role`, {
+            method: 'PATCH',
+            body: JSON.stringify({ role: newRole, isActive }),
+          });
+        },
+      );
       await loadData();
-      setMessage(`Updated account ${targetUser.email}.`);
+      const msg = `Updated account ${targetUser.email}.`;
+      setMessage(msg);
+      toast({ tone: 'success', title: t('Akun Diperbarui', 'Account Updated'), description: msg });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update account');
+      const msg = err instanceof Error ? err.message : 'Failed to update account';
+      setError(msg);
+      toast({ tone: 'danger', title: t('Gagal Memperbarui Akun', 'Update Failed'), description: msg });
     } finally {
       setBusyUserId(null);
     }
@@ -403,7 +458,13 @@ export default function RbacAdminPage() {
                           {u.isActive ? 'Active' : 'Disabled'}
                         </button>
                       ) : (
-                        <span className="inline-flex items-center rounded-ctrl border border-status-success-border bg-status-success-bg px-2 py-0.5 text-[11px] font-semibold text-status-success">
+                        <span
+                          className={`inline-flex items-center rounded-ctrl border px-2 py-0.5 text-[11px] font-semibold ${
+                            u.isActive
+                              ? 'border-status-success-border bg-status-success-bg text-status-success'
+                              : 'border-status-critical-border bg-status-critical-bg text-status-critical'
+                          }`}
+                        >
                           {u.isActive ? 'Active' : 'Disabled'}
                         </span>
                       )}

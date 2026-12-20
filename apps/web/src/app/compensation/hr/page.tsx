@@ -24,6 +24,7 @@ import {
   CompensationChangeRequestDto,
   CompensationProfileDto,
   DepartmentDto,
+  escapeCsvCell,
   formatIdr,
   HrPayrollSummaryDto,
   HrPayrollSummaryRowDto,
@@ -481,10 +482,10 @@ export default function HrPayrollSummaryPage() {
     const lines = filteredRows.map((r) =>
       [
         r.employeeCode,
-        `"${r.fullName.replace(/"/g, '""')}"`,
-        `"${(r.departmentName || '-').replace(/"/g, '""')}"`,
-        `"${(r.positionTitle || '-').replace(/"/g, '""')}"`,
-        `"${r.gradeLabel.replace(/"/g, '""')}"`,
+        r.fullName,
+        r.departmentName || '-',
+        r.positionTitle || '-',
+        r.gradeLabel,
         r.ptkpStatus,
         r.isCampProvided ? 'Camp' : 'Non-Camp',
         r.isHrVerified ? 'HR Verified' : 'Self Input',
@@ -501,9 +502,11 @@ export default function HrPayrollSummaryPage() {
         r.pph21Amount,
         r.totalDeductions,
         r.netSalary,
-      ].join(','),
+      ]
+        .map(escapeCsvCell)
+        .join(','),
     );
-    const csv = [header.join(','), ...lines].join('\n');
+    const csv = [header.map(escapeCsvCell).join(','), ...lines].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

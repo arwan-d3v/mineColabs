@@ -7,6 +7,7 @@ import {
   KeyRound,
   Landmark,
   ShieldCheck,
+  UserCircle2,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -91,6 +92,13 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
           icon: Wallet,
           show: hasPermission(PERMISSIONS.PAYROLL_SELF),
         },
+        {
+          href: '/profile',
+          label: 'My Profile',
+          shortLabel: 'Profile',
+          icon: UserCircle2,
+          show: true,
+        },
       ],
     },
     {
@@ -127,4 +135,22 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
       items: group.items.filter((i) => i.show),
     }))
     .filter((group) => group.items.length > 0);
+}
+
+/**
+ * Longest-prefix route matcher so sibling/nested paths (e.g. /compensation vs /compensation/hr)
+ * never highlight two sidebar links at the same time.
+ */
+export function resolveActiveNavHref(pathname: string, items: NavItem[]): string | null {
+  let best: string | null = null;
+  for (const item of items) {
+    const matched =
+      item.href === '/'
+        ? pathname === '/'
+        : pathname === item.href || pathname.startsWith(`${item.href}/`);
+    if (matched && (!best || item.href.length > best.length)) {
+      best = item.href;
+    }
+  }
+  return best;
 }

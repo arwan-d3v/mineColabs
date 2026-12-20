@@ -47,6 +47,7 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api');
   app.use(helmet());
+  app.useBodyParser('json', { limit: '512kb' });
 
   const corsOrigins = parseCorsOrigins();
   app.enableCors({

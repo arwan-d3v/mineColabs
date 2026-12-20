@@ -17,10 +17,11 @@ import { useAuth } from '@/lib/auth-context';
 import { useDevice } from '@/lib/device-context';
 import { useI18n } from '@/lib/i18n-context';
 import { RoleBadge } from '@/components/operational/StatusBadges';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/Button';
-import { buildNavGroups } from './navConfig';
+import { buildNavGroups, resolveActiveNavHref } from './navConfig';
 import type { ShellViewProps } from './DesktopShell';
 
 export default function MobileShell({
@@ -44,9 +45,8 @@ export default function MobileShell({
   const navGroups = buildNavGroups(hasPermission);
   const allVisibleItems = navGroups.flatMap((g) => g.items);
   const primaryTabs = allVisibleItems.filter((i) => i.primaryMobile).slice(0, 4);
-  const currentItem = allVisibleItems.find((item) =>
-    item.href === '/' ? pathname === '/' : pathname.startsWith(item.href),
-  );
+  const activeNavHref = resolveActiveNavHref(pathname, allVisibleItems);
+  const currentItem = allVisibleItems.find((item) => item.href === activeNavHref);
   const activeLabel = breadcrumb || currentItem?.shortLabel || currentItem?.label || 'MineColabs';
 
   const shellTag =
@@ -125,6 +125,15 @@ export default function MobileShell({
             )}
 
             <ThemeToggle compact />
+            {user && (
+              <Link
+                href="/profile"
+                aria-label="My Profile"
+                className="shrink-0 rounded-full transition active:scale-95"
+              >
+                <UserAvatar fullName={user.fullName} avatarUrl={user.avatarUrl} size="xs" />
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -142,10 +151,7 @@ export default function MobileShell({
         <div className="glass-dock pointer-events-auto mx-auto grid max-w-xl grid-cols-5 items-center gap-1 rounded-[16px] p-1.5">
           {primaryTabs.map((item) => {
             const Icon = item.icon;
-            const active =
-              item.href === '/'
-                ? pathname === '/'
-                : pathname.startsWith(item.href);
+            const active = item.href === activeNavHref;
             return (
               <Link
                 key={item.href}
@@ -213,24 +219,35 @@ export default function MobileShell({
               {/* Operator Clay Card */}
               {user ? (
                 <div className="clay-card rounded-card p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-bold text-mc-text">
-                        {user.fullName}
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[11px] text-mc-text-secondary">
-                        {user.employee?.employeeCode
-                          ? `${user.employee.employeeCode} · `
-                          : ''}
-                        {user.email}
+                  <Link
+                    href="/profile"
+                    onClick={() => setMoreOpen(false)}
+                    className="flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <UserAvatar fullName={user.fullName} avatarUrl={user.avatarUrl} size="md" />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-mc-text">
+                          {user.fullName}
+                        </div>
+                        <div className="mt-0.5 truncate font-mono text-[11px] text-mc-text-secondary">
+                          {user.employee?.employeeCode
+                            ? `${user.employee.employeeCode} · `
+                            : ''}
+                          {user.email}
+                        </div>
                       </div>
                     </div>
                     <RoleBadge role={user.role} />
-                  </div>
+                  </Link>
                   <div className="mt-3 flex items-center justify-between gap-2 border-t border-mc-border pt-2.5">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-mc-text-secondary">
-                      Shell: {runtime.toUpperCase()} · Split Mobile
-                    </span>
+                    <Link
+                      href="/profile"
+                      onClick={() => setMoreOpen(false)}
+                      className="tactile-btn-secondary rounded-ctrl px-2.5 py-1 text-[11px] font-semibold text-mc-accent"
+                    >
+                      {t('Edit Profil & Foto', 'Edit Profile & Photo')}
+                    </Link>
                     <button
                       type="button"
                       onClick={handleLogout}
@@ -258,10 +275,7 @@ export default function MobileShell({
                   <div className="grid grid-cols-2 gap-2">
                     {group.items.map((item) => {
                       const Icon = item.icon;
-                      const active =
-                        item.href === '/'
-                          ? pathname === '/'
-                          : pathname.startsWith(item.href);
+                      const active = item.href === activeNavHref;
                       return (
                         <Link
                           key={item.href}

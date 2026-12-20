@@ -17,10 +17,11 @@ import { useAuth } from '@/lib/auth-context';
 import { useDevice } from '@/lib/device-context';
 import { useI18n } from '@/lib/i18n-context';
 import { RoleBadge } from '@/components/operational/StatusBadges';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/Button';
-import { buildNavGroups } from './navConfig';
+import { buildNavGroups, resolveActiveNavHref } from './navConfig';
 
 export interface ShellViewProps {
   children: React.ReactNode;
@@ -47,9 +48,8 @@ export default function DesktopShell({
 
   const navGroups = buildNavGroups(hasPermission);
   const allVisibleItems = navGroups.flatMap((g) => g.items);
-  const currentItem = allVisibleItems.find((item) =>
-    item.href === '/' ? pathname === '/' : pathname.startsWith(item.href),
-  );
+  const activeNavHref = resolveActiveNavHref(pathname, allVisibleItems);
+  const currentItem = allVisibleItems.find((item) => item.href === activeNavHref);
   const activeLabel = breadcrumb || currentItem?.label || 'MineColabs';
 
   const renderSidebarContent = (onNavigate?: () => void) => (
@@ -95,10 +95,7 @@ export default function DesktopShell({
             <div className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const active =
-                  item.href === '/'
-                    ? pathname === '/'
-                    : pathname.startsWith(item.href);
+                const active = item.href === activeNavHref;
                 return (
                   <Link
                     key={item.href}
@@ -125,16 +122,26 @@ export default function DesktopShell({
       <div className="border-t border-mc-border p-3">
         {user ? (
           <div className="rounded-card border border-mc-border bg-mc-secondary/60 p-3">
-            <div className="truncate text-xs font-semibold text-mc-text">
-              {user.fullName}
-            </div>
-            <div className="mt-0.5 truncate font-mono text-[11px] text-mc-text-secondary">
-              {user.employee?.employeeCode
-                ? `${user.employee.employeeCode} · `
-                : ''}
-              {user.email}
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
+            <Link
+              href="/profile"
+              onClick={onNavigate}
+              title={t('Buka & edit profil pribadi', 'Open & edit personal profile')}
+              className="group flex items-center gap-2.5 rounded-ctrl p-0.5 transition hover:bg-mc-surface/70"
+            >
+              <UserAvatar fullName={user.fullName} avatarUrl={user.avatarUrl} size="sm" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-semibold text-mc-text group-hover:text-mc-accent">
+                  {user.fullName}
+                </div>
+                <div className="mt-0.5 truncate font-mono text-[10.5px] text-mc-text-secondary">
+                  {user.employee?.employeeCode
+                    ? `${user.employee.employeeCode} · `
+                    : ''}
+                  {user.email}
+                </div>
+              </div>
+            </Link>
+            <div className="mt-2.5 flex items-center justify-between gap-2">
               <RoleBadge role={user.role} />
               <button
                 type="button"

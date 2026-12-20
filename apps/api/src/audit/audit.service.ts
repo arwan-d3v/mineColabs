@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { SOCKET_EVENTS } from '@minecolabs/shared';
 import { PrismaService } from '../prisma/prisma.service';
@@ -17,6 +17,7 @@ export interface RecordAuditParams {
 export class AuditService {
   constructor(
     private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => RealtimeGateway))
     private readonly realtime: RealtimeGateway,
   ) {}
 

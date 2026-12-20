@@ -1,4 +1,4 @@
-const CACHE_NAME = 'minecolabs-shell-v2';
+const CACHE_NAME = 'minecolabs-shell-v3';
 const SHELL_ASSETS = ['/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -26,12 +26,25 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never cache authenticated API calls or WebSocket upgrades
-  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/socket.io')) {
+  // Skip cross-origin calls (e.g. api.example.com, fonts) and authenticated API/WS paths
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api') ||
+    url.pathname.startsWith('/socket.io')
+  ) {
     return;
   }
 
   event.respondWith(
-    fetch(request).catch(() => caches.match(request)),
+    fetch(request).catch(async () => {
+      const cached = await caches.match(request);
+      return (
+        cached ||
+        new Response('Offline — MineColabs tidak dapat menjangkau server.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        })
+      );
+    }),
   );
 });

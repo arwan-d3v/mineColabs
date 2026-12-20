@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   DepartmentDto,
+  escapeCsvCell,
   KpiDashboardDto,
   PERMISSIONS,
 } from '@minecolabs/shared';
@@ -154,29 +155,31 @@ export default function KpiDashboardPage() {
       'Training Compliance %',
       'Performance Ratio Index %',
     ];
-    const rows = kpi.technicians.map((tech) => [
-      tech.employeeCode,
-      `"${tech.fullName}"`,
-      `"${tech.departmentName ?? ''}"`,
-      `"${tech.positionTitle ?? ''}"`,
-      `"${tech.workPattern ?? ''}"`,
-      tech.attendanceDays,
-      tech.scheduledWorkDays,
-      tech.attendanceRatioPct,
-      tech.punctualityPct,
-      tech.ticketsIssued,
-      tech.ticketsCompleted,
-      tech.completionRatePct,
-      tech.redoJobsCount,
-      tech.redoIndexPct,
-      tech.firstTimeFixRatePct,
-      tech.slaOnTimePct,
-      tech.loggedManHours,
-      tech.wrenchTimeUtilizationPct,
-      tech.trainingCompliancePct,
-      tech.performanceRatioIndex,
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const rows = kpi.technicians.map((tech) =>
+      [
+        tech.employeeCode,
+        tech.fullName,
+        tech.departmentName ?? '',
+        tech.positionTitle ?? '',
+        tech.workPattern ?? '',
+        tech.attendanceDays,
+        tech.scheduledWorkDays,
+        tech.attendanceRatioPct,
+        tech.punctualityPct,
+        tech.ticketsIssued,
+        tech.ticketsCompleted,
+        tech.completionRatePct,
+        tech.redoJobsCount,
+        tech.redoIndexPct,
+        tech.firstTimeFixRatePct,
+        tech.slaOnTimePct,
+        tech.loggedManHours,
+        tech.wrenchTimeUtilizationPct,
+        tech.trainingCompliancePct,
+        tech.performanceRatioIndex,
+      ].map(escapeCsvCell),
+    );
+    const csv = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

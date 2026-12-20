@@ -129,14 +129,18 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     label: null,
   });
 
-  // Frosted Glass Confirm Dialog state
+  // Frosted Glass Confirm Dialog state + queue (prevents concurrent confirm() calls from hanging!)
   const [confirmState, setConfirmState] = useState<{
     options: ConfirmOptions;
     resolve: (value: boolean) => void;
   } | null>(null);
+  const confirmQueueRef = useRef<
+    Array<{ options: ConfirmOptions; resolve: (value: boolean) => void }>
+  >([]);
 
   const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const finishTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const clearProgressTimers = useCallback(() => {
     if (progressTimerRef.current) {
@@ -150,7 +154,12 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const toast = useCallback(
@@ -165,9 +174,11 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
         durationMs,
       };
       setToasts((prev) => [...prev.slice(-3), item]);
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
+      const handle = setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((x) => x.id !== id));
       }, durationMs);
+      toastTimersRef.current.set(id, handle);
     },
     [],
   );
@@ -210,7 +221,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     finishTimeoutRef.current = setTimeout(() => {
       setProgress({ active: false, percent: 0, label: null });
     }, 340);
-  }, [clearProgressTimers]);
+  }, [clearProgressTimers, t]);
 
   const runWithProgress = useCallback(
     async <T,>(
@@ -239,28 +250,53 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
 
   const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
     return new Promise<boolean>((resolve) => {
-      setConfirmState({ options, resolve });
+      const entry = { options, resolve };
+      setConfirmState((prev) => {
+        if (!prev) return entry;
+        confirmQueueRef.current.push(entry);
+        return prev;
+      });
     });
   }, []);
 
   const settleConfirm = useCallback((accepted: boolean) => {
     setConfirmState((prev) => {
       if (prev) prev.resolve(accepted);
-      return null;
+      return confirmQueueRef.current.shift() ?? null;
     });
   }, []);
 
-  // Keyboard Escape handler for Frosted Confirm Dialog
+  // Coordinate Escape in capture phase + body scroll lock so underlying GlassModal never closes on Escape!
   useEffect(() => {
     if (!confirmState) return;
+    document.body.dataset.mcConfirmOpen = 'true';
+    const prevLocks = Number(document.body.dataset.mcScrollLocks || '0');
+    if (prevLocks === 0) {
+      document.body.dataset.mcPrevOverflow = document.body.style.overflow || '';
+      document.body.style.overflow = 'hidden';
+    }
+    document.body.dataset.mcScrollLocks = String(prevLocks + 1);
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopImmediatePropagation();
         settleConfirm(false);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      delete document.body.dataset.mcConfirmOpen;
+      const nextLocks = Math.max(0, Number(document.body.dataset.mcScrollLocks || '1') - 1);
+      if (nextLocks === 0) {
+        document.body.style.overflow = document.body.dataset.mcPrevOverflow || '';
+        delete document.body.dataset.mcScrollLocks;
+        delete document.body.dataset.mcPrevOverflow;
+      } else {
+        document.body.dataset.mcScrollLocks = String(nextLocks);
+      }
+    };
   }, [confirmState, settleConfirm]);
 
   // Smooth route transition progress pulse
@@ -312,8 +348,10 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
       clearProgressTimers();
+      toastTimersRef.current.forEach((handle) => clearTimeout(handle));
+      toastTimersRef.current.clear();
     };
-  }, [toast, clearProgressTimers]);
+  }, [toast, clearProgressTimers, t]);
 
   const ctxValue = useMemo<FeedbackContextValue>(
     () => ({
