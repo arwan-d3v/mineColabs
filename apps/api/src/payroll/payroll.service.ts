@@ -32,7 +32,9 @@ import {
   PayrollDataMode,
   PayrollStatementDto,
   PtkpStatus,
+  RosterCalendarResponseDto,
   RosterPositionGroup,
+  RosterRowDto,
   ScheduleCategory,
 } from '@minecolabs/shared';
 import { AuditService } from '../audit/audit.service';
@@ -262,6 +264,91 @@ export class PayrollService {
     return snap;
   }
 
+  private async getOrCreateProfilesBatch(
+    employees: Array<{
+      id: string;
+      employmentType?: string | null;
+      position?: { title: string } | null;
+    }>,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<Map<string, CompensationProfileDto>> {
+    const map = new Map<string, CompensationProfileDto>();
+    if (employees.length === 0) return map;
+
+    const employeeIds = Array.from(new Set(employees.map((e) => e.id)));
+    const existing = await db.employeeCompensationProfile.findMany({
+      where: { employeeId: { in: employeeIds } },
+    });
+    for (const row of existing) {
+      map.set(row.employeeId, this.mapProfile(row));
+    }
+
+    const missing = employees.filter((e) => !map.has(e.id));
+    if (missing.length > 0) {
+      await db.employeeCompensationProfile.createMany({
+        data: missing.map((emp) => {
+          const titleUpper = (emp.position?.title || '').toUpperCase();
+          const isStaff =
+            titleUpper.includes('SUPERVISOR') ||
+            titleUpper.includes('FOREMAN') ||
+            titleUpper.includes('ADMIN') ||
+            titleUpper.includes('DIRECTOR');
+          return {
+            employeeId: emp.id,
+            gradeLabel: isStaff ? 'Staff / S2A' : 'Non Staff / S1A',
+            contractType:
+              emp.employmentType === 'PERMANENT'
+                ? 'PKWTT - Permanent'
+                : 'PKWT - Kontrak 6 Bulan',
+            basicSalary: isStaff ? 7500000 : 4269700,
+          };
+        }),
+        skipDuplicates: true,
+      });
+
+      const created = await db.employeeCompensationProfile.findMany({
+        where: { employeeId: { in: missing.map((e) => e.id) } },
+      });
+      for (const row of created) {
+        map.set(row.employeeId, this.mapProfile(row));
+      }
+    }
+
+    return map;
+  }
+
+  private mapChangeRequestSync(
+    req: Prisma.CompensationChangeRequestGetPayload<{
+      include: {
+        employee: {
+          include: {
+            department: { select: { name: true } };
+            position: { select: { title: true } };
+          };
+        };
+      };
+    }>,
+    reviewerNameById: Map<string, string>,
+    currentProfile?: CompensationProfileDto,
+  ): CompensationChangeRequestDto {
+    return {
+      id: req.id,
+      employeeId: req.employeeId,
+      employeeCode: req.employee.employeeCode,
+      fullName: req.employee.fullName,
+      departmentName: req.employee.department?.name ?? null,
+      positionTitle: req.employee.position?.title ?? null,
+      status: req.status as CompensationChangeRequestStatus,
+      proposedData: (req.proposedData as Partial<CompensationProfileDto>) || {},
+      currentProfile,
+      reason: req.reason,
+      reviewedByName: req.reviewedById ? (reviewerNameById.get(req.reviewedById) ?? null) : null,
+      reviewedAt: req.reviewedAt ? req.reviewedAt.toISOString() : null,
+      reviewNote: req.reviewNote,
+      createdAt: req.createdAt.toISOString(),
+    };
+  }
+
   private async mapChangeRequest(
     req: Prisma.CompensationChangeRequestGetPayload<{
       include: {
@@ -275,35 +362,20 @@ export class PayrollService {
     }>,
     includeCurrentProfile = false,
   ): Promise<CompensationChangeRequestDto> {
-    let reviewedByName: string | null = null;
+    const reviewerMap = new Map<string, string>();
     if (req.reviewedById) {
       const reviewer = await this.prisma.user.findUnique({
         where: { id: req.reviewedById },
-        select: { fullName: true },
+        select: { id: true, fullName: true },
       });
-      reviewedByName = reviewer?.fullName ?? null;
+      if (reviewer) reviewerMap.set(reviewer.id, reviewer.fullName);
     }
 
     const currentProfile = includeCurrentProfile
       ? await this.getOrCreateProfile(req.employeeId)
       : undefined;
 
-    return {
-      id: req.id,
-      employeeId: req.employeeId,
-      employeeCode: req.employee.employeeCode,
-      fullName: req.employee.fullName,
-      departmentName: req.employee.department?.name ?? null,
-      positionTitle: req.employee.position?.title ?? null,
-      status: req.status as CompensationChangeRequestStatus,
-      proposedData: (req.proposedData as Partial<CompensationProfileDto>) || {},
-      currentProfile,
-      reason: req.reason,
-      reviewedByName,
-      reviewedAt: req.reviewedAt ? req.reviewedAt.toISOString() : null,
-      reviewNote: req.reviewNote,
-      createdAt: req.createdAt.toISOString(),
-    };
+    return this.mapChangeRequestSync(req, reviewerMap, currentProfile);
   }
 
   // --- STRICT PRIVATE SELF PROFILE & CHANGE REQUEST ---
@@ -549,7 +621,30 @@ export class PayrollService {
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
       take: 100,
     });
-    return Promise.all(rows.map((r) => this.mapChangeRequest(r, true)));
+
+    if (rows.length === 0) return [];
+
+    const reviewerIds = Array.from(
+      new Set(rows.map((r) => r.reviewedById).filter((id): id is string => Boolean(id))),
+    );
+    const uniqueEmployees = Array.from(
+      new Map(rows.map((r) => [r.employeeId, r.employee])).values(),
+    );
+
+    const [reviewers, profileMap] = await Promise.all([
+      reviewerIds.length > 0
+        ? this.prisma.user.findMany({
+            where: { id: { in: reviewerIds } },
+            select: { id: true, fullName: true },
+          })
+        : Promise.resolve([]),
+      this.getOrCreateProfilesBatch(uniqueEmployees),
+    ]);
+
+    const reviewerMap = new Map(reviewers.map((u) => [u.id, u.fullName]));
+    return rows.map((r) =>
+      this.mapChangeRequestSync(r, reviewerMap, profileMap.get(r.employeeId)),
+    );
   }
 
   async reviewChangeRequestByHr(
@@ -820,64 +915,100 @@ export class PayrollService {
     return this.buildStatementForEmployee(actor.employee.id, params);
   }
 
-  async buildStatementForEmployee(
-    employeeId: string,
-    params: {
-      periodId?: string;
-      from?: string;
-      to?: string;
-      includeThr?: boolean;
-      dataMode?: PayrollDataMode;
-    },
-  ): Promise<PayrollStatementDto> {
-    const dataMode = this.normalizeDataMode(params.dataMode);
-    const fallbackRange = this.resolveDefaultCutoff16To15();
-    const useExplicit = Boolean(params.periodId || (params.from && params.to));
+  private computeExplicitOvertimeBreakdown(
+    kind: PayrollDailyKind,
+    explicitOtHours: number,
+    hourlyRate: number,
+  ): {
+    overtimeHours: number;
+    idx15: number;
+    idx20: number;
+    idx30: number;
+    idx40: number;
+    calcHours: number;
+    amount: number;
+  } {
+    const otHrs = Number.isFinite(explicitOtHours) ? Math.max(0, explicitOtHours) : 0;
+    const safeHourlyRate = Number.isFinite(hourlyRate) ? Math.max(0, hourlyRate) : 0;
+    let idx15 = 0;
+    let idx20 = 0;
+    let idx30 = 0;
+    let idx40 = 0;
 
-    const roster = await this.workforce.getRosterCalendar({
-      periodId: params.periodId,
-      from: useExplicit ? params.from : fallbackRange.from,
-      to: useExplicit ? params.to : fallbackRange.to,
-    });
+    if (kind === 'DAY' || kind === 'NIGHT') {
+      idx15 = Math.min(1, otHrs);
+      idx20 = Math.max(0, otHrs - 1);
+    } else if (kind === 'DAY_OVERTIME') {
+      idx20 = Math.min(8, otHrs);
+      idx30 = Math.min(1, Math.max(0, otHrs - 8));
+      idx40 = Math.max(0, otHrs - 9);
+    } else if (kind === 'NIGHT_OVERTIME') {
+      idx20 = Math.min(7, otHrs);
+      idx30 = Math.min(1, Math.max(0, otHrs - 7));
+      idx40 = Math.max(0, otHrs - 8);
+    }
 
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: employeeId },
-      include: {
-        department: { select: { name: true } },
-        position: { select: { title: true } },
-      },
-    });
-    if (!employee) throw new NotFoundException('Employee not found');
+    const calcHours =
+      Math.round((idx15 * 1.5 + idx20 * 2 + idx30 * 3 + idx40 * 4) * 100) / 100;
+    const amount = Math.round(calcHours * safeHourlyRate * 100) / 100;
 
-    const profile = await this.getOrCreateProfile(employeeId);
-    const startUtc = new Date(`${roster.from}T00:00:00.000Z`);
+    return {
+      overtimeHours: Math.round(otHrs * 100) / 100,
+      idx15: Math.round(idx15 * 100) / 100,
+      idx20: Math.round(idx20 * 100) / 100,
+      idx30: Math.round(idx30 * 100) / 100,
+      idx40: Math.round(idx40 * 100) / 100,
+      calcHours,
+      amount,
+    };
+  }
+
+  private computeStatementFromPreloaded(input: {
+    roster: RosterCalendarResponseDto;
+    fallbackRangeName: string;
+    dataMode: PayrollDataMode;
+    includeThr?: boolean;
+    employee: {
+      id: string;
+      employeeCode: string;
+      fullName: string;
+      hireDate: Date | null;
+      department?: { name: string } | null;
+      position?: { title: string } | null;
+    };
+    profile: CompensationProfileDto;
+    rosterRow?: RosterRowDto;
+    attendanceLogs: Array<
+      Prisma.AttendanceLogGetPayload<{
+        include: { verifiedBy: { select: { fullName: true } } };
+      }>
+    >;
+    shiftByCode: Map<string, Prisma.ShiftTemplateGetPayload<Record<string, never>>>;
+    onCallCallouts: Array<Prisma.OnCallCalloutGetPayload<Record<string, never>>>;
+    pendingChangeRequest: CompensationChangeRequestDto | null;
+    lastChangeRequest: CompensationChangeRequestDto | null;
+  }): PayrollStatementDto {
+    const {
+      roster,
+      fallbackRangeName,
+      dataMode,
+      includeThr,
+      employee,
+      profile,
+      rosterRow,
+      attendanceLogs,
+      shiftByCode,
+      onCallCallouts,
+      pendingChangeRequest,
+      lastChangeRequest,
+    } = input;
+
     const endUtc = new Date(`${roster.to}T23:59:59.999Z`);
-
-    const [attendanceLogs, shiftTemplates, onCallCallouts] = await Promise.all([
-      this.prisma.attendanceLog.findMany({
-        where: {
-          employeeId,
-          workDate: { gte: startUtc, lte: endUtc },
-        },
-        include: {
-          verifiedBy: { select: { fullName: true } },
-        },
-      }),
-      this.prisma.shiftTemplate.findMany(),
-      this.prisma.onCallCallout.findMany({
-        where: {
-          employeeId,
-          calledAt: { gte: startUtc, lte: endUtc },
-        },
-      }),
-    ]);
-
     const attByDate = new Map(
       attendanceLogs.map((a) => [a.workDate.toISOString().slice(0, 10), a]),
     );
-    const shiftByCode = new Map(shiftTemplates.map((s) => [s.code, s]));
 
-    // Aggregate On-Call Callout hours per YYYY-MM-DD date
+    // Aggregate On-Call Callout hours per YYYY-MM-DD date (site timezone)
     const onCallHoursByDate = new Map<string, number>();
     for (const c of onCallCallouts) {
       const key = toSiteDateKey(c.calledAt);
@@ -890,7 +1021,6 @@ export class PayrollService {
       onCallHoursByDate.set(key, (onCallHoursByDate.get(key) || 0) + hrs);
     }
 
-    const rosterRow = roster.rows.find((r) => r.employeeId === employeeId);
     const accomFixedFull = profile.isCampProvided
       ? 0
       : profile.accomFixedRate * profile.accomFixedDays;
@@ -1084,13 +1214,25 @@ export class PayrollService {
         }
 
         // Worked on OFF day -> Holiday/Rest-Day Overtime (L: 2x/3x/4x)!
-        const actualHrs = hasSpvVerified && att?.verifiedWorkHours != null
-          ? att.verifiedWorkHours
-          : att && att.workedMinutes > 0
-            ? Math.round((att.workedMinutes / 60) * 2) / 2
-            : 0;
-        const totalOffWorkHrs = Math.round((actualHrs + onCallHrs) * 2) / 2;
-        const ot = computeDailyOvertimeBreakdown('DAY_OVERTIME', totalOffWorkHrs, hourlyRate);
+        const actualHrs =
+          hasSpvVerified && att?.verifiedWorkHours != null
+            ? att.verifiedWorkHours
+            : att && att.workedMinutes > 0
+              ? Math.round((att.workedMinutes / 60) * 2) / 2
+              : 0;
+        let totalOffWorkHrs = Math.round((actualHrs + onCallHrs) * 2) / 2;
+        const hasExplicitOffOt =
+          hasSpvVerified && att?.verifiedOvertimeHrs != null && att.verifiedOvertimeHrs >= 0;
+        const ot = hasExplicitOffOt
+          ? this.computeExplicitOvertimeBreakdown(
+              'DAY_OVERTIME',
+              Math.round(((att?.verifiedOvertimeHrs ?? 0) + onCallHrs) * 2) / 2,
+              hourlyRate,
+            )
+          : computeDailyOvertimeBreakdown('DAY_OVERTIME', totalOffWorkHrs, hourlyRate);
+        if (hasExplicitOffOt) {
+          totalOffWorkHrs = Math.max(totalOffWorkHrs, ot.overtimeHours);
+        }
 
         summary.workDays += 1;
         summary.overtimeHours = Math.round((summary.overtimeHours + ot.overtimeHours) * 100) / 100;
@@ -1241,7 +1383,24 @@ export class PayrollService {
           ? 'DAY_OVERTIME'
           : 'DAY';
 
-      const ot = computeDailyOvertimeBreakdown(kind, workHours, hourlyRate);
+      const hasExplicitVerifiedOt =
+        dataMode !== 'forecast' &&
+        hasSpvVerified &&
+        att?.verifiedOvertimeHrs != null &&
+        att.verifiedOvertimeHrs >= 0;
+
+      const ot = hasExplicitVerifiedOt
+        ? this.computeExplicitOvertimeBreakdown(
+            kind,
+            Math.round(((att?.verifiedOvertimeHrs ?? 0) + onCallHrs) * 2) / 2,
+            hourlyRate,
+          )
+        : computeDailyOvertimeBreakdown(kind, workHours, hourlyRate);
+
+      const paidWorkHours =
+        kind === 'DAY_OVERTIME' || kind === 'NIGHT_OVERTIME'
+          ? 0
+          : Math.max(0, Math.round((workHours - ot.overtimeHours) * 100) / 100);
 
       summary.workDays += 1;
       if (isNight) summary.nightDays += 1;
@@ -1274,7 +1433,7 @@ export class PayrollService {
         inTime,
         outTime,
         workHours,
-        paidWorkHours: 0,
+        paidWorkHours,
         overtimeHours: ot.overtimeHours,
         idx15: ot.idx15,
         idx20: ot.idx20,
@@ -1295,9 +1454,10 @@ export class PayrollService {
     const overtimeTotal =
       Math.round(dailyRows.reduce((acc, r) => acc + r.amount, 0) * 100) / 100;
 
+    // Deterministic tenureMonths anchored to period end date (roster.to)
     let tenureMonths = 12;
     if (employee.hireDate) {
-      const diffMs = Date.now() - employee.hireDate.getTime();
+      const diffMs = Math.max(0, endUtc.getTime() - employee.hireDate.getTime());
       tenureMonths = Math.max(1, Math.floor(diffMs / (30.44 * 86400_000)));
     }
 
@@ -1305,42 +1465,15 @@ export class PayrollService {
       profile,
       attendanceSummary: summary,
       overtimeTotal,
-      includeThr: params.includeThr,
+      includeThr,
       tenureMonths,
     });
-
-    const [pendingReqRow, lastReqRow] = await Promise.all([
-      this.prisma.compensationChangeRequest.findFirst({
-        where: { employeeId, status: CompensationRequestStatus.PENDING },
-        include: {
-          employee: {
-            include: {
-              department: { select: { name: true } },
-              position: { select: { title: true } },
-            },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-      this.prisma.compensationChangeRequest.findFirst({
-        where: { employeeId },
-        include: {
-          employee: {
-            include: {
-              department: { select: { name: true } },
-              position: { select: { title: true } },
-            },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-    ]);
 
     return {
       period: {
         id: roster.period?.id ?? null,
         code: roster.period?.code ?? 'TB-16-15',
-        name: roster.period?.name ?? fallbackRange.name,
+        name: roster.period?.name ?? fallbackRangeName,
         from: roster.from,
         to: roster.to,
         totalDays: roster.totalDays,
@@ -1359,14 +1492,126 @@ export class PayrollService {
       ...computed,
       dataMode,
       sourceCounts,
-      pendingChangeRequest: pendingReqRow
-        ? await this.mapChangeRequest(pendingReqRow, false)
-        : null,
-      lastChangeRequest: lastReqRow ? await this.mapChangeRequest(lastReqRow, false) : null,
+      pendingChangeRequest,
+      lastChangeRequest,
     };
   }
 
-  // --- STRICT ADMIN HR & SUPER ADMIN SUMMARY REPORT ---
+  async buildStatementForEmployee(
+    employeeId: string,
+    params: {
+      periodId?: string;
+      from?: string;
+      to?: string;
+      includeThr?: boolean;
+      dataMode?: PayrollDataMode;
+    },
+  ): Promise<PayrollStatementDto> {
+    const dataMode = this.normalizeDataMode(params.dataMode);
+    const fallbackRange = this.resolveDefaultCutoff16To15();
+    const useExplicit = Boolean(params.periodId || (params.from && params.to));
+
+    const [roster, employee] = await Promise.all([
+      this.workforce.getRosterCalendar({
+        periodId: params.periodId,
+        from: useExplicit ? params.from : fallbackRange.from,
+        to: useExplicit ? params.to : fallbackRange.to,
+      }),
+      this.prisma.employee.findUnique({
+        where: { id: employeeId },
+        include: {
+          department: { select: { name: true } },
+          position: { select: { title: true } },
+        },
+      }),
+    ]);
+    if (!employee) throw new NotFoundException('Employee not found');
+
+    const startUtc = new Date(`${roster.from}T00:00:00.000Z`);
+    const endUtc = new Date(`${roster.to}T23:59:59.999Z`);
+
+    const [profile, attendanceLogs, shiftTemplates, onCallCallouts, pendingReqRow, lastReqRow] =
+      await Promise.all([
+        this.getOrCreateProfile(employeeId),
+        this.prisma.attendanceLog.findMany({
+          where: {
+            employeeId,
+            workDate: { gte: startUtc, lte: endUtc },
+          },
+          include: {
+            verifiedBy: { select: { fullName: true } },
+          },
+        }),
+        this.prisma.shiftTemplate.findMany(),
+        this.prisma.onCallCallout.findMany({
+          where: {
+            employeeId,
+            calledAt: { gte: startUtc, lte: endUtc },
+          },
+        }),
+        this.prisma.compensationChangeRequest.findFirst({
+          where: { employeeId, status: CompensationRequestStatus.PENDING },
+          include: {
+            employee: {
+              include: {
+                department: { select: { name: true } },
+                position: { select: { title: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.prisma.compensationChangeRequest.findFirst({
+          where: { employeeId },
+          include: {
+            employee: {
+              include: {
+                department: { select: { name: true } },
+                position: { select: { title: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+      ]);
+
+    const reviewerIds = Array.from(
+      new Set(
+        [pendingReqRow?.reviewedById, lastReqRow?.reviewedById].filter(
+          (id): id is string => Boolean(id),
+        ),
+      ),
+    );
+    const reviewers =
+      reviewerIds.length > 0
+        ? await this.prisma.user.findMany({
+            where: { id: { in: reviewerIds } },
+            select: { id: true, fullName: true },
+          })
+        : [];
+    const reviewerMap = new Map(reviewers.map((u) => [u.id, u.fullName]));
+
+    return this.computeStatementFromPreloaded({
+      roster,
+      fallbackRangeName: fallbackRange.name,
+      dataMode,
+      includeThr: params.includeThr,
+      employee,
+      profile,
+      rosterRow: roster.rows.find((r) => r.employeeId === employeeId),
+      attendanceLogs,
+      shiftByCode: new Map(shiftTemplates.map((s) => [s.code, s])),
+      onCallCallouts,
+      pendingChangeRequest: pendingReqRow
+        ? this.mapChangeRequestSync(pendingReqRow, reviewerMap)
+        : null,
+      lastChangeRequest: lastReqRow
+        ? this.mapChangeRequestSync(lastReqRow, reviewerMap)
+        : null,
+    });
+  }
+
+  // --- STRICT ADMIN HR & SUPER ADMIN SUMMARY REPORT (O(1) BATCHED QUERIES) ---
   async getHrSummary(params: {
     periodId?: string;
     from?: string;
@@ -1376,25 +1621,146 @@ export class PayrollService {
     dataMode?: PayrollDataMode;
   }): Promise<HrPayrollSummaryDto> {
     const dataMode = this.normalizeDataMode(params.dataMode);
-    const employees = await this.prisma.employee.findMany({
-      where: {
-        employmentStatus: { in: [EmploymentStatus.ACTIVE, EmploymentStatus.ON_LEAVE] },
-        ...(params.departmentId ? { departmentId: params.departmentId } : {}),
-      },
-      orderBy: { employeeCode: 'asc' },
-    });
+    const fallbackRange = this.resolveDefaultCutoff16To15();
+    const useExplicit = Boolean(params.periodId || (params.from && params.to));
 
-    const statements = await Promise.all(
-      employees.map((e) =>
-        this.buildStatementForEmployee(e.id, {
-          periodId: params.periodId,
-          from: params.from,
-          to: params.to,
-          includeThr: params.includeThr,
-          dataMode,
+    const [employees, roster] = await Promise.all([
+      this.prisma.employee.findMany({
+        where: {
+          employmentStatus: { in: [EmploymentStatus.ACTIVE, EmploymentStatus.ON_LEAVE] },
+          ...(params.departmentId ? { departmentId: params.departmentId } : {}),
+        },
+        include: {
+          department: { select: { name: true } },
+          position: { select: { title: true } },
+        },
+        orderBy: { employeeCode: 'asc' },
+      }),
+      this.workforce.getRosterCalendar({
+        periodId: params.periodId,
+        from: useExplicit ? params.from : fallbackRange.from,
+        to: useExplicit ? params.to : fallbackRange.to,
+        departmentId: params.departmentId,
+      }),
+    ]);
+
+    const periodMeta = {
+      id: roster.period?.id ?? null,
+      code: roster.period?.code ?? 'TB-16-15',
+      name: roster.period?.name ?? fallbackRange.name,
+      from: roster.from,
+      to: roster.to,
+      totalDays: roster.totalDays,
+    };
+
+    if (employees.length === 0) {
+      return {
+        dataMode,
+        period: periodMeta,
+        totals: {
+          employeeCount: 0,
+          verifiedCount: 0,
+          selfInputCount: 0,
+          pendingRequestsCount: 0,
+          totalBasicSalary: 0,
+          totalAllowances: 0,
+          totalOvertime: 0,
+          totalGross: 0,
+          totalBpjsEmployee: 0,
+          totalPph21: 0,
+          totalDeductions: 0,
+          totalNetSalary: 0,
+        },
+        rows: [],
+      };
+    }
+
+    const employeeIds = employees.map((e) => e.id);
+    const startUtc = new Date(`${roster.from}T00:00:00.000Z`);
+    const endUtc = new Date(`${roster.to}T23:59:59.999Z`);
+
+    const [profileMap, attendanceLogs, shiftTemplates, onCallCallouts, pendingReqRows] =
+      await Promise.all([
+        this.getOrCreateProfilesBatch(employees),
+        this.prisma.attendanceLog.findMany({
+          where: {
+            employeeId: { in: employeeIds },
+            workDate: { gte: startUtc, lte: endUtc },
+          },
+          include: {
+            verifiedBy: { select: { fullName: true } },
+          },
         }),
-      ),
-    );
+        this.prisma.shiftTemplate.findMany(),
+        this.prisma.onCallCallout.findMany({
+          where: {
+            employeeId: { in: employeeIds },
+            calledAt: { gte: startUtc, lte: endUtc },
+          },
+        }),
+        this.prisma.compensationChangeRequest.findMany({
+          where: {
+            employeeId: { in: employeeIds },
+            status: CompensationRequestStatus.PENDING,
+          },
+          include: {
+            employee: {
+              include: {
+                department: { select: { name: true } },
+                position: { select: { title: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+      ]);
+
+    const shiftByCode = new Map(shiftTemplates.map((s) => [s.code, s]));
+    const rosterRowByEmp = new Map(roster.rows.map((r) => [r.employeeId, r]));
+
+    const attByEmp = new Map<string, typeof attendanceLogs>();
+    for (const log of attendanceLogs) {
+      const list = attByEmp.get(log.employeeId);
+      if (list) list.push(log);
+      else attByEmp.set(log.employeeId, [log]);
+    }
+
+    const calloutByEmp = new Map<string, typeof onCallCallouts>();
+    for (const callout of onCallCallouts) {
+      const list = calloutByEmp.get(callout.employeeId);
+      if (list) list.push(callout);
+      else calloutByEmp.set(callout.employeeId, [callout]);
+    }
+
+    const emptyReviewerMap = new Map<string, string>();
+    const pendingReqByEmp = new Map<string, CompensationChangeRequestDto>();
+    for (const req of pendingReqRows) {
+      if (!pendingReqByEmp.has(req.employeeId)) {
+        pendingReqByEmp.set(
+          req.employeeId,
+          this.mapChangeRequestSync(req, emptyReviewerMap),
+        );
+      }
+    }
+
+    const statements = employees.map((emp) => {
+      const profile = profileMap.get(emp.id)!;
+      const pendingReq = pendingReqByEmp.get(emp.id) ?? null;
+      return this.computeStatementFromPreloaded({
+        roster,
+        fallbackRangeName: fallbackRange.name,
+        dataMode,
+        includeThr: params.includeThr,
+        employee: emp,
+        profile,
+        rosterRow: rosterRowByEmp.get(emp.id),
+        attendanceLogs: attByEmp.get(emp.id) ?? [],
+        shiftByCode,
+        onCallCallouts: calloutByEmp.get(emp.id) ?? [],
+        pendingChangeRequest: pendingReq,
+        lastChangeRequest: pendingReq,
+      });
+    });
 
     const rows: HrPayrollSummaryRowDto[] = statements.map((st) => {
       const allowancesTotal =
@@ -1446,15 +1812,6 @@ export class PayrollService {
     });
 
     const round2 = (v: number) => Math.round(v * 100) / 100;
-    const fallbackRange = this.resolveDefaultCutoff16To15();
-    const periodMeta = statements[0]?.period ?? {
-      id: null,
-      code: 'TB-16-15',
-      name: fallbackRange.name,
-      from: fallbackRange.from,
-      to: fallbackRange.to,
-      totalDays: 30,
-    };
 
     const totals = {
       employeeCount: rows.length,

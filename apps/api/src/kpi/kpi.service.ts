@@ -6,8 +6,10 @@ import {
   WorkType,
 } from '@prisma/client';
 import {
+  computeWeightedCompositeIndex,
   EquipmentReliabilityRowDto,
   KpiDashboardDto,
+  mergeDowntimeIntervalsHours,
   TechnicianKpiRowDto,
 } from '@minecolabs/shared';
 import { PrismaService } from '../prisma/prisma.service';
@@ -66,16 +68,25 @@ export class KpiService {
       this.prisma.attendanceLog.findMany({
         where: {
           workDate: { gte: fromDate, lte: toDate },
+          ...(params.departmentId
+            ? { employee: { departmentId: params.departmentId } }
+            : {}),
         },
       }),
       this.prisma.ticketManpower.findMany({
         where: {
           createdAt: { gte: fromDate },
+          ...(params.departmentId
+            ? { employee: { departmentId: params.departmentId } }
+            : {}),
         },
       }),
       this.prisma.onCallCallout.findMany({
         where: {
           calledAt: { gte: fromDate },
+          ...(params.departmentId
+            ? { employee: { departmentId: params.departmentId } }
+            : {}),
         },
       }),
       this.prisma.equipment.findMany({
@@ -121,7 +132,10 @@ export class KpiService {
       evaluatedForQuality > 0
         ? this.round1((redoJobsCount / evaluatedForQuality) * 100)
         : 0;
-    const firstTimeFixRatePct = this.round1(Math.max(0, 100 - redoJobsIndexPct));
+    const firstTimeFixRatePct =
+      evaluatedForQuality > 0
+        ? this.round1(Math.max(0, 100 - redoJobsIndexPct))
+        : 0;
 
     // SLA On-Time Compliance (among tickets with slaDueAt)
     const slaScoped = completedList.filter((t) => t.slaDueAt);
@@ -130,7 +144,7 @@ export class KpiService {
       return finishTime <= t.slaDueAt!;
     }).length;
     const slaOnTimePct =
-      slaScoped.length > 0 ? this.round1((slaMet / slaScoped.length) * 100) : 100;
+      slaScoped.length > 0 ? this.round1((slaMet / slaScoped.length) * 100) : 0;
 
     // --- 2. MTTR (Active Repair vs Hold Wait), MTBF & Availability ---
     const repairTickets = tickets.filter((t) => t.activeRepairMinutes > 0);
@@ -152,6 +166,9 @@ export class KpiService {
         : 0;
 
     const periodHours = days * 24;
+    const windowStartMs = fromDate.getTime();
+    const windowEndMs = toDate.getTime();
+
     const equipmentRows: EquipmentReliabilityRowDto[] = equipmentList.map((eq) => {
       const eqTickets = tickets.filter((t) => t.equipmentId === eq.id);
       const breakdowns = eqTickets.filter((t) => t.workType === WorkType.BREAKDOWN);
@@ -161,7 +178,36 @@ export class KpiService {
       const holdWaitHours = this.round1(
         eqTickets.reduce((s, t) => s + t.holdWaitMinutes, 0) / 60,
       );
-      const totalDowntimeHours = activeRepairHours + holdWaitHours;
+
+      // Build and merge overlapping downtime intervals so concurrent tickets never double-count
+      const downtimeIntervals: Array<{ startMs: number; endMs: number }> = [];
+      for (const t of eqTickets) {
+        const loggedDowntimeMins = t.activeRepairMinutes + t.holdWaitMinutes;
+        if (t.breakdownStartedAt) {
+          const startMs = t.breakdownStartedAt.getTime();
+          const isTerminal =
+            t.status === TicketStatus.APPROVED ||
+            t.status === TicketStatus.CLOSED ||
+            t.status === TicketStatus.CANCELLED;
+          const finishDt = t.approvedAt ?? t.closedAt ?? (isTerminal ? t.updatedAt : toDate);
+          const endMs = Math.max(
+            finishDt.getTime(),
+            startMs + loggedDowntimeMins * 60_000,
+          );
+          if (endMs > startMs) downtimeIntervals.push({ startMs, endMs });
+        } else if (loggedDowntimeMins > 0) {
+          const startMs = (t.workStartedAt ?? t.createdAt).getTime();
+          const endMs = startMs + loggedDowntimeMins * 60_000;
+          if (endMs > startMs) downtimeIntervals.push({ startMs, endMs });
+        }
+      }
+
+      const uniqueDowntimeHours = mergeDowntimeIntervalsHours(
+        downtimeIntervals,
+        windowStartMs,
+        windowEndMs,
+      );
+
       const mttrHours =
         breakdowns.length > 0
           ? this.round1(
@@ -173,14 +219,14 @@ export class KpiService {
             ? this.round1(activeRepairHours / eqTickets.length)
             : 0;
 
-      const operatingHours = Math.max(0, periodHours - totalDowntimeHours);
+      const operatingHours = Math.max(0, periodHours - uniqueDowntimeHours);
       const mtbfHours =
         breakdowns.length > 0
           ? this.round1(operatingHours / breakdowns.length)
           : periodHours;
       const availabilityPct =
-        mtbfHours + mttrHours > 0
-          ? this.round1((mtbfHours / (mtbfHours + mttrHours)) * 100)
+        periodHours > 0
+          ? this.round1((operatingHours / periodHours) * 100)
           : 100;
 
       return {
@@ -234,24 +280,24 @@ export class KpiService {
       );
       const onTime = empAtt.filter((a) => a.status === AttendanceStatus.PRESENT);
 
-      // Estimate scheduled work days based on employee's cycle pattern (or logged days if smaller window)
+      // Estimate scheduled work days across the full reporting window based on employee's cycle pattern
       const pat = emp.rosterAssignment?.pattern;
       const workRatio = pat
         ? pat.workDays / Math.max(1, pat.workDays + pat.offDays)
         : 5 / 7;
       const expectedScheduled = Math.max(
         attended.length,
-        Math.round(Math.min(days, 14) * workRatio),
+        Math.round(days * workRatio),
       );
 
       const attendanceRatioPct =
         expectedScheduled > 0
           ? this.round1(Math.min(100, (attended.length / expectedScheduled) * 100))
-          : 100;
+          : 0;
       const punctualityPct =
         attended.length > 0
           ? this.round1((onTime.length / attended.length) * 100)
-          : 100;
+          : 0;
       const attendedHours = this.round1(
         attended.reduce((s, a) => s + a.workedMinutes, 0) / 60,
       );
@@ -270,12 +316,13 @@ export class KpiService {
         (t) => t.status === TicketStatus.APPROVED || t.status === TicketStatus.CLOSED,
       ).length;
       const completionRatePct =
-        empIssued > 0 ? this.round1((empCompleted / empIssued) * 100) : 100;
+        empIssued > 0 ? this.round1((empCompleted / empIssued) * 100) : 0;
 
       const empRedoCount = empTickets.filter((t) => reworkedTicketIds.has(t.id)).length;
       const empRedoIndexPct =
         empIssued > 0 ? this.round1((empRedoCount / empIssued) * 100) : 0;
-      const empFtfrPct = this.round1(Math.max(0, 100 - empRedoIndexPct));
+      const empFtfrPct =
+        empIssued > 0 ? this.round1(Math.max(0, 100 - empRedoIndexPct)) : 0;
 
       const empSlaScoped = empTickets.filter(
         (t) =>
@@ -288,7 +335,7 @@ export class KpiService {
       const empSlaOnTimePct =
         empSlaScoped.length > 0
           ? this.round1((empSlaMet / empSlaScoped.length) * 100)
-          : 100;
+          : 0;
 
       const loggedManHours = this.round1(
         empManpower.reduce((s, m) => s + m.manHours, 0),
@@ -300,15 +347,19 @@ export class KpiService {
 
       const trainingCompliancePct = trainingRowMap.get(emp.id) ?? 100;
 
-      // Composite Performance Ratio Index:
+      // Composite Performance Ratio Index (only weighted over applicable non-zero-denominator metrics):
       // 20% Attendance + 25% Completion + 25% First-Time Fix (Anti-Redo) + 15% SLA + 15% Training
-      const performanceRatioIndex = this.round1(
-        attendanceRatioPct * 0.2 +
-          completionRatePct * 0.25 +
-          empFtfrPct * 0.25 +
-          empSlaOnTimePct * 0.15 +
-          trainingCompliancePct * 0.15,
-      );
+      const performanceRatioIndex = computeWeightedCompositeIndex([
+        { value: attendanceRatioPct, weight: 0.2, applicable: expectedScheduled > 0 },
+        { value: completionRatePct, weight: 0.25, applicable: empIssued > 0 },
+        { value: empFtfrPct, weight: 0.25, applicable: empIssued > 0 },
+        { value: empSlaOnTimePct, weight: 0.15, applicable: empSlaScoped.length > 0 },
+        {
+          value: trainingCompliancePct,
+          weight: 0.15,
+          applicable: trainingMatrix.summary.totalMandatoryChecks > 0,
+        },
+      ]);
 
       totalScheduledDays += expectedScheduled;
       totalAttendedDays += attended.length;
@@ -345,11 +396,11 @@ export class KpiService {
     const attendanceRatioPct =
       totalScheduledDays > 0
         ? this.round1(Math.min(100, (totalAttendedDays / totalScheduledDays) * 100))
-        : 100;
+        : 0;
     const punctualityRatePct =
       totalAttendedDays > 0
         ? this.round1((totalPresentOnTime / totalAttendedDays) * 100)
-        : 100;
+        : 0;
     const wrenchTimeUtilizationPct =
       totalAttendedHours > 0
         ? this.round1(Math.min(100, (totalLoggedManHours / totalAttendedHours) * 100))
@@ -364,14 +415,18 @@ export class KpiService {
 
     const trainingCompliancePct = trainingMatrix.summary.complianceRatePct;
 
-    // Overall Site Composite Performance Ratio Index
-    const performanceRatioIndex = this.round1(
-      attendanceRatioPct * 0.2 +
-        issuedCompletionPct * 0.25 +
-        firstTimeFixRatePct * 0.25 +
-        slaOnTimePct * 0.15 +
-        trainingCompliancePct * 0.15,
-    );
+    // Overall Site Composite Performance Ratio Index (strictly over applicable weights)
+    const performanceRatioIndex = computeWeightedCompositeIndex([
+      { value: attendanceRatioPct, weight: 0.2, applicable: totalScheduledDays > 0 },
+      { value: issuedCompletionPct, weight: 0.25, applicable: issuedWorkOrders > 0 },
+      { value: firstTimeFixRatePct, weight: 0.25, applicable: evaluatedForQuality > 0 },
+      { value: slaOnTimePct, weight: 0.15, applicable: slaScoped.length > 0 },
+      {
+        value: trainingCompliancePct,
+        weight: 0.15,
+        applicable: trainingMatrix.summary.totalMandatoryChecks > 0,
+      },
+    ]);
 
     const statusCounts = new Map<TicketStatus, number>();
     for (const st of Object.values(TicketStatus)) {

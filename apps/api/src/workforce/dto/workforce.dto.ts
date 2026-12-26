@@ -206,6 +206,11 @@ export class CreateRosterPeriodDto {
   notes?: string;
 }
 
+export class SetRosterPeriodClosedDto {
+  @IsBoolean()
+  isClosed!: boolean;
+}
+
 export class BulkRosterOverrideDto {
   @IsString()
   employeeId!: string;

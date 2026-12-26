@@ -1,0 +1,300 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  calculatePayrollTotals,
+  computeDailyOvertimeBreakdown,
+  computeWeightedCompositeIndex,
+  escapeCsvCell,
+  getPph21TerCategory,
+  lookupTerPph21,
+  mergeDowntimeIntervalsHours,
+} from '../src/engines.ts';
+
+function makeBaseProfile(overrides = {}) {
+  return {
+    id: 'prof-1',
+    employeeId: 'emp-1',
+    gradeLabel: 'Non Staff / S1A',
+    contractType: 'PKWT - Kontrak 6 Bulan',
+    pohLocation: 'Bengalon, Prov. Kalimantan Timur',
+    workLocation: 'Bengalon, Prov. Kalimantan Timur',
+    ptkpStatus: 'K/1',
+    isCampProvided: false,
+    basicSalary: 4269700,
+    accomFixedRate: 60000,
+    accomFixedDays: 20,
+    accomDailyRate: 10000,
+    accomZeroAlpaRate: 5000,
+    fieldDailyRate: 35000,
+    fieldNoAbsenceRate: 5000,
+    nightShiftRate: 30000,
+    includeFixedInOtBase: false,
+    includeFixedInBpjsBase: false,
+    workPatternDays: 6,
+    defaultShiftHours: 12.5,
+    jkkRatePct: 1.74,
+    jkmRatePct: 0.3,
+    bpjsKesEmpPct: 1.0,
+    bpjsKesCompPct: 4.0,
+    bpjsKesCap: 12000000,
+    jhtEmpPct: 2.0,
+    jpEmpPct: 1.0,
+    jpCap: 10547400,
+    naturaTaxEstimate: 0,
+    bankName: 'BCA',
+    bankAccountNo: '1234567890',
+    customAllowances: [],
+    customDeductions: [],
+    isHrVerified: true,
+    verifiedById: 'admin-1',
+    verifiedAt: null,
+    notes: null,
+    ...overrides,
+  };
+}
+
+function makeAttendanceSummary(overrides = {}) {
+  return {
+    workDays: 25,
+    nightDays: 6,
+    overtimeHours: 187.5,
+    calcHoursTotal: 445.0,
+    absentDays: 0,
+    swpDays: 0,
+    swopDays: 0,
+    pwpDays: 0,
+    pwopDays: 0,
+    offDays: 5,
+    rrDays: 0,
+    publicHolidayDays: 0,
+    ...overrides,
+  };
+}
+
+test('PP 35/2021 Daily Overtime Breakdown matches mining payslip indices', () => {
+  const hourlyRate = 4269700 / 173;
+
+  // DAY 12.5h -> reg 8h, OT 4.5h -> 1*1.5 + 3.5*2 = 8.50 calcHours
+  const day = computeDailyOvertimeBreakdown('DAY', 12.5, hourlyRate);
+  assert.equal(day.overtimeHours, 4.5);
+  assert.equal(day.idx15, 1);
+  assert.equal(day.idx20, 3.5);
+  assert.equal(day.idx30, 0);
+  assert.equal(day.idx40, 0);
+  assert.equal(day.calcHours, 8.5);
+  assert.equal(Math.round(day.amount), 209783);
+
+  // NIGHT 12.5h -> reg 7h, OT 5.5h -> 1*1.5 + 4.5*2 = 10.50 calcHours
+  const night = computeDailyOvertimeBreakdown('NIGHT', 12.5, hourlyRate);
+  assert.equal(night.overtimeHours, 5.5);
+  assert.equal(night.idx15, 1);
+  assert.equal(night.idx20, 4.5);
+  assert.equal(night.calcHours, 10.5);
+  assert.equal(Math.round(night.amount), 259144);
+
+  // DAY_OVERTIME 12.5h -> 8*2 + 1*3 + 3.5*4 = 33.00 calcHours
+  const dayOt = computeDailyOvertimeBreakdown('DAY_OVERTIME', 12.5, hourlyRate);
+  assert.equal(dayOt.overtimeHours, 12.5);
+  assert.equal(dayOt.idx20, 8);
+  assert.equal(dayOt.idx30, 1);
+  assert.equal(dayOt.idx40, 3.5);
+  assert.equal(dayOt.calcHours, 33);
+  assert.equal(dayOt.amount, 814451.45);
+
+  // NIGHT_OVERTIME 12.5h -> 7*2 + 1*3 + 4.5*4 = 35.00 calcHours
+  const nightOt = computeDailyOvertimeBreakdown('NIGHT_OVERTIME', 12.5, hourlyRate);
+  assert.equal(nightOt.overtimeHours, 12.5);
+  assert.equal(nightOt.idx20, 7);
+  assert.equal(nightOt.idx30, 1);
+  assert.equal(nightOt.idx40, 4.5);
+  assert.equal(nightOt.calcHours, 35);
+  assert.equal(nightOt.amount, 863812.14);
+
+  // NS-OFF / Office 8.0h -> 0 OT
+  const office = computeDailyOvertimeBreakdown('DAY', 8, hourlyRate);
+  assert.equal(office.overtimeHours, 0);
+  assert.equal(office.calcHours, 0);
+  assert.equal(office.amount, 0);
+
+  // OFF / invalid inputs -> 0
+  const off = computeDailyOvertimeBreakdown('OFF', 12.5, hourlyRate);
+  assert.equal(off.calcHours, 0);
+  assert.equal(off.amount, 0);
+  const bad = computeDailyOvertimeBreakdown('DAY', Number.NaN, -100);
+  assert.equal(bad.amount, 0);
+});
+
+test('PP 58/2023 PPh 21 TER categories and brackets', () => {
+  assert.equal(getPph21TerCategory('TK/0'), 'A');
+  assert.equal(getPph21TerCategory('TK/1'), 'A');
+  assert.equal(getPph21TerCategory('K/0'), 'A');
+  assert.equal(getPph21TerCategory('TK/2'), 'B');
+  assert.equal(getPph21TerCategory('K/1'), 'B');
+  assert.equal(getPph21TerCategory('K/2'), 'B');
+  assert.equal(getPph21TerCategory('K/3'), 'C');
+
+  // Below non-taxable TER threshold
+  assert.equal(lookupTerPph21(5400000, 'TK/0').ratePct, 0);
+  assert.equal(lookupTerPph21(6200000, 'K/1').ratePct, 0);
+  assert.equal(lookupTerPph21(6600000, 'K/3').ratePct, 0);
+
+  // Mid-bracket TER B (K/1)
+  const terB = lookupTerPph21(16800000, 'K/1');
+  assert.equal(terB.category, 'B');
+  assert.equal(terB.ratePct, 7.0);
+  assert.equal(terB.taxAmount, Math.round(16800000 * 0.07));
+});
+
+test('calculatePayrollTotals enforces allowances, caps, THR pro-rata, and Rp 100 rounding', () => {
+  const profile = makeBaseProfile();
+  const att = makeAttendanceSummary();
+  const res = calculatePayrollTotals({
+    profile,
+    attendanceSummary: att,
+    overtimeTotal: 4825007.85,
+  });
+
+  // Allowances with 0 absent / 0 sick / 0 permit
+  assert.equal(res.earnings.accomFixed, 1200000);
+  assert.equal(res.earnings.accomDaily, 250000);
+  assert.equal(res.earnings.accomZeroAlpaBonus, 125000);
+  assert.equal(res.earnings.fieldBase, 875000);
+  assert.equal(res.earnings.fieldFullAttendanceBonus, 125000);
+  assert.equal(res.earnings.nightShiftTotal, 180000);
+  assert.equal(res.bonusEligibility.accomZeroAlpaEligible, true);
+  assert.equal(res.bonusEligibility.fieldZeroAbsenceEligible, true);
+
+  // Rounding down to Rp 100 and exact accounting identity: totalGross - totalDeductions == netSalary
+  assert.equal(res.netSalary % 100, 0);
+  const diff = Math.round((res.earnings.totalGross - res.deductions.totalDeductions) * 100) / 100;
+  assert.equal(diff, res.netSalary);
+
+  // Camp provided + 1 Alpa forfeits fixed accom + both bonuses
+  const campAlpa = calculatePayrollTotals({
+    profile: makeBaseProfile({ isCampProvided: true }),
+    attendanceSummary: makeAttendanceSummary({ absentDays: 1 }),
+    overtimeTotal: 0,
+  });
+  assert.equal(campAlpa.earnings.accomFixed, 0);
+  assert.equal(campAlpa.earnings.accomZeroAlpaBonus, 0);
+  assert.equal(campAlpa.earnings.fieldFullAttendanceBonus, 0);
+  assert.equal(campAlpa.bonusEligibility.accomZeroAlpaEligible, false);
+  assert.equal(campAlpa.bonusEligibility.fieldZeroAbsenceEligible, false);
+
+  // Sick day (SWP=1, absent=0) keeps zero-Alpa accom bonus but forfeits zero-A/S/I field bonus
+  const sickOnly = calculatePayrollTotals({
+    profile,
+    attendanceSummary: makeAttendanceSummary({ absentDays: 0, swpDays: 1 }),
+    overtimeTotal: 0,
+  });
+  assert.equal(sickOnly.bonusEligibility.accomZeroAlpaEligible, true);
+  assert.equal(sickOnly.bonusEligibility.fieldZeroAbsenceEligible, false);
+  assert.equal(sickOnly.earnings.accomZeroAlpaBonus, 125000);
+  assert.equal(sickOnly.earnings.fieldFullAttendanceBonus, 0);
+
+  // BPJS Kes (cap 12M) & JP (cap 10.5474M) caps for high salary + pro-rata THR (6 months)
+  const highSal = calculatePayrollTotals({
+    profile: makeBaseProfile({ basicSalary: 20000000 }),
+    attendanceSummary: makeAttendanceSummary({ workDays: 20, nightDays: 0 }),
+    overtimeTotal: 0,
+    includeThr: true,
+    tenureMonths: 6,
+  });
+  assert.equal(highSal.earnings.thrAmount, 10000000);
+  assert.equal(highSal.deductions.bpjsKesEmployee, 120000); // 1% of 12,000,000 cap
+  assert.equal(highSal.earnings.bpjsKesCompanyNatura, 480000); // 4% of 12,000,000 cap
+  assert.equal(highSal.deductions.jpEmployee, 105474); // 1% of 10,547,400 cap
+});
+
+test('escapeCsvCell neutralizes spreadsheet formula injection and quotes safely', () => {
+  assert.equal(escapeCsvCell('=CMD("calc")'), `"'=CMD(""calc"")"`);
+  assert.equal(escapeCsvCell('+1+2'), "'+1+2");
+  assert.equal(escapeCsvCell('-100'), "'-100");
+  assert.equal(escapeCsvCell('@SUM(A1:A5)'), "'@SUM(A1:A5)");
+  assert.equal(escapeCsvCell('Bengalon, Kaltim'), '"Bengalon, Kaltim"');
+  assert.equal(escapeCsvCell(null), '');
+  assert.equal(escapeCsvCell(undefined), '');
+  assert.equal(escapeCsvCell('MC-0011'), 'MC-0011');
+});
+
+test('mergeDowntimeIntervalsHours prevents double-counting concurrent breakdowns and clamps to window', () => {
+  const H = 3_600_000;
+  const winStart = 0;
+  const winEnd = 24 * H; // 24-hour window
+
+  // Two overlapping tickets: [2h..6h] (4h) and [4h..9h] (5h) -> merged [2h..9h] = 7h (NOT 9h)
+  const merged = mergeDowntimeIntervalsHours(
+    [
+      { startMs: 4 * H, endMs: 9 * H },
+      { startMs: 2 * H, endMs: 6 * H },
+    ],
+    winStart,
+    winEnd,
+  );
+  assert.equal(merged, 7);
+
+  // Separate + nested + out-of-window clamped:
+  // [-2h..3h] -> clamped [0..3h] (3h)
+  // [1h..2h] -> nested inside [0..3h] (0 extra)
+  // [10h..12h] -> 2h
+  // [22h..30h] -> clamped [22h..24h] (2h)
+  // Total = 7h
+  const complex = mergeDowntimeIntervalsHours(
+    [
+      { startMs: -2 * H, endMs: 3 * H },
+      { startMs: 1 * H, endMs: 2 * H },
+      { startMs: 10 * H, endMs: 12 * H },
+      { startMs: 22 * H, endMs: 30 * H },
+    ],
+    winStart,
+    winEnd,
+  );
+  assert.equal(complex, 7);
+
+  // Full period covered by overlapping intervals never exceeds window length (24h)
+  const full = mergeDowntimeIntervalsHours(
+    [
+      { startMs: -10 * H, endMs: 20 * H },
+      { startMs: 15 * H, endMs: 40 * H },
+    ],
+    winStart,
+    winEnd,
+  );
+  assert.equal(full, 24);
+
+  // Empty / reversed intervals -> 0
+  assert.equal(mergeDowntimeIntervalsHours([{ startMs: 5 * H, endMs: 2 * H }], winStart, winEnd), 0);
+  assert.equal(mergeDowntimeIntervalsHours([], winStart, winEnd), 0);
+});
+
+test('computeWeightedCompositeIndex avoids zero-denominator inflation and NaN', () => {
+  // Technician with 0 tickets: only attendance (60%, w=0.2) and training (100%, w=0.15) apply
+  // Expected: (60*0.2 + 100*0.15) / 0.35 = 27 / 0.35 = 77.1% (NOT ~92% from fake 100% ticket metrics!)
+  const zeroTicketScore = computeWeightedCompositeIndex([
+    { value: 60, weight: 0.2, applicable: true },
+    { value: 0, weight: 0.25, applicable: false },
+    { value: 0, weight: 0.25, applicable: false },
+    { value: 0, weight: 0.15, applicable: false },
+    { value: 100, weight: 0.15, applicable: true },
+  ]);
+  assert.equal(zeroTicketScore, 77.1);
+
+  // Full metrics applicable
+  const fullScore = computeWeightedCompositeIndex([
+    { value: 90, weight: 0.2, applicable: true },
+    { value: 80, weight: 0.25, applicable: true },
+    { value: 100, weight: 0.25, applicable: true },
+    { value: 85, weight: 0.15, applicable: true },
+    { value: 100, weight: 0.15, applicable: true },
+  ]);
+  // 18 + 20 + 25 + 12.75 + 15 = 90.75 -> 90.8
+  assert.equal(fullScore, 90.8);
+
+  // Nothing applicable -> 0 (never NaN)
+  const emptyScore = computeWeightedCompositeIndex([
+    { value: 100, weight: 0.2, applicable: false },
+    { value: Number.NaN, weight: 0.8, applicable: true },
+  ]);
+  assert.equal(emptyScore, 0);
+  assert.equal(Number.isNaN(emptyScore), false);
+});

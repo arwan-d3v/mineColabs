@@ -10,6 +10,7 @@ import {
   OnCallCalloutDto,
   OnCallScheduleDto,
   PERMISSIONS,
+  RoleCode,
   RosterCalendarResponseDto,
   RosterPeriodDto,
   ScheduleCategory,
@@ -53,6 +54,12 @@ export default function WorkforcePage() {
   const canRead = hasPermission(PERMISSIONS.WORKFORCE_READ);
   const canWrite = hasPermission(PERMISSIONS.WORKFORCE_WRITE);
   const canApproveLeave = hasPermission(PERMISSIONS.WORKFORCE_APPROVE);
+  const canPayrollAdmin = hasPermission(PERMISSIONS.PAYROLL_ADMIN);
+  const canClosePeriod = canApproveLeave || canPayrollAdmin;
+  const canReopenPeriod =
+    canPayrollAdmin ||
+    user?.role === RoleCode.ADMIN ||
+    user?.role === RoleCode.SUPER_ADMIN;
 
   const [tab, setTab] = useState<WorkforceTab>('roster');
   const [loading, setLoading] = useState(true);
@@ -662,9 +669,39 @@ export default function WorkforcePage() {
         roster={roster}
         selectedPeriodId={selectedPeriodId}
         busy={busy}
+        canClosePeriod={canClosePeriod}
+        canReopenPeriod={canReopenPeriod}
         onSelectPeriod={(pid) => {
           setUseCustomRange(false);
           setSelectedPeriodId(pid);
+        }}
+        onTogglePeriodClosed={async (period, nextClosed) => {
+          const ok = await confirm({
+            tone: nextClosed ? 'warning' : 'danger',
+            title: nextClosed
+              ? `Kunci Periode Tutup Buku (${period.code})?`
+              : `Buka Kunci Periode (${period.code})?`,
+            description: nextClosed
+              ? `Mengunci periode ${period.name} (${period.startDate.slice(0, 10)} s/d ${period.endDate.slice(0, 10)}) akan mencegah perubahan shift override, absensi manual, clock-in/out, verifikasi SPV, dan callout pada rentang tanggal tersebut.`
+              : `Membuka kembali periode ${period.name} akan mengizinkan perubahan roster dan absensi pada periode ini, yang dapat mengubah angka estimasi Payroll.`,
+            warningText: nextClosed
+              ? 'Setelah dikunci, hanya Admin HR / Super Admin yang dapat membuka kembali periode ini.'
+              : 'Pastikan koordinasi dengan tim Payroll HR sebelum mengubah data periode tutup buku.',
+            confirmLabel: nextClosed ? 'Ya, Kunci Periode' : 'Ya, Buka Kunci',
+          });
+          if (!ok) return;
+          await runAction(
+            async () => {
+              await apiFetch(`/workforce/periods/${period.id}/close`, {
+                method: 'PATCH',
+                body: JSON.stringify({ isClosed: nextClosed }),
+              });
+            },
+            nextClosed
+              ? `Periode ${period.code} berhasil dikunci (Tutup Buku).`
+              : `Periode ${period.code} berhasil dibuka kembali.`,
+            nextClosed ? 'Mengunci periode tutup buku…' : 'Membuka kunci periode…',
+          );
         }}
         onCreatePeriod={async (payload) => {
           await runAction(async () => {

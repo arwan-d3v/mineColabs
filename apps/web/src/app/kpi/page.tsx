@@ -556,16 +556,24 @@ export default function KpiDashboardPage() {
                     <div>
                       <div className="text-mc-text-secondary">{t('WO Selesai', 'WO Done')}</div>
                       <div className="font-bold text-mc-text">
-                        {tech.ticketsCompleted}/{tech.ticketsIssued} ({tech.completionRatePct}%)
+                        {tech.ticketsIssued > 0
+                          ? `${tech.ticketsCompleted}/${tech.ticketsIssued} (${tech.completionRatePct}%)`
+                          : '—'}
                       </div>
                     </div>
                     <div>
                       <div className="text-mc-text-secondary">Redo / SLA</div>
                       <div className="font-bold text-mc-text">
-                        <span className={tech.redoIndexPct === 0 ? 'text-status-success' : 'text-status-critical'}>
-                          {tech.redoIndexPct}%
-                        </span>{' '}
-                        / {tech.slaOnTimePct}%
+                        {tech.ticketsIssued > 0 ? (
+                          <>
+                            <span className={tech.redoIndexPct === 0 ? 'text-status-success' : 'text-status-critical'}>
+                              {tech.redoIndexPct}%
+                            </span>{' '}
+                            / {tech.ticketsCompleted > 0 ? `${tech.slaOnTimePct}%` : '—'}
+                          </>
+                        ) : (
+                          '—'
+                        )}
                       </div>
                     </div>
                   </div>
@@ -624,24 +632,38 @@ export default function KpiDashboardPage() {
                           {tech.ticketsCompleted} / {tech.ticketsIssued}
                         </td>
                         <td className="px-3 py-3 text-right font-mono font-semibold tabular-nums text-mc-text">
-                          {tech.completionRatePct}%
+                          {tech.ticketsIssued > 0 ? (
+                            `${tech.completionRatePct}%`
+                          ) : (
+                            <span className="font-normal text-mc-text-secondary">—</span>
+                          )}
                         </td>
                         <td className="px-3 py-3 text-right font-mono tabular-nums">
-                          <span
-                            className={
-                              tech.redoIndexPct === 0
-                                ? 'font-semibold text-status-success'
-                                : 'font-semibold text-status-critical'
-                            }
-                          >
-                            {tech.redoIndexPct}%
-                          </span>
-                          <div className="text-[10px] text-mc-text-secondary">
-                            {tech.redoJobsCount} redo · FTFR {tech.firstTimeFixRatePct}%
-                          </div>
+                          {tech.ticketsIssued > 0 ? (
+                            <>
+                              <span
+                                className={
+                                  tech.redoIndexPct === 0
+                                    ? 'font-semibold text-status-success'
+                                    : 'font-semibold text-status-critical'
+                                }
+                              >
+                                {tech.redoIndexPct}%
+                              </span>
+                              <div className="text-[10px] text-mc-text-secondary">
+                                {tech.redoJobsCount} redo · FTFR {tech.firstTimeFixRatePct}%
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-mc-text-secondary">—</span>
+                          )}
                         </td>
                         <td className="px-3 py-3 text-right font-mono tabular-nums text-mc-text">
-                          {tech.slaOnTimePct}%
+                          {tech.ticketsCompleted > 0 ? (
+                            `${tech.slaOnTimePct}%`
+                          ) : (
+                            <span className="text-mc-text-secondary">—</span>
+                          )}
                         </td>
                         <td className="px-3 py-3 text-right font-mono tabular-nums">
                           <div className="font-semibold text-mc-text">{tech.loggedManHours}h</div>

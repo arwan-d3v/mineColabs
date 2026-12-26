@@ -30,6 +30,7 @@ import {
   DecideLeaveRequestDto,
   ManualAttendanceDto,
   RecordTrainingDto,
+  SetRosterPeriodClosedDto,
   ToggleKimperDto,
   UpdateShiftTemplateDto,
   VerifyAttendanceDto,
@@ -115,6 +116,18 @@ export class WorkforceController {
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
     return this.workforceService.createPeriod(dto, actor.id, ip);
+  }
+
+  @Patch('periods/:id/close')
+  @Permissions(PERMISSIONS.WORKFORCE_WRITE)
+  setPeriodClosed(
+    @Param('id') id: string,
+    @Body() dto: SetRosterPeriodClosedDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.workforceService.setPeriodClosed(id, dto, actor, ip);
   }
 
   // --- Roster Calendar, Assignments & Per-Day/Week Overrides ---

@@ -556,7 +556,9 @@ function CompensationPrintContent() {
                   <td className="px-1 py-1 text-right">
                     {fmtNum(statement.dailyRows.reduce((a, r) => a + r.workHours, 0))}
                   </td>
-                  <td className="px-1 py-1 text-right">0.00</td>
+                  <td className="px-1 py-1 text-right">
+                    {fmtNum(statement.dailyRows.reduce((a, r) => a + r.paidWorkHours, 0))}
+                  </td>
                   <td className="px-1 py-1 text-right">
                     {fmtNum(statement.attendanceSummary.overtimeHours)}
                   </td>

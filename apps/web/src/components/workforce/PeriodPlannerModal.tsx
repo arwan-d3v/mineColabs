@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, CalendarPlus, CheckSquare, RotateCcw } from 'lucide-react';
+import { CalendarCheck2, CalendarPlus, CheckSquare, Lock, RotateCcw, Unlock } from 'lucide-react';
 import {
   EmployeeDto,
   RosterCalendarResponseDto,
@@ -25,7 +25,10 @@ interface PeriodPlannerModalProps {
   roster: RosterCalendarResponseDto | null;
   selectedPeriodId: string;
   busy: boolean;
+  canClosePeriod?: boolean;
+  canReopenPeriod?: boolean;
   onSelectPeriod: (periodId: string) => void;
+  onTogglePeriodClosed?: (period: RosterPeriodDto, nextClosed: boolean) => Promise<void>;
   onCreatePeriod: (payload: {
     code: string;
     name: string;
@@ -58,7 +61,10 @@ export function PeriodPlannerModal({
   roster,
   selectedPeriodId,
   busy,
+  canClosePeriod = false,
+  canReopenPeriod = false,
   onSelectPeriod,
+  onTogglePeriodClosed,
   onCreatePeriod,
   onBulkAssignOverrides,
 }: PeriodPlannerModalProps) {
@@ -333,6 +339,15 @@ export function PeriodPlannerModal({
       {/* ================================================================ */}
       {mode === 'assign' && (
         <div className="space-y-4">
+          {roster?.period?.isClosed && (
+            <div className="flex items-start gap-2.5 rounded-card border border-status-warning-border bg-status-warning-bg px-3.5 py-2.5 text-xs text-status-warning">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div>
+                <span className="font-bold">Periode Tutup Buku Dikunci ({roster.period.code}):</span>{' '}
+                Perubahan shift, absensi, dan callout pada rentang {roster.from} s/d {roster.to} dinonaktifkan agar data Payroll tetap konsisten. Hubungi Admin HR untuk membuka kunci periode jika diperlukan revisi.
+              </div>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <FieldLabel htmlFor="pp-emp">Pilih Karyawan*</FieldLabel>
@@ -524,7 +539,7 @@ export function PeriodPlannerModal({
                   type="button"
                   variant={targetAction === '__CLEAR__' ? 'secondary' : 'primary'}
                   size="sm"
-                  disabled={busy || !empId || selectedDates.length === 0}
+                  disabled={busy || !empId || selectedDates.length === 0 || Boolean(roster?.period?.isClosed)}
                   onClick={handleApplyOverrides}
                   className="w-full"
                 >
@@ -706,20 +721,21 @@ export function PeriodPlannerModal({
             <div className="text-xs font-semibold uppercase tracking-wider text-mc-text-secondary">
               Daftar Periode Tersimpan
             </div>
-            <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
               {periods.map((p) => {
                 const active = selectedPeriodId === p.id;
+                const canToggleThis = p.isClosed ? canReopenPeriod : canClosePeriod;
                 return (
                   <div
                     key={p.id}
-                    className={`flex items-center justify-between gap-2 rounded-card border px-3 py-2.5 text-xs ${
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-card border px-3 py-2.5 text-xs ${
                       active
                         ? 'border-mc-accent bg-mc-accent-soft'
                         : 'border-mc-border bg-mc-surface'
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono font-bold text-mc-accent">{p.code}</span>
                         <span className="truncate font-semibold text-mc-text">{p.name}</span>
                         {p.isDefault && (
@@ -727,43 +743,59 @@ export function PeriodPlannerModal({
                             DEFAULT
                           </span>
                         )}
+                        {p.isClosed && (
+                          <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-warning-border bg-status-warning-bg px-1.5 py-0.5 text-[10px] font-bold text-status-warning">
+                            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                            CLOSED
+                          </span>
+                        )}
                       </div>
                       <div className="mt-0.5 font-mono text-[11px] text-mc-text-secondary tabular-nums">
                         {p.startDate.slice(0, 10)} → {p.endDate.slice(0, 10)} · Cutoff tgl {p.cutoffDay}
                       </div>
                     </div>
-                    <Button
-                      type="button"
-                      variant={active ? 'secondary' : 'primary'}
-                      size="sm"
-                      onClick={() => {
-                        onSelectPeriod(p.id);
-                        setMode('assign');
-                      }}
-                    >
-                      {active ? 'Aktif' : 'Buka'}
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      {onTogglePeriodClosed && canToggleThis && (
+                        <Button
+                          type="button"
+                          variant={p.isClosed ? 'secondary' : 'danger'}
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => onTogglePeriodClosed(p, !p.isClosed)}
+                          title={
+                            p.isClosed
+                              ? 'Buka kunci periode tutup buku (Admin HR / Super Admin)'
+                              : 'Kunci periode tutup buku agar roster & absensi tidak berubah'
+                          }
+                        >
+                          {p.isClosed ? (
+                            <>
+                              <Unlock className="h-3 w-3" aria-hidden="true" />
+                              <span>Buka Kunci</span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              <span>Tutup Buku</span>
+                            </>
+                          )}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant={active ? 'secondary' : 'primary'}
+                        size="sm"
+                        onClick={() => {
+                          onSelectPeriod(p.id);
+                          setMode('assign');
+                        }}
+                      >
+                        {active ? 'Aktif' : 'Buka'}
+                      </Button>
+                    </div>
                   </div>
                 );
               })}
-            </div>
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-mc-border/70 pt-2 text-[11px]">
-              <label className="flex cursor-pointer items-center gap-2 font-medium text-mc-text">
-                <input
-                  type="checkbox"
-                  checked={respectFixedOff}
-                  onChange={(e) => setRespectFixedOff(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-[var(--mc-accent)]"
-                />
-                <span>
-                  Tetap hormati <strong>Fixed Weekly OFF</strong> karyawan saat assign DS / NS
-                </span>
-              </label>
-              {activeEmployeeRow && activeEmployeeRow.fixedOffWeekdays.length > 0 && (
-                <span className="font-mono text-[10px] text-mc-accent">
-                  Fixed OFF aktif: {activeEmployeeRow.fixedOffWeekdays.map((d) => ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'][d]).join(', ')}
-                </span>
-              )}
             </div>
           </div>
         </div>

@@ -48,6 +48,7 @@ import {
   DecideLeaveRequestDto,
   ManualAttendanceDto,
   RecordTrainingDto,
+  SetRosterPeriodClosedDto,
   ToggleKimperDto,
   UpdateShiftTemplateDto,
   VerifyAttendanceDto,
@@ -66,6 +67,57 @@ export class WorkforceService {
 
   private toUtcMidnight(dateInput?: string | Date): Date {
     return toSiteMidnightUtc(dateInput);
+  }
+
+  private async assertDatesNotInClosedPeriod(dates: Date[]): Promise<void> {
+    if (dates.length === 0) return;
+    const sorted = dates
+      .map((d) => this.toUtcMidnight(d))
+      .sort((a, b) => a.getTime() - b.getTime());
+    const minDate = sorted[0];
+    const maxDate = sorted[sorted.length - 1];
+
+    const closedPeriods = await this.prisma.rosterPeriod.findMany({
+      where: {
+        isClosed: true,
+        startDate: { lte: maxDate },
+        endDate: { gte: minDate },
+      },
+      select: { code: true, name: true, startDate: true, endDate: true },
+    });
+
+    for (const period of closedPeriods) {
+      const pStart = this.toUtcMidnight(period.startDate).getTime();
+      const pEnd = this.toUtcMidnight(period.endDate).getTime();
+      const hit = sorted.find((d) => {
+        const t = d.getTime();
+        return t >= pStart && t <= pEnd;
+      });
+      if (hit) {
+        const dateStr = hit.toISOString().slice(0, 10);
+        throw new BadRequestException(
+          `Tanggal ${dateStr} berada pada periode tutup buku yang sudah dikunci (${period.code} — ${period.name}). Buka kunci periode terlebih dahulu melalui Admin HR.`,
+        );
+      }
+    }
+  }
+
+  private async assertRangeNotInClosedPeriod(startDate: Date, endDate: Date): Promise<void> {
+    const start = this.toUtcMidnight(startDate);
+    const end = this.toUtcMidnight(endDate);
+    const closed = await this.prisma.rosterPeriod.findFirst({
+      where: {
+        isClosed: true,
+        startDate: { lte: end },
+        endDate: { gte: start },
+      },
+      select: { code: true, name: true },
+    });
+    if (closed) {
+      throw new BadRequestException(
+        `Rentang tanggal bersinggungan dengan periode tutup buku yang sudah dikunci (${closed.code} — ${closed.name}).`,
+      );
+    }
   }
 
   private resolveSelfServiceEmployeeId(
@@ -382,6 +434,57 @@ export class WorkforceService {
     return period;
   }
 
+  async setPeriodClosed(
+    periodId: string,
+    dto: SetRosterPeriodClosedDto,
+    actor: AuthenticatedUser,
+    ipAddress?: string,
+  ) {
+    const canClose =
+      actor.role === RoleCode.SUPER_ADMIN ||
+      actor.role === RoleCode.ADMIN ||
+      actor.permissions?.includes(PERMISSIONS.PAYROLL_ADMIN) ||
+      actor.permissions?.includes(PERMISSIONS.WORKFORCE_APPROVE);
+    const canReopen =
+      actor.role === RoleCode.SUPER_ADMIN ||
+      actor.role === RoleCode.ADMIN ||
+      actor.permissions?.includes(PERMISSIONS.PAYROLL_ADMIN);
+
+    if (dto.isClosed && !canClose) {
+      throw new ForbiddenException(
+        'Hanya Supervisor, Admin HR, atau Super Admin yang dapat mengunci periode tutup buku.',
+      );
+    }
+    if (!dto.isClosed && !canReopen) {
+      throw new ForbiddenException(
+        'Hanya Admin HR atau Super Admin yang dapat membuka kembali periode tutup buku yang sudah dikunci.',
+      );
+    }
+
+    const existing = await this.prisma.rosterPeriod.findUnique({ where: { id: periodId } });
+    if (!existing) throw new NotFoundException('Roster period not found');
+
+    const updated = await this.prisma.rosterPeriod.update({
+      where: { id: periodId },
+      data: { isClosed: dto.isClosed },
+    });
+
+    await this.audit.record({
+      action: AuditAction.WORKFORCE_ROSTER_UPDATED,
+      entityType: 'RosterPeriod',
+      entityId: updated.id,
+      actorId: actor.id,
+      metadata: {
+        operation: dto.isClosed ? 'PERIOD_CLOSED' : 'PERIOD_REOPENED',
+        code: updated.code,
+        name: updated.name,
+        isClosed: updated.isClosed,
+      },
+      ipAddress,
+    });
+    return updated;
+  }
+
   async bulkUpsertOverrides(
     dto: BulkRosterOverrideDto,
     actorId: string,
@@ -403,6 +506,8 @@ export class WorkforceService {
     const normalizedDates = Array.from(
       new Set(dto.dates.map((d) => this.toUtcMidnight(d).toISOString())),
     ).map((iso) => new Date(iso));
+
+    await this.assertDatesNotInClosedPeriod(normalizedDates);
 
     if (dto.clear) {
       const deleted = await this.prisma.employeeRosterOverride.deleteMany({
@@ -755,18 +860,18 @@ export class WorkforceService {
       const pEnd = this.toUtcMidnight(activePeriod.endDate);
       numDays = Math.min(
         Math.max(Math.floor((pEnd.getTime() - startDate.getTime()) / 86400_000) + 1, 1),
-        93,
+        120,
       );
     } else if (params.from && params.to) {
       startDate = this.toUtcMidnight(params.from);
       const endTarget = this.toUtcMidnight(params.to);
       numDays = Math.min(
         Math.max(Math.floor((endTarget.getTime() - startDate.getTime()) / 86400_000) + 1, 1),
-        93,
+        120,
       );
     } else {
       startDate = this.toUtcMidnight(params.from);
-      numDays = Math.min(Math.max(params.days ?? 14, 1), 93);
+      numDays = Math.min(Math.max(params.days ?? 14, 1), 120);
     }
 
     const endDate = new Date(startDate.getTime() + (numDays - 1) * 86400_000);
@@ -1418,6 +1523,9 @@ export class WorkforceService {
           `Leave request has already been decided (${existing.status})`,
         );
       }
+      if (dto.status === LeaveStatus.APPROVED) {
+        await this.assertRangeNotInClosedPeriod(existing.startDate, existing.endDate);
+      }
 
       const claimed = await tx.leaveRequest.updateMany({
         where: { id, status: LeaveStatus.PENDING },
@@ -1511,6 +1619,7 @@ export class WorkforceService {
 
     const now = new Date();
     const workDate = this.toUtcMidnight(now);
+    await this.assertDatesNotInClosedPeriod([workDate]);
 
     const existingToday = await this.prisma.attendanceLog.findUnique({
       where: { employeeId_workDate: { employeeId, workDate } },
@@ -1620,6 +1729,7 @@ export class WorkforceService {
     if (existing.isVerifiedBySpv) {
       throw new BadRequestException('This attendance record has already been verified');
     }
+    await this.assertDatesNotInClosedPeriod([existing.workDate]);
 
     const shiftOverride = await this.prisma.employeeRosterOverride.findUnique({
       where: { employeeId_workDate: { employeeId, workDate: existing.workDate } },
@@ -1685,6 +1795,7 @@ export class WorkforceService {
     if (!employee) throw new NotFoundException('Employee not found');
 
     const workDate = this.toUtcMidnight(dto.workDate);
+    await this.assertDatesNotInClosedPeriod([workDate]);
     const shiftCode =
       dto.shiftCode ||
       employee.rosterAssignment?.shiftTemplate?.code ||
@@ -1798,6 +1909,7 @@ export class WorkforceService {
       include: { employee: { select: { employeeCode: true, fullName: true } } },
     });
     if (!existing) throw new NotFoundException('Attendance log not found');
+    await this.assertDatesNotInClosedPeriod([existing.workDate]);
 
     const cleanNote =
       typeof dto.verificationNote === 'string' && dto.verificationNote.trim()
@@ -1965,6 +2077,7 @@ export class WorkforceService {
     ipAddress?: string,
   ) {
     const calledAt = dto.calledAt ? new Date(dto.calledAt) : new Date();
+    await this.assertDatesNotInClosedPeriod([this.toUtcMidnight(calledAt)]);
     const arrivedAt = dto.arrivedAt ? new Date(dto.arrivedAt) : null;
     const resolvedAt = dto.resolvedAt ? new Date(dto.resolvedAt) : null;
 

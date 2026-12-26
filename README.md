@@ -35,7 +35,7 @@ Desktop (Chrome/Firefox) · Android (PWA/APK) · iOS (PWA)
 │   ├── backup/              # Automated PostgreSQL pg_dump + optional rclone off-site sync
 │   └── cloudflare/          # Cloudflare Tunnel ingress reference config
 ├── docs/
-│   └── DEPLOYMENT.md        # Ubuntu 24.04 VPS, Cloudflare Tunnel, Access & security checklist
+│   └── MINECOLABS_MASTER_BLUEPRINT_CHANGELOG_FORECAST.md  # Master Blueprint, Changelog, Typing History, Deployment & Forecast Plan
 ├── docker-compose.yml       # Production stack (zero exposed host ports)
 ├── docker-compose.dev.yml   # Local development override (127.0.0.1 only)
 └── .env.example             # Environment variable template
@@ -78,4 +78,4 @@ Desktop (Chrome/Firefox) · Android (PWA/APK) · iOS (PWA)
 - **Live Updates:** Authenticated Socket.IO `/realtime` namespace works over Cloudflare proxied WebSockets.
 - **Automated Backups:** Daily compressed `pg_dump` backups with retention pruning and optional `rclone` off-site upload.
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for full VPS and Cloudflare Tunnel deployment instructions.
+See [docs/MINECOLABS_MASTER_BLUEPRINT_CHANGELOG_FORECAST.md](docs/MINECOLABS_MASTER_BLUEPRINT_CHANGELOG_FORECAST.md) for the complete Master Blueprint, Changelog, Typing History, VPS & Cloudflare Tunnel Deployment Guide, and Forecast Roadmap.
