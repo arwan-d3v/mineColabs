@@ -1,5 +1,10 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, EquipmentStatus, WorkType } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { AuditAction, EquipmentStatus, TicketStatus, WorkType } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -40,13 +45,26 @@ export class MastersService {
     const exists = await this.prisma.equipment.findUnique({ where: { assetCode } });
     if (exists) throw new ConflictException(`Equipment asset code ${assetCode} already exists`);
 
+    const cleanSerial = dto.serialNumber?.trim() || null;
+    if (cleanSerial) {
+      const dupSerial = await this.prisma.equipment.findUnique({
+        where: { serialNumber: cleanSerial },
+        select: { id: true, assetCode: true },
+      });
+      if (dupSerial) {
+        throw new ConflictException(
+          `Serial number ${cleanSerial} sudah terdaftar pada aset ${dupSerial.assetCode}`,
+        );
+      }
+    }
+
     const item = await this.prisma.equipment.create({
       data: {
         assetCode,
         name: dto.name.trim(),
         category: dto.category.trim().toUpperCase(),
         model: dto.model?.trim() || null,
-        serialNumber: dto.serialNumber?.trim() || null,
+        serialNumber: cleanSerial,
         status: dto.status ?? EquipmentStatus.RUNNING,
         siteId: dto.siteId || null,
         departmentId: dto.departmentId || null,
@@ -78,15 +96,41 @@ export class MastersService {
     const existing = await this.prisma.equipment.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Equipment not found');
 
+    if (dto.isActive === false && existing.isActive) {
+      const activeTickets = await this.prisma.ticket.count({
+        where: {
+          equipmentId: id,
+          status: { notIn: [TicketStatus.CLOSED, TicketStatus.CANCELLED] },
+        },
+      });
+      if (activeTickets > 0) {
+        throw new BadRequestException(
+          `Equipment ${existing.assetCode} masih memiliki ${activeTickets} Work Order aktif dan tidak dapat dinonaktifkan.`,
+        );
+      }
+    }
+
+    const nextSerial =
+      dto.serialNumber !== undefined ? dto.serialNumber?.trim() || null : undefined;
+    if (nextSerial && nextSerial !== existing.serialNumber) {
+      const dupSerial = await this.prisma.equipment.findUnique({
+        where: { serialNumber: nextSerial },
+        select: { id: true, assetCode: true },
+      });
+      if (dupSerial && dupSerial.id !== id) {
+        throw new ConflictException(
+          `Serial number ${nextSerial} sudah terdaftar pada aset ${dupSerial.assetCode}`,
+        );
+      }
+    }
+
     const item = await this.prisma.equipment.update({
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.category !== undefined ? { category: dto.category.trim().toUpperCase() } : {}),
         ...(dto.model !== undefined ? { model: dto.model?.trim() || null } : {}),
-        ...(dto.serialNumber !== undefined
-          ? { serialNumber: dto.serialNumber?.trim() || null }
-          : {}),
+        ...(nextSerial !== undefined ? { serialNumber: nextSerial } : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
         ...(dto.siteId !== undefined ? { siteId: dto.siteId || null } : {}),
         ...(dto.departmentId !== undefined ? { departmentId: dto.departmentId || null } : {}),
@@ -154,6 +198,20 @@ export class MastersService {
     const existing = await this.prisma.ticketCategory.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Ticket category not found');
 
+    if (dto.isActive === false && existing.isActive) {
+      const activeTickets = await this.prisma.ticket.count({
+        where: {
+          categoryId: id,
+          status: { notIn: [TicketStatus.CLOSED, TicketStatus.CANCELLED] },
+        },
+      });
+      if (activeTickets > 0) {
+        throw new BadRequestException(
+          `Kategori ${existing.code} masih digunakan oleh ${activeTickets} Work Order aktif.`,
+        );
+      }
+    }
+
     const item = await this.prisma.ticketCategory.update({
       where: { id },
       data: {
@@ -220,6 +278,20 @@ export class MastersService {
   ) {
     const existing = await this.prisma.materialCatalog.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Material catalog item not found');
+
+    if (dto.isActive === false && existing.isActive) {
+      const activeRefs = await this.prisma.ticketMaterial.count({
+        where: {
+          materialId: id,
+          ticket: { status: { notIn: [TicketStatus.CLOSED, TicketStatus.CANCELLED] } },
+        },
+      });
+      if (activeRefs > 0) {
+        throw new BadRequestException(
+          `Material ${existing.partNumber} masih terpasang/diminta pada ${activeRefs} Work Order aktif.`,
+        );
+      }
+    }
 
     const item = await this.prisma.materialCatalog.update({
       where: { id },

@@ -283,7 +283,7 @@ model Equipment {
   name         String
   category     String
   model        String?
-  serialNumber String?
+  serialNumber String?         @unique
   status       EquipmentStatus @default(RUNNING)
 
   siteId       String?
@@ -383,8 +383,9 @@ model Employee {
   onCallSchedules       OnCallSchedule[]
   onCallCallouts        OnCallCallout[]
   trainingRecords           EmployeeTrainingRecord[]
-  compensationProfile       EmployeeCompensationProfile?
+  compensationProfile        EmployeeCompensationProfile?
   compensationChangeRequests CompensationChangeRequest[]
+  payrollRunItems            PayrollRunItem[]
 
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
@@ -423,6 +424,7 @@ model User {
   statusTransitions     TicketStatusHistory[]
   approvedLeaves        LeaveRequest[]        @relation("LeaveApprover")
   verifiedAttendances   AttendanceLog[]       @relation("AttendanceVerifier")
+  frozenPayrollRuns     PayrollRun[]          @relation("PayrollRunFreezer")
   auditLogs             AuditLog[]
 
   @@index([role])
@@ -504,7 +506,12 @@ model Ticket {
   @@index([status])
   @@index([priority])
   @@index([workType])
+  @@index([siteId])
+  @@index([departmentId])
+  @@index([categoryId])
+  @@index([reporterId])
   @@index([assigneeId])
+  @@index([approverId])
   @@index([equipmentId])
   @@index([slaDueAt])
 }
@@ -550,7 +557,7 @@ model TicketManpower {
   ticketId   String
   ticket     Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   employeeId String
-  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   roleInJob  String    @default("TECHNICIAN")
   startedAt  DateTime?
   endedAt    DateTime?
@@ -604,6 +611,7 @@ model AuditLog {
 
   @@index([entityType, entityId])
   @@index([action])
+  @@index([actorId])
   @@index([createdAt(sort: Desc)])
 }
 
@@ -652,17 +660,18 @@ model WorkCyclePattern {
 }
 
 model RosterPeriod {
-  id        String   @id @default(cuid())
-  code      String   @unique
-  name      String
-  startDate DateTime // UTC midnight
-  endDate   DateTime // UTC midnight
-  cutoffDay Int      @default(20) // e.g., 20 means 21st -> 20th monthly tutup buku
-  isClosed  Boolean  @default(false)
-  isDefault Boolean  @default(false)
-  notes     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String      @id @default(cuid())
+  code       String      @unique
+  name       String
+  startDate  DateTime    // UTC midnight
+  endDate    DateTime    // UTC midnight
+  cutoffDay  Int         @default(20) // e.g., 20 means 21st -> 20th monthly tutup buku
+  isClosed   Boolean     @default(false)
+  isDefault  Boolean     @default(false)
+  notes      String?
+  payrollRun PayrollRun?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
 
   @@index([startDate, endDate])
 }
@@ -739,7 +748,7 @@ model LeaveRequest {
 model AttendanceLog {
   id                String           @id @default(cuid())
   employeeId        String
-  employee          Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee          Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   workDate          DateTime         // Normalized UTC midnight for YYYY-MM-DD
   shiftCode         String?
   scheduledStart    String?
@@ -821,7 +830,7 @@ model TrainingCatalog {
 model EmployeeTrainingRecord {
   id            String          @id @default(cuid())
   employeeId    String
-  employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   trainingId    String
   training      TrainingCatalog @relation(fields: [trainingId], references: [id], onDelete: Cascade)
   completedAt   DateTime
@@ -854,15 +863,15 @@ model EmployeeCompensationProfile {
   ptkpStatus                String    @default("TK/0") // TK/0..3, K/0..3 -> TER A/B/C
   isCampProvided            Boolean   @default(false)
 
-  // Earnings Rates (IDR)
-  basicSalary               Float     @default(4269700)
-  accomFixedRate            Float     @default(60000)
+  // Earnings Rates (IDR — exact Decimal(14,2) for financial precision)
+  basicSalary               Decimal   @default(4269700) @db.Decimal(14, 2)
+  accomFixedRate            Decimal   @default(60000) @db.Decimal(14, 2)
   accomFixedDays            Int       @default(20)
-  accomDailyRate            Float     @default(10000)
-  accomZeroAlpaRate         Float     @default(5000)
-  fieldDailyRate            Float     @default(35000)
-  fieldNoAbsenceRate        Float     @default(5000)
-  nightShiftRate            Float     @default(30000)
+  accomDailyRate            Decimal   @default(10000) @db.Decimal(14, 2)
+  accomZeroAlpaRate         Decimal   @default(5000) @db.Decimal(14, 2)
+  fieldDailyRate            Decimal   @default(35000) @db.Decimal(14, 2)
+  fieldNoAbsenceRate        Decimal   @default(5000) @db.Decimal(14, 2)
+  nightShiftRate            Decimal   @default(30000) @db.Decimal(14, 2)
 
   // Optional Calculation Checkboxes & Shift Defaults
   includeFixedInOtBase      Boolean   @default(false)
@@ -875,11 +884,11 @@ model EmployeeCompensationProfile {
   jkmRatePct                Float     @default(0.30)  // JKM 0.30% (JKK+JKM = 2.04%)
   bpjsKesEmpPct             Float     @default(1.0)
   bpjsKesCompPct            Float     @default(4.0)
-  bpjsKesCap                Float     @default(12000000)
+  bpjsKesCap                Decimal   @default(12000000) @db.Decimal(14, 2)
   jhtEmpPct                 Float     @default(2.0)
   jpEmpPct                  Float     @default(1.0)
-  jpCap                     Float     @default(10547400)
-  naturaTaxEstimate         Float     @default(0)     // Optional Tunj. Pajak Natura / Pajak Natura pass-through
+  jpCap                     Decimal   @default(10547400) @db.Decimal(14, 2)
+  naturaTaxEstimate         Decimal   @default(0) @db.Decimal(14, 2) // Optional Tunj. Pajak Natura / Pajak Natura pass-through
 
   // Bank & Optional Custom Lines (JSON: [{ label: string, amount: number }])
   bankName                  String?
@@ -907,7 +916,7 @@ enum CompensationRequestStatus {
 model CompensationChangeRequest {
   id            String                    @id @default(cuid())
   employeeId    String
-  employee      Employee                  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee      Employee                  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   status        CompensationRequestStatus @default(PENDING)
   proposedData  Json
   reason        String?
@@ -920,4 +929,54 @@ model CompensationChangeRequest {
 
   @@index([employeeId, status])
   @@index([status, createdAt(sort: Desc)])
+}
+
+// =============================================================================
+// Immutable Payroll Run Snapshot (Frozen Period Archives for Audit & Payslip)
+// =============================================================================
+
+model PayrollRun {
+  id         String           @id @default(cuid())
+  periodId   String           @unique
+  period     RosterPeriod     @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  periodCode String
+  periodName String
+  fromDate   String
+  toDate     String
+  totalDays  Int
+  dataMode   String           @default("hybrid")
+  includeThr Boolean          @default(false)
+  frozenById String?
+  frozenBy   User?            @relation("PayrollRunFreezer", fields: [frozenById], references: [id], onDelete: SetNull)
+  frozenAt   DateTime         @default(now())
+  notes      String?
+  totalsJson Json
+  items      PayrollRunItem[]
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@index([periodId])
+  @@index([frozenAt(sort: Desc)])
+}
+
+model PayrollRunItem {
+  id              String     @id @default(cuid())
+  runId           String
+  run             PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employeeCode    String
+  fullName        String
+  departmentId    String?
+  basicSalary     Decimal    @db.Decimal(14, 2)
+  totalGross      Decimal    @db.Decimal(14, 2)
+  totalDeductions Decimal    @db.Decimal(14, 2)
+  netSalary       Decimal    @db.Decimal(14, 2)
+  statementJson   Json
+  summaryRowJson  Json
+  createdAt       DateTime   @default(now())
+
+  @@unique([runId, employeeId])
+  @@index([employeeId])
+  @@index([departmentId])
 }

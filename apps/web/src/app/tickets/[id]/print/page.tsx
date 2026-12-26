@@ -547,7 +547,7 @@ export default function PrintWorkOrderPage() {
               </h2>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {[
-                  { title: 'Reported By', name: ticket.reporter.fullName },
+                  { title: 'Reported By', name: ticket.reporter?.fullName ?? '________________' },
                   {
                     title: 'Lead Technician',
                     name: ticket.assignee?.fullName ?? '________________',

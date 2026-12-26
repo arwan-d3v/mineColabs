@@ -192,4 +192,86 @@ export class UsersService {
 
     return updated;
   }
+
+  async listActiveSessions(userId: string, actor: AuthenticatedUser) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true },
+    });
+    if (!target) throw new NotFoundException('User not found');
+
+    if (
+      actor.role !== RoleCode.SUPER_ADMIN &&
+      userId !== actor.id &&
+      ROLE_RANK[target.role] >= ROLE_RANK[actor.role]
+    ) {
+      throw new ForbiddenException('Insufficient role hierarchy to inspect sessions for this user');
+    }
+
+    const sessions = await this.prisma.refreshToken.findMany({
+      where: {
+        userId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true, createdAt: true, expiresAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return sessions.map((s) => ({
+      id: s.id,
+      createdAt: s.createdAt.toISOString(),
+      expiresAt: s.expiresAt.toISOString(),
+    }));
+  }
+
+  async revokeUserSessions(
+    userId: string,
+    actor: AuthenticatedUser,
+    ipAddress?: string,
+    sessionId?: string,
+  ) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, role: true },
+    });
+    if (!target) throw new NotFoundException('User not found');
+
+    if (
+      actor.role !== RoleCode.SUPER_ADMIN &&
+      userId !== actor.id &&
+      ROLE_RANK[target.role] >= ROLE_RANK[actor.role]
+    ) {
+      throw new ForbiddenException('Insufficient role hierarchy to revoke sessions for this user');
+    }
+
+    const revoked = await this.prisma.refreshToken.updateMany({
+      where: {
+        userId,
+        revokedAt: null,
+        ...(sessionId ? { id: sessionId } : {}),
+      },
+      data: { revokedAt: new Date() },
+    });
+
+    if (!sessionId) {
+      this.realtime.disconnectUser(userId);
+    }
+
+    await this.audit.record({
+      action: AuditAction.USER_ROLE_CHANGED,
+      entityType: 'UserSession',
+      entityId: userId,
+      actorId: actor.id,
+      metadata: {
+        operation: sessionId ? 'REVOKE_SINGLE_SESSION' : 'REVOKE_ALL_SESSIONS',
+        targetEmail: target.email,
+        sessionId: sessionId ?? null,
+        revokedCount: revoked.count,
+      },
+      ipAddress,
+    });
+
+    return { ok: true, revokedCount: revoked.count };
+  }
 }

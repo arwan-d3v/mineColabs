@@ -30,6 +30,7 @@ import {
   PayrollDailyRowDto,
   PayrollDailySource,
   PayrollDataMode,
+  PayrollSnapshotMetaDto,
   PayrollStatementDto,
   PtkpStatus,
   RosterCalendarResponseDto,
@@ -46,7 +47,7 @@ import {
 } from '../common/utils/timezone.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkforceService } from '../workforce/workforce.service';
-import { UpsertCompensationProfileDto } from './dto/payroll.dto';
+import { FreezePayrollRunDto, UpsertCompensationProfileDto } from './dto/payroll.dto';
 
 @Injectable()
 export class PayrollService {
@@ -71,6 +72,12 @@ export class PayrollService {
     return out;
   }
 
+  private toNum(val: Prisma.Decimal | number | string | null | undefined): number {
+    if (val === null || val === undefined) return 0;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : 0;
+  }
+
   private mapProfile(
     row: Prisma.EmployeeCompensationProfileGetPayload<Record<string, never>>,
   ): CompensationProfileDto {
@@ -83,14 +90,14 @@ export class PayrollService {
       workLocation: row.workLocation,
       ptkpStatus: row.ptkpStatus as PtkpStatus,
       isCampProvided: row.isCampProvided,
-      basicSalary: row.basicSalary,
-      accomFixedRate: row.accomFixedRate,
+      basicSalary: this.toNum(row.basicSalary),
+      accomFixedRate: this.toNum(row.accomFixedRate),
       accomFixedDays: row.accomFixedDays,
-      accomDailyRate: row.accomDailyRate,
-      accomZeroAlpaRate: row.accomZeroAlpaRate,
-      fieldDailyRate: row.fieldDailyRate,
-      fieldNoAbsenceRate: row.fieldNoAbsenceRate,
-      nightShiftRate: row.nightShiftRate,
+      accomDailyRate: this.toNum(row.accomDailyRate),
+      accomZeroAlpaRate: this.toNum(row.accomZeroAlpaRate),
+      fieldDailyRate: this.toNum(row.fieldDailyRate),
+      fieldNoAbsenceRate: this.toNum(row.fieldNoAbsenceRate),
+      nightShiftRate: this.toNum(row.nightShiftRate),
       includeFixedInOtBase: row.includeFixedInOtBase,
       includeFixedInBpjsBase: row.includeFixedInBpjsBase,
       workPatternDays: row.workPatternDays,
@@ -99,11 +106,11 @@ export class PayrollService {
       jkmRatePct: row.jkmRatePct,
       bpjsKesEmpPct: row.bpjsKesEmpPct,
       bpjsKesCompPct: row.bpjsKesCompPct,
-      bpjsKesCap: row.bpjsKesCap,
+      bpjsKesCap: this.toNum(row.bpjsKesCap),
       jhtEmpPct: row.jhtEmpPct,
       jpEmpPct: row.jpEmpPct,
-      jpCap: row.jpCap,
-      naturaTaxEstimate: row.naturaTaxEstimate,
+      jpCap: this.toNum(row.jpCap),
+      naturaTaxEstimate: this.toNum(row.naturaTaxEstimate),
       bankName: row.bankName,
       bankAccountNo: row.bankAccountNo,
       customAllowances: this.parseLineItems(row.customAllowances),
@@ -1497,6 +1504,44 @@ export class PayrollService {
     };
   }
 
+  private buildSnapshotMeta(run: {
+    id: string;
+    periodId: string;
+    frozenAt: Date;
+    dataMode: string;
+    includeThr: boolean;
+    notes: string | null;
+    frozenBy?: { fullName: string } | null;
+  }): PayrollSnapshotMetaDto {
+    return {
+      runId: run.id,
+      periodId: run.periodId,
+      frozenAt: run.frozenAt.toISOString(),
+      frozenByName: run.frozenBy?.fullName ?? null,
+      dataMode: this.normalizeDataMode(run.dataMode),
+      includeThr: run.includeThr,
+      notes: run.notes,
+    };
+  }
+
+  private summarizeHrRows(rows: HrPayrollSummaryRowDto[]): HrPayrollSummaryDto['totals'] {
+    const round2 = (v: number) => Math.round(v * 100) / 100;
+    return {
+      employeeCount: rows.length,
+      verifiedCount: rows.filter((r) => r.isHrVerified).length,
+      selfInputCount: rows.filter((r) => !r.isHrVerified).length,
+      pendingRequestsCount: rows.filter((r) => r.hasPendingChangeRequest).length,
+      totalBasicSalary: round2(rows.reduce((a, r) => a + r.basicSalary, 0)),
+      totalAllowances: round2(rows.reduce((a, r) => a + r.allowancesTotal, 0)),
+      totalOvertime: round2(rows.reduce((a, r) => a + r.overtimeTotal, 0)),
+      totalGross: round2(rows.reduce((a, r) => a + r.totalGross, 0)),
+      totalBpjsEmployee: round2(rows.reduce((a, r) => a + r.bpjsEmployeeTotal, 0)),
+      totalPph21: round2(rows.reduce((a, r) => a + r.pph21Amount, 0)),
+      totalDeductions: round2(rows.reduce((a, r) => a + r.totalDeductions, 0)),
+      totalNetSalary: round2(rows.reduce((a, r) => a + r.netSalary, 0)),
+    };
+  }
+
   async buildStatementForEmployee(
     employeeId: string,
     params: {
@@ -1507,6 +1552,25 @@ export class PayrollService {
       dataMode?: PayrollDataMode;
     },
   ): Promise<PayrollStatementDto> {
+    // Serve immutable frozen snapshot when viewing a frozen closing period
+    if (params.periodId) {
+      const frozenRun = await this.prisma.payrollRun.findUnique({
+        where: { periodId: params.periodId },
+        include: {
+          frozenBy: { select: { fullName: true } },
+          items: { where: { employeeId }, take: 1 },
+        },
+      });
+      if (frozenRun && frozenRun.items[0]) {
+        const frozenStatement = frozenRun.items[0]
+          .statementJson as unknown as PayrollStatementDto;
+        return {
+          ...frozenStatement,
+          snapshot: this.buildSnapshotMeta(frozenRun),
+        };
+      }
+    }
+
     const dataMode = this.normalizeDataMode(params.dataMode);
     const fallbackRange = this.resolveDefaultCutoff16To15();
     const useExplicit = Boolean(params.periodId || (params.from && params.to));
@@ -1591,36 +1655,41 @@ export class PayrollService {
         : [];
     const reviewerMap = new Map(reviewers.map((u) => [u.id, u.fullName]));
 
-    return this.computeStatementFromPreloaded({
-      roster,
-      fallbackRangeName: fallbackRange.name,
-      dataMode,
-      includeThr: params.includeThr,
-      employee,
-      profile,
-      rosterRow: roster.rows.find((r) => r.employeeId === employeeId),
-      attendanceLogs,
-      shiftByCode: new Map(shiftTemplates.map((s) => [s.code, s])),
-      onCallCallouts,
-      pendingChangeRequest: pendingReqRow
-        ? this.mapChangeRequestSync(pendingReqRow, reviewerMap)
-        : null,
-      lastChangeRequest: lastReqRow
-        ? this.mapChangeRequestSync(lastReqRow, reviewerMap)
-        : null,
-    });
+    return {
+      ...this.computeStatementFromPreloaded({
+        roster,
+        fallbackRangeName: fallbackRange.name,
+        dataMode,
+        includeThr: params.includeThr,
+        employee,
+        profile,
+        rosterRow: roster.rows.find((r) => r.employeeId === employeeId),
+        attendanceLogs,
+        shiftByCode: new Map(shiftTemplates.map((s) => [s.code, s])),
+        onCallCallouts,
+        pendingChangeRequest: pendingReqRow
+          ? this.mapChangeRequestSync(pendingReqRow, reviewerMap)
+          : null,
+        lastChangeRequest: lastReqRow
+          ? this.mapChangeRequestSync(lastReqRow, reviewerMap)
+          : null,
+      }),
+      snapshot: null,
+    };
   }
 
-  // --- STRICT ADMIN HR & SUPER ADMIN SUMMARY REPORT (O(1) BATCHED QUERIES) ---
-  async getHrSummary(params: {
+  private async computeLiveHrBatch(params: {
     periodId?: string;
     from?: string;
     to?: string;
     departmentId?: string;
     includeThr?: boolean;
-    dataMode?: PayrollDataMode;
-  }): Promise<HrPayrollSummaryDto> {
-    const dataMode = this.normalizeDataMode(params.dataMode);
+    dataMode: PayrollDataMode;
+  }): Promise<{
+    periodMeta: HrPayrollSummaryDto['period'];
+    statements: Array<{ statement: PayrollStatementDto; departmentId: string | null }>;
+    rows: HrPayrollSummaryRowDto[];
+  }> {
     const fallbackRange = this.resolveDefaultCutoff16To15();
     const useExplicit = Boolean(params.periodId || (params.from && params.to));
 
@@ -1654,25 +1723,7 @@ export class PayrollService {
     };
 
     if (employees.length === 0) {
-      return {
-        dataMode,
-        period: periodMeta,
-        totals: {
-          employeeCount: 0,
-          verifiedCount: 0,
-          selfInputCount: 0,
-          pendingRequestsCount: 0,
-          totalBasicSalary: 0,
-          totalAllowances: 0,
-          totalOvertime: 0,
-          totalGross: 0,
-          totalBpjsEmployee: 0,
-          totalPph21: 0,
-          totalDeductions: 0,
-          totalNetSalary: 0,
-        },
-        rows: [],
-      };
+      return { periodMeta, statements: [], rows: [] };
     }
 
     const employeeIds = employees.map((e) => e.id);
@@ -1746,10 +1797,10 @@ export class PayrollService {
     const statements = employees.map((emp) => {
       const profile = profileMap.get(emp.id)!;
       const pendingReq = pendingReqByEmp.get(emp.id) ?? null;
-      return this.computeStatementFromPreloaded({
+      const statement = this.computeStatementFromPreloaded({
         roster,
         fallbackRangeName: fallbackRange.name,
-        dataMode,
+        dataMode: params.dataMode,
         includeThr: params.includeThr,
         employee: emp,
         profile,
@@ -1760,9 +1811,10 @@ export class PayrollService {
         pendingChangeRequest: pendingReq,
         lastChangeRequest: pendingReq,
       });
+      return { statement, departmentId: emp.departmentId ?? null };
     });
 
-    const rows: HrPayrollSummaryRowDto[] = statements.map((st) => {
+    const rows: HrPayrollSummaryRowDto[] = statements.map(({ statement: st }) => {
       const allowancesTotal =
         Math.round(
           (st.earnings.accomTotal +
@@ -1811,28 +1863,207 @@ export class PayrollService {
       };
     });
 
-    const round2 = (v: number) => Math.round(v * 100) / 100;
+    return { periodMeta, statements, rows };
+  }
 
-    const totals = {
-      employeeCount: rows.length,
-      verifiedCount: rows.filter((r) => r.isHrVerified).length,
-      selfInputCount: rows.filter((r) => !r.isHrVerified).length,
-      pendingRequestsCount: rows.filter((r) => r.hasPendingChangeRequest).length,
-      totalBasicSalary: round2(rows.reduce((a, r) => a + r.basicSalary, 0)),
-      totalAllowances: round2(rows.reduce((a, r) => a + r.allowancesTotal, 0)),
-      totalOvertime: round2(rows.reduce((a, r) => a + r.overtimeTotal, 0)),
-      totalGross: round2(rows.reduce((a, r) => a + r.totalGross, 0)),
-      totalBpjsEmployee: round2(rows.reduce((a, r) => a + r.bpjsEmployeeTotal, 0)),
-      totalPph21: round2(rows.reduce((a, r) => a + r.pph21Amount, 0)),
-      totalDeductions: round2(rows.reduce((a, r) => a + r.totalDeductions, 0)),
-      totalNetSalary: round2(rows.reduce((a, r) => a + r.netSalary, 0)),
+  // --- STRICT ADMIN HR & SUPER ADMIN SUMMARY REPORT (FROZEN SNAPSHOT OR O(1) LIVE BATCH) ---
+  async getHrSummary(params: {
+    periodId?: string;
+    from?: string;
+    to?: string;
+    departmentId?: string;
+    includeThr?: boolean;
+    dataMode?: PayrollDataMode;
+  }): Promise<HrPayrollSummaryDto> {
+    if (params.periodId) {
+      const frozenRun = await this.prisma.payrollRun.findUnique({
+        where: { periodId: params.periodId },
+        include: {
+          frozenBy: { select: { fullName: true } },
+          items: {
+            where: params.departmentId ? { departmentId: params.departmentId } : undefined,
+            orderBy: { employeeCode: 'asc' },
+          },
+        },
+      });
+      if (frozenRun) {
+        const rows = frozenRun.items.map(
+          (item) => item.summaryRowJson as unknown as HrPayrollSummaryRowDto,
+        );
+        return {
+          dataMode: this.normalizeDataMode(frozenRun.dataMode),
+          period: {
+            id: frozenRun.periodId,
+            code: frozenRun.periodCode,
+            name: frozenRun.periodName,
+            from: frozenRun.fromDate,
+            to: frozenRun.toDate,
+            totalDays: frozenRun.totalDays,
+          },
+          totals: this.summarizeHrRows(rows),
+          rows,
+          snapshot: this.buildSnapshotMeta(frozenRun),
+        };
+      }
+    }
+
+    const dataMode = this.normalizeDataMode(params.dataMode);
+    const { periodMeta, rows } = await this.computeLiveHrBatch({
+      periodId: params.periodId,
+      from: params.from,
+      to: params.to,
+      departmentId: params.departmentId,
+      includeThr: params.includeThr,
+      dataMode,
+    });
+
+    return {
+      dataMode,
+      period: periodMeta,
+      totals: this.summarizeHrRows(rows),
+      rows,
+      snapshot: null,
     };
+  }
+
+  // --- IMMUTABLE PAYROLL RUN SNAPSHOT (FREEZE / UNFREEZE PERIOD) ---
+  async freezePayrollRun(
+    dto: FreezePayrollRunDto,
+    actor: AuthenticatedUser,
+    ipAddress?: string,
+  ): Promise<HrPayrollSummaryDto> {
+    const period = await this.prisma.rosterPeriod.findUnique({
+      where: { id: dto.periodId },
+    });
+    if (!period) throw new NotFoundException('Periode tutup buku tidak ditemukan.');
+
+    const existingRun = await this.prisma.payrollRun.findUnique({
+      where: { periodId: dto.periodId },
+      select: { id: true },
+    });
+    if (existingRun) {
+      throw new ConflictException(
+        'Periode ini sudah dibekukan (Frozen Snapshot). Hapus/buka snapshot terlebih dahulu jika ingin membekukan ulang.',
+      );
+    }
+
+    const dataMode = this.normalizeDataMode(dto.dataMode);
+    const includeThr = Boolean(dto.includeThr);
+    const cleanNotes = this.sanitizeNullableString(dto.notes);
+
+    const { periodMeta, statements, rows } = await this.computeLiveHrBatch({
+      periodId: period.id,
+      includeThr,
+      dataMode,
+    });
+    const totals = this.summarizeHrRows(rows);
+
+    const createdRun = await this.prisma.$transaction(async (tx) => {
+      // Automatically lock RosterPeriod.isClosed so source roster/attendance stays immutable
+      if (!period.isClosed) {
+        await tx.rosterPeriod.update({
+          where: { id: period.id },
+          data: { isClosed: true },
+        });
+      }
+
+      const run = await tx.payrollRun.create({
+        data: {
+          periodId: period.id,
+          periodCode: periodMeta.code,
+          periodName: periodMeta.name,
+          fromDate: periodMeta.from,
+          toDate: periodMeta.to,
+          totalDays: periodMeta.totalDays,
+          dataMode,
+          includeThr,
+          frozenById: actor.id,
+          notes: cleanNotes,
+          totalsJson: totals as unknown as Prisma.InputJsonValue,
+        },
+        include: {
+          frozenBy: { select: { fullName: true } },
+        },
+      });
+
+      if (statements.length > 0) {
+        await tx.payrollRunItem.createMany({
+          data: statements.map(({ statement: st, departmentId }, idx) => ({
+            runId: run.id,
+            employeeId: st.employee.id,
+            employeeCode: st.employee.employeeCode,
+            fullName: st.employee.fullName,
+            departmentId,
+            basicSalary: st.earnings.basicSalary,
+            totalGross: st.earnings.totalGross,
+            totalDeductions: st.deductions.totalDeductions,
+            netSalary: st.netSalary,
+            statementJson: st as unknown as Prisma.InputJsonValue,
+            summaryRowJson: rows[idx] as unknown as Prisma.InputJsonValue,
+          })),
+        });
+      }
+
+      return run;
+    });
+
+    await this.audit.record({
+      action: AuditAction.COMPENSATION_VERIFIED,
+      entityType: 'PayrollRun',
+      entityId: createdRun.id,
+      actorId: actor.id,
+      metadata: {
+        operation: 'PAYROLL_RUN_FROZEN',
+        periodId: period.id,
+        periodCode: period.code,
+        employeeCount: rows.length,
+        totalNetSalary: totals.totalNetSalary,
+        dataMode,
+        includeThr,
+      },
+      ipAddress,
+    });
 
     return {
       dataMode,
       period: periodMeta,
       totals,
       rows,
+      snapshot: this.buildSnapshotMeta(createdRun),
     };
+  }
+
+  async unfreezePayrollRun(
+    periodId: string,
+    actor: AuthenticatedUser,
+    ipAddress?: string,
+  ): Promise<{ unfrozen: boolean; periodId: string }> {
+    const existing = await this.prisma.payrollRun.findUnique({
+      where: { periodId },
+      select: { id: true, periodCode: true, periodName: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Tidak ada Payroll Snapshot aktif pada periode ini.');
+    }
+
+    await this.prisma.payrollRun.delete({
+      where: { id: existing.id },
+    });
+
+    await this.audit.record({
+      action: AuditAction.COMPENSATION_VERIFIED,
+      entityType: 'PayrollRun',
+      entityId: existing.id,
+      actorId: actor.id,
+      metadata: {
+        operation: 'PAYROLL_RUN_UNFROZEN',
+        periodId,
+        periodCode: existing.periodCode,
+        periodName: existing.periodName,
+      },
+      ipAddress,
+    });
+
+    return { unfrozen: true, periodId };
   }
 }

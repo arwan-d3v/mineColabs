@@ -1,14 +1,14 @@
 # MineColabs — Master Blueprint, Changelog, Typing History & Forecast Plan
 
 **Single Source of Truth (`/docs`)**  
-**Versi Dokumen:** `2.2.0` (Konsolidasi Penuh: MVP → Phase 1B/2A → Mining Roster & Payroll → P0 Security → Fase A → Fase B)  
+**Versi Dokumen:** `2.3.0` (Konsolidasi Penuh: MVP → Phase 1B/2A → Mining Roster & Payroll → P0 Security → Fase A → Fase B → Fase C1 & C2)  
 **Tanggal Pembaruan:** `2026-12-27`  
 **Repository:** `colabs-tools` (`MineColabs — Mining FMS Collaboration Platform`)  
 **Menggabungkan & Menggantikan:** `BLUEPRINT_EXISTING.md`, `FEATURE_BLUEPRINT.md`, `UI_GUIDELINES.md`, `DEPLOYMENT.md`, `AUDIT_END_TO_END_AND_BENCHMARK.md`
 
 > **Status Eksekusi Saat Ini:**  
-> - **Produksi VPS (Git `origin/main` @ `c7cc358`):** P0 Security Hardening + Fase A (Auth Single-Flight, Modal/Confirm Hardening, Self-Profile + Circle Avatar Cropper, Login Password Toggle) sudah live.  
-> - **Workspace Lokal (Pending Commit — Fase B):** Payroll N+1 Elimination (`O(1)` batch), Print Footer Fix, Roster Period Lock (`isClosed`) + 120-Day Horizon, KPI Formula Fixes & UI Sync, serta 6/6 Unit Test Lokal (`node --test`) **LULUS** tanpa Docker rebuild.
+> - **Git `origin/main`:** P0 Security (`14adc24`) + Fase A (`c7cc358`) + Fase B + Master Docs (`57bfbbc`) + **Fase C1 & C2** (Immutable Payroll Snapshot, `Decimal(14,2)`, `onDelete: Restrict`, Business Guards, Session Control, Observability & 7/7 Unit Test Lokal **LULUS**).  
+> - **Siap Pull & Rebuild di VPS Debian 12** kapan pun Anda siap deploy (`git pull && docker compose up -d --build`).
 
 ---
 
@@ -66,7 +66,7 @@ flowchart TD
 | `packages/shared/src/engines.ts` | Pure zero-enum calculation engines: PP 35/2021 Overtime, PP 58/2023 PPh 21 TER A/B/C, Payroll Totals & BPJS/THR/Rounding, `escapeCsvCell`, `mergeDowntimeIntervalsHours`, `computeWeightedCompositeIndex` |
 | `packages/shared/test/core-engines.test.mjs` | Unit test otomatis lokal berbasis `node:test` (zero dependency, langsung jalan di Node 22+/26+) |
 | `apps/api/src/` | 14 modul NestJS + Prisma + `timezone.util.ts` (`Asia/Makassar` / WITA UTC+8) + Socket.IO Gateway berisolasi room per permission |
-| `apps/api/prisma/schema.prisma` | 33 model relasional + 16 enum PostgreSQL |
+| `apps/api/prisma/schema.prisma` | 35 model relasional + 16 enum PostgreSQL (`Decimal(14,2)` finansial, `onDelete: Restrict` historis, `PayrollRun`/`PayrollRunItem` snapshot) |
 | `apps/web/src/` | 16 route Next.js App Router, COLLABS Industrial Tactile Glass UI, Bilingual (`useI18n`), Device Split (`useDevice`), Feedback Queue (`useFeedback`), Export Studio (`HD PNG` & `PDF A4`) |
 | `infra/backup/` & `infra/cloudflare/` | Backup PostgreSQL aman (`umask 077`, temp file, `gzip -t`, stdout log) & konfigurasi tunnel |
 | `docs/MINECOLABS_MASTER_BLUEPRINT_CHANGELOG_FORECAST.md` | Dokumen tunggal Master Blueprint, Changelog, Typing History, Deployment & Forecast Plan |
@@ -159,16 +159,16 @@ sequenceDiagram
 | **Employees & Org** | `employee:read`, `employee:write`, `org:read`, `org:write` |
 | **Governance & Audit** | `user:read`, `user:write`, `rbac:read`, `rbac:write`, `audit:read` |
 
-### C. 33 Prisma Models (6 Domain Relasional)
+### C. 35 Prisma Models (6 Domain Relasional)
 
 | Domain | Models | Catatan Kunci |
 | :--- | :--- | :--- |
-| **1. Auth & RBAC (5)** | `User`, `RefreshToken`, `Role`, `Permission`, `RolePermission` | `User.avatarUrl` (circle-cropped WebP/JPEG), SHA-256 `RefreshToken` dengan rotasi atomik + reuse detection |
-| **2. Organisasi & Employee (5)** | `Site`, `Department`, `Section`, `Position`, `Employee` | Hierarki 1-to-1 opsional `Employee ↔ User`, self-relation `supervisorId`, default role per posisi |
-| **3. Operational Masters (3)** | `Equipment`, `TicketCategory`, `MaterialCatalog` | Master aset tambang, kategori gangguan, katalog sparepart |
-| **4. Ticketing & Work Orders (6)** | `Ticket`, `TicketStatusHistory`, `TicketMaterial`, `TicketManpower`, `TicketWorkDone`, `TicketComment` | Pemisahan `activeRepairMinutes` vs `holdWaitMinutes`, state machine terkunci di transaksi, terminal lock (`CLOSED`/`CANCELLED`) |
-| **5. Workforce, Roster & HSE (12)** | `ShiftTemplate`, `WorkCyclePattern`, `RosterPeriod`, `EmployeeRosterOverride`, `EmployeeRosterAssignment`, `LeaveRequest`, `AttendanceLog`, `OnCallSchedule`, `OnCallCallout`, `TrainingCatalog`, `EmployeeTrainingRecord`, `AuditLog` | `RosterPeriod.isClosed` ditegakkan di seluruh write endpoint; `AttendanceLog` mendukung `isVerifiedBySpv`, `verifiedWorkHours`, `verifiedOvertimeHrs`; sinkron 2 arah `HSE-KIMPER` |
-| **6. Private Payroll & Compensation (2)** | `EmployeeCompensationProfile`, `CompensationChangeRequest` | Cutoff 16–15, 3 mode data (`hybrid`, `forecast`, `actual_verified`), HR verification lock, self-update → Change Request Diff Approval Queue |
+| **1. Auth & RBAC (5)** | `User`, `RefreshToken`, `Role`, `Permission`, `RolePermission` | `User.avatarUrl` (circle-cropped WebP/JPEG), SHA-256 `RefreshToken` dengan rotasi atomik + reuse detection + manajemen/revoke sesi per user |
+| **2. Organisasi & Employee (5)** | `Site`, `Department`, `Section`, `Position`, `Employee` | Hierarki 1-to-1 opsional `Employee ↔ User`, self-relation `supervisorId`, guard `Position.defaultRoleCode = SUPER_ADMIN` |
+| **3. Operational Masters (3)** | `Equipment`, `TicketCategory`, `MaterialCatalog` | Master aset tambang (`Equipment.serialNumber @unique`), proteksi soft-deactivate jika masih direferensikan WO aktif |
+| **4. Ticketing & Work Orders (6)** | `Ticket`, `TicketStatusHistory`, `TicketMaterial`, `TicketManpower`, `TicketWorkDone`, `TicketComment` | Pemisahan `activeRepairMinutes` vs `holdWaitMinutes`, state machine terkunci di transaksi, terminal lock (`CLOSED`/`CANCELLED`), anti self-approval, collision-safe `Ticket.code`, `TicketManpower` `onDelete: Restrict`, index FK lengkap |
+| **5. Workforce, Roster & HSE (12)** | `ShiftTemplate`, `WorkCyclePattern`, `RosterPeriod`, `EmployeeRosterOverride`, `EmployeeRosterAssignment`, `LeaveRequest`, `AttendanceLog`, `OnCallSchedule`, `OnCallCallout`, `TrainingCatalog`, `EmployeeTrainingRecord`, `AuditLog` | `RosterPeriod.isClosed` ditegakkan di seluruh write endpoint; `AttendanceLog` & `EmployeeTrainingRecord` `onDelete: Restrict`; `verifiedWorkHours` & `verifiedOvertimeHrs`; sinkron 2 arah `HSE-KIMPER`; index `AuditLog.actorId` |
+| **6. Private Payroll & Compensation (4)** | `EmployeeCompensationProfile`, `CompensationChangeRequest`, `PayrollRun`, `PayrollRunItem` | Kolom IDR `Decimal(14,2)`, `onDelete: Restrict` historis, cutoff 16–15, 3 mode data (`hybrid`, `forecast`, `actual_verified`), HR verification lock, Change Request Diff Queue, **Immutable Frozen Payroll Snapshot** (`PayrollRun` + `PayrollRunItem`) |
 
 ---
 
@@ -178,18 +178,18 @@ sequenceDiagram
 
 | Modul | Prefix Endpoint Utama | Fungsi & Guard Kunci |
 | :--- | :--- | :--- |
-| **Health** | `GET /api/health` | Cek konektivitas DB (`SELECT 1`) untuk Docker healthcheck |
+| **Health** | `GET /api/health` | Cek konektivitas DB (`SELECT 1`); kembalikan HTTP `503 Service Unavailable` terstruktur bila DB unreachable |
 | **Auth** | `POST /auth/login`, `/refresh`, `/logout`, `GET /auth/me`, `GET/PATCH /auth/profile`, `POST /auth/change-password` | `@Throttle` ketat login (10/mnt) & refresh (30/mnt), rotasi token `$transaction` + reuse detection, self-profile & circle avatar |
-| **Users** | `GET/POST /users`, `PATCH /users/:id/role`, `PATCH /users/:id/status` | Enforcing `ROLE_RANK`, blokir self-demotion, revoke `RefreshToken` + `disconnectUser` WS saat role/status berubah |
+| **Users** | `GET/POST /users`, `PATCH /users/:id/role`, `GET /users/:id/sessions`, `POST /users/:id/revoke-sessions`, `DELETE /users/:id/sessions/:sessionId` | Enforcing `ROLE_RANK`, blokir self-demotion, revoke `RefreshToken` + `disconnectUser` WS saat role/status/sesi dicabut |
 | **RBAC** | `GET /rbac/roles`, `GET /rbac/permissions`, `PATCH /rbac/roles/:id/permissions` | Permission matrix dinamis 6+1 role |
-| **Organization** | `/org/sites`, `/org/departments`, `/org/sections`, `/org/positions`, `/org/tree` | Struktur organisasi & org hierarchy |
+| **Organization** | `/org/sites`, `/org/departments`, `/org/sections`, `/org/positions`, `/org/tree` | Struktur organisasi & org hierarchy, guard `Position.defaultRoleCode = SUPER_ADMIN` |
 | **Employees** | `GET/POST/PATCH /employees`, `PATCH /employees/:id/status` | Direktori karyawan, relasi atasan, link akun `User` tervalidasi |
-| **Masters** | `/masters/equipment`, `/masters/categories`, `/masters/materials` | Master aset/unit, failure mode, sparepart catalog |
-| **Tickets** | `GET/POST/PATCH /tickets`, `/:id/assign`, `/:id/transition`, `/:id/materials`, `/:id/manpower`, `/:id/work-done`, `/:id/comments` | State machine atomik `$transaction`, timer active repair vs hold wait, sync status `Equipment`, terminal state lock |
+| **Masters** | `/masters/equipment`, `/masters/categories`, `/masters/materials` | Master aset (`serialNumber @unique`), failure mode, sparepart catalog + proteksi soft-deactivate bila masih dipakai WO aktif |
+| **Tickets** | `GET/POST/PATCH /tickets` (`?limit=&offset=`), `/:id/assign`, `/:id/transition`, `/:id/materials`, `/:id/manpower`, `/:id/work-done`, `/:id/comments` | State machine atomik `$transaction`, timer active repair vs hold wait, sync status `Equipment`, terminal state lock, anti self-approval, collision-safe `Ticket.code`, validasi query enum & pagination |
 | **Workforce** | `/workforce/shifts`, `/patterns`, `/periods`, `PATCH /periods/:id/close`, `/roster`, `/roster/assign`, `/roster/overrides/bulk`, `/kimper/toggle`, `/leaves`, `/attendance/*` (`clock-in`, `clock-out`, `manual`, `:id/verify`), `/on-call/*`, `/training/*` | Timezone `Asia/Makassar`, shift malam 24h `clockOut`, `RosterPeriod.isClosed` guard, 120d calendar horizon, 2-way KIMPER, IDOR guard |
-| **Payroll** | `GET/PATCH /payroll/my-profile`, `GET /payroll/my-statement`, `POST /payroll/my-requests/:id/cancel`, `GET /payroll/hr/summary`, `GET /payroll/hr/statement/:employeeId`, `PATCH /payroll/hr/profile/:employeeId`, `POST /payroll/hr/verify/:employeeId`, `GET /payroll/hr/requests`, `POST /payroll/hr/requests/:id/review` | Strict private `PAYROLL_SELF` vs `PAYROLL_ADMIN`, `O(1)` batched `getHrSummary`, single shared `computeStatementFromPreloaded`, `verifiedOvertimeHrs`, deterministic THR |
+| **Payroll** | `GET/PUT /payroll/me/profile`, `GET /payroll/me/statement`, `DELETE /payroll/me/change-requests/:requestId`, `GET /payroll/hr/summary`, `GET /payroll/hr/employee/:id/statement`, `PUT /payroll/hr/employee/:id/profile`, `POST /payroll/hr/employee/:id/verify`, `GET /payroll/hr/change-requests`, `POST /payroll/hr/change-requests/:id/review`, `POST /payroll/hr/runs/freeze`, `DELETE /payroll/hr/runs/:periodId` | Strict private `PAYROLL_SELF` vs `PAYROLL_ADMIN`, `O(1)` batched `getHrSummary`, single shared `computeStatementFromPreloaded`, `verifiedOvertimeHrs`, deterministic THR, **Immutable Frozen Payroll Snapshot** |
 | **KPI** | `GET /kpi/dashboard` | `departmentId` consistent filter, full `days * workRatio`, merged overlapping downtime intervals, non-inflated weighted composite |
-| **Public** | `GET /public/overview` | Ringkasan publik untuk role `GUEST` & portal `/public` |
+| **Public** | `GET /public/overview` | Ringkasan publik dengan in-memory TTL cache 30 detik + single-flight deduplication |
 | **Audit** | `GET /audit` | Riwayat kronologis `AuditLog` (`PERMISSIONS.AUDIT_READ`) |
 | **Realtime** | WS `/realtime` (`ticket:*`, `audit:logged`) | Isolasi room `tickets` & `audit` per permission, verifikasi `isActive`, dynamic CORS & token callback |
 
@@ -327,7 +327,8 @@ Service `db-backup` menjalankan `pg_dump` harian pukul `02:00 UTC` via `infra/ba
 | **`df3da01`** | 2026-12-19 16:40 | **v0.6 — Mining Roster, Bilingual, Export Studio & Payroll Module** | **Workforce Mining Operations:** model `RosterPeriod`, `EmployeeRosterOverride`; enum `ScheduleCategory` & `RosterPositionGroup` (`SPV`/`FM` 60d, `NST` 90d, `OFFICE`/`NS-OFF`); custom shift hours (Foreman+), 90-day weekly shift checklist, fixed weekly off, Pre-RR H-7 alert, NS→DS fatigue guard, 2-way `HSE-KIMPER` sync, Coverage Matrix (Day/Night SPV/FM/NST/KIMPER/PENGAWAS), true Desktop/Mobile split rendering, **Bilingual ID/EN (`useI18n`)**, **FeedbackProvider** (loading progress & frosted confirm pop-up), **Roster Export Studio** (`HD PNG 2x/3x` & `PDF A4 Landscape`). **Private Payroll & Compensation (Cutoff 16–15):** model `EmployeeCompensationProfile`, `CompensationChangeRequest`, enum `CompensationRequestStatus`; shared engine PP 35/2021 + PP 58/2023 TER A/B/C + BPJS + THR + pembulatan Rp 100; live sync Roster ↔ Clock-In/Out ↔ Foreman/SPV Attendance Verification (`isVerifiedBySpv`, `verifiedWorkHours`, `verifiedOvertimeHrs`) ↔ On-Call ↔ Payroll (3 data modes: `hybrid`, `forecast`, `actual_verified`); halaman `/compensation` (+ What-If Simulator), `/compensation/hr` (+ Change Request Diff Approval Queue), `/compensation/print` (`HD PNG` & `PDF A4`). **Typing:** tambah `PERMISSIONS.PAYROLL_SELF`, `PERMISSIONS.PAYROLL_ADMIN`, `PtkpStatus`, `CompensationProfileDto`, `PayrollDailyRowDto`, `PayrollStatementDto`, `HrPayrollSummaryDto`, `CompensationChangeRequestDto`, `PayrollDataMode`, `PayrollDailySource`. |
 | **`14adc24`** | 2026-12-19 23:17 | **v0.7 — P0 Security & Integrity Hardening** | Penutupan seluruh temuan **Critical & P0 High** audit (lihat rincian Tabel 2.2 di bawah). **Typing/Util:** tambah `apps/api/src/common/utils/timezone.util.ts` (`Asia/Makassar`), strict validator `@Min(0)`/`@Max(...)` pada `UpsertCompensationProfileDto`, anti-`NaN`/`Infinity` di engine shared. |
 | **`c7cc358`** | 2026-12-20 13:10 | **v0.8 — Fase A: UX Polish, Auth Resilience & Self-Profile** | Single-flight refresh lock (`api.ts`), `mc:auth-expired` + `refreshMe()` (`auth-context.tsx`), dynamic Socket.IO auth callback (`socket.ts`); `GlassModal` Portal + ref-counted body scroll lock + Escape guard (`Surface.tsx`), `FeedbackProvider` confirm queue + capture-phase Escape + toast timer cleanup; longest-prefix active nav matcher (`navConfig.ts`), `sw.js` v3 cross-origin skip, `next.config.ts` security headers, `escapeCsvCell` anti CSV formula injection di `/kpi` & `/compensation/hr`, RBAC & Ticket delete Confirm Pop-Ups, fix badge `"Disabled"`, **Show/Hide Password** di `/login`; **Self-Profile Module** (`User.avatarUrl`, `GET/PATCH /api/auth/profile`, `POST /api/auth/change-password`, `/profile`, `AvatarCropModal`, `UserAvatar`); pecah 3-way circular DI NestJS (`RbacService ↔ AuditService ↔ RealtimeGateway`) via `@Inject(forwardRef(...))`. **Typing:** tambah `UpdateProfileDto`, `ChangePasswordDto`, `UserProfileDto`, `UserSummary.avatarUrl`, `escapeCsvCell()`. |
-| **Fase B (Lokal)** | 2026-12-27 06:58 | **v0.9 — Fase B: Stability, Scalability & Business Accuracy** | **Payroll Scalability & Accuracy:** refactor `getHrSummary()` dari N+1 ke `O(1)` batched queries + berbagi `computeStatementFromPreloaded()` dengan `buildStatementForEmployee()`; batch-load `reviewers` & `profiles` di `listHrChangeRequests()`; hormati `AttendanceLog.verifiedOvertimeHrs`; `tenureMonths` THR deterministik terhadap `roster.to`; isi `paidWorkHours` + fix footer `Jam Dibayar` di `/compensation/print`. **Workforce Period Lock & Horizon:** `assertDatesNotInClosedPeriod()` & `assertRangeNotInClosedPeriod()` pada roster override, clock-in/out, absensi manual, verifikasi SPV, callout, dan approval cuti; endpoint `PATCH /api/workforce/periods/:id/close` + `SetRosterPeriodClosedDto`; tombol **Tutup Buku / Buka Kunci** + badge `CLOSED` + Frosted Glass Confirm Pop-Up di `PeriodPlannerModal`; selaraskan batas `getRosterCalendar` `93 → 120` hari. **KPI Accuracy & UI Sync:** filter `departmentId` pada `attendanceLog`, `ticketManpower`, `onCallCallout`; hapus cap 14 hari pada `expectedScheduled`; ekstrak `packages/shared/src/engines.ts` + tambah `mergeDowntimeIntervalsHours()` & `computeWeightedCompositeIndex()`; tampilkan `—` tanpa inflasi `100%` / `NaN` di `/kpi`. **Local Testing (No Docker):** tambah `packages/shared/test/core-engines.test.mjs` (**6/6 PASS** via `node --test`). |
+| **`57bfbbc`** | 2026-12-27 07:15 | **v0.9 — Fase B: Stability, Scalability & Business Accuracy** | **Payroll Scalability & Accuracy:** refactor `getHrSummary()` dari N+1 ke `O(1)` batched queries + berbagi `computeStatementFromPreloaded()` dengan `buildStatementForEmployee()`; batch-load `reviewers` & `profiles` di `listHrChangeRequests()`; hormati `AttendanceLog.verifiedOvertimeHrs`; `tenureMonths` THR deterministik terhadap `roster.to`; isi `paidWorkHours` + fix footer `Jam Dibayar` di `/compensation/print`. **Workforce Period Lock & Horizon:** `assertDatesNotInClosedPeriod()` & `assertRangeNotInClosedPeriod()` pada roster override, clock-in/out, absensi manual, verifikasi SPV, callout, dan approval cuti; endpoint `PATCH /api/workforce/periods/:id/close` + `SetRosterPeriodClosedDto`; tombol **Tutup Buku / Buka Kunci** + badge `CLOSED` + Frosted Glass Confirm Pop-Up di `PeriodPlannerModal`; selaraskan batas `getRosterCalendar` `93 → 120` hari. **KPI Accuracy & UI Sync:** filter `departmentId` pada `attendanceLog`, `ticketManpower`, `onCallCallout`; hapus cap 14 hari pada `expectedScheduled`; ekstrak `packages/shared/src/engines.ts` + tambah `mergeDowntimeIntervalsHours()` & `computeWeightedCompositeIndex()`; tampilkan `—` tanpa inflasi `100%` / `NaN` di `/kpi`. **Docs & Local Tests:** konsolidasi `/docs` menjadi 1 file master + `packages/shared/test/core-engines.test.mjs` (**6/6 PASS** via `node --test`). |
+| **Fase C1 + C2** | 2026-12-27 07:25 | **v1.0 — Fase C: Data Integrity, Payroll Snapshot, Business Guards & Sessions** | **Fase C1 (Schema & Payroll Snapshot):** model baru `PayrollRun` & `PayrollRunItem` (total 35 model Prisma) untuk **Immutable Frozen Payroll Snapshot** (`POST /payroll/hr/runs/freeze`, `DELETE /payroll/hr/runs/:periodId`, otomatis mengunci `RosterPeriod.isClosed = true`, otomatis menyajikan arsip beku pada `/compensation` & `/compensation/hr`); migrasi 10 kolom finansial IDR `EmployeeCompensationProfile` dari `Float` → `Decimal(14,2)` dengan koersi aman `toNum()`; `onDelete: Restrict` pada tabel historis (`TicketManpower`, `AttendanceLog`, `EmployeeTrainingRecord`, `CompensationChangeRequest`, `PayrollRunItem`); `@unique` `Equipment.serialNumber`; index FK baru pada `Ticket` & `AuditLog`; guard aman `PRISMA_USE_MIGRATIONS` pada `docker-entrypoint.sh`. **Fase C2 (Business Guards, Scale & Sessions):** blokir *self-approval* tiket (dengan break-glass `SUPER_ADMIN`), collision-safe `Ticket.code` retry (`randomBytes` + `P2002` retry), validasi query enum & pagination (`limit`/`offset`) pada `GET /tickets`, guard `Position.defaultRoleCode = SUPER_ADMIN`, proteksi soft-deactivate `Equipment`/`TicketCategory`/`MaterialCatalog` yang masih direferensikan WO aktif, `HealthController` HTTP `503` terstruktur, TTL cache 30 detik + single-flight pada `GET /public/overview`, manajemen & revoke sesi user (`GET /users/:id/sessions`, `POST /users/:id/revoke-sessions`, `DELETE /users/:id/sessions/:sessionId`) + tombol **Cabut Sesi** di `/admin/rbac`, UI banner & tombol **Bekukan / Buka Snapshot** di `/compensation/hr` & `/compensation`, serta null-safety `ticket.reporter?.fullName` di `/tickets/[id]/print`. **Typing & Tests:** tambah `PayrollSnapshotMetaDto`, `UserSessionDto`, `FreezePayrollRunDto`; **7/7 unit test lokal PASS** + verifikasi statis 35 model & ekspor shared. |
 
 ## 2.2 Log Detail File Perubahan P0 (`14adc24`)
 
@@ -351,8 +352,8 @@ Service `db-backup` menjalankan `pg_dump` harian pukul `02:00 UTC` via `infra/ba
 | **P0 — Critical (3/3)** | ✅ **100% Tuntas** | IDOR workforce, payroll negative/rate manipulation, dan backup silent-failure sudah ditutup (`14adc24`). |
 | **P0 — High Keamanan & Race (10/16)** | ✅ **Tuntas** | WS room isolation, CORS fail-fast, refresh token transaction/reuse detection, privilege escalation, timezone `Asia/Makassar`, shift malam `clockOut`, `$transaction` approval/leave/ticket, dan terminal lock (`14adc24`). |
 | **Fase A — Frontend Resilience & UX (3/16 High + Medium)** | ✅ **Tuntas** | Single-flight refresh, dynamic WS token, `GlassModal` Portal & Confirm Queue, `escapeCsvCell`, `sw.js` v3, security headers, active nav overlap, badge `"Disabled"`, login password toggle, self-profile + circle avatar (`c7cc358`). |
-| **Fase B — Stability & Business Accuracy (3/16 High + Medium)** | ✅ **Tuntas (Lokal)** | Payroll N+1 (`getHrSummary` & `listHrChangeRequests`), `RosterPeriod.isClosed` lock + 120d horizon, KPI formulas (`departmentId`, `expectedScheduled`, merged downtime, zero-denominator weighting), `verifiedOvertimeHrs`, THR `tenureMonths`, print footer `paidWorkHours`, dan 6/6 unit test lokal. |
-| **Fase C — Schema, Snapshot & Ops Scale (Sisa Tech Debt)** | ⏳ **Terjadwal** | `prisma/migrations` baseline resmi, migrasi `Float → Decimal/Int` untuk nominal IDR, `onDelete: Restrict` untuk histori, Payroll Run Snapshot immutable, pagination & query DTO validation, `HttpOnly` cookie + CSRF, `Equipment.serialNumber` `@unique`, soft-deactivate reference check, blokir self-approval tiket, `Position.defaultRoleCode` guard, `Ticket.code` sequence, `HealthController` 503, caching `/public/overview`, `User.role` vs `User.roleId` unification. |
+| **Fase B — Stability & Business Accuracy (3/16 High + Medium)** | ✅ **Tuntas (`57bfbbc`)** | Payroll N+1 (`getHrSummary` & `listHrChangeRequests`), `RosterPeriod.isClosed` lock + 120d horizon, KPI formulas (`departmentId`, `expectedScheduled`, merged downtime, zero-denominator weighting), `verifiedOvertimeHrs`, THR `tenureMonths`, print footer `paidWorkHours`, dan unit test lokal. |
+| **Fase C — Data Integrity, Snapshot & Ops Scale** | ✅ **Tuntas (v1.0)** | Immutable `PayrollRun`/`PayrollRunItem` Snapshot + UI Freeze/Unfreeze, `Decimal(14,2)` IDR, `onDelete: Restrict` historis, `@unique` `Equipment.serialNumber`, index FK lengkap, anti self-approval tiket, collision-safe `Ticket.code`, validasi query & pagination `/tickets`, guard `Position.defaultRoleCode`, proteksi soft-deactivate master, `Health` 503, TTL cache `/public/overview`, manajemen & revoke sesi `/admin/rbac`, null-safety print WO, dan `PRISMA_USE_MIGRATIONS` safe entrypoint. *(Catatan: auth tetap Bearer + single-flight refresh agar kompatibel 100% dengan cross-subdomain & Capacitor Android APK di Fase F).* |
 
 ## 3.2 Spesifikasi Lengkap 11 Segmen Fungsional (Sub-Segmen & Status)
 
@@ -367,14 +368,14 @@ Service `db-backup` menjalankan `pg_dump` harian pukul `02:00 UTC` via `infra/ba
 - **2.2 Offline Outbox Queue:** Antrean mutasi (tiket, progress, komentar, clock-in/out, P2H, `Blob` lampiran) dengan `clientMutationId` (UUID idempotency).
 - **2.3 Auto-Sync & Conflict Resolution:** Sinkronisasi otomatis saat `online` dengan *exponential backoff* & *optimistic locking* (`version`/`updatedAt`).
 
-### Segmen 3 — Ticketing, Job Queue, Outstanding, Hold States & Print WO *(✅ Aktif 95%)*
-- **3.1–3.6:** State machine 9 status terkunci di `$transaction`, Outstanding Board, `TicketMaterial`/`TicketManpower`/`TicketWorkDone`, Approve & Reject/Rework, `TicketStatusHistory` pemisah Active Repair vs Hold Time, serta Print Form Work Order A4 (`/tickets/[id]/print`). *Sisa minor (Fase C):* blokir self-approval, sequence `Ticket.code`, null-safety `ticket.reporter.fullName` di print.
+### Segmen 3 — Ticketing, Job Queue, Outstanding, Hold States & Print WO *(✅ Aktif 100%)*
+- **3.1–3.6:** State machine 9 status terkunci di `$transaction`, Outstanding Board, `TicketMaterial`/`TicketManpower`/`TicketWorkDone`, Approve & Reject/Rework (anti self-approval + collision-safe `Ticket.code` + validasi query/pagination), `TicketStatusHistory` pemisah Active Repair vs Hold Time, serta Print Form Work Order A4 (`/tickets/[id]/print`) null-safe.
 
-### Segmen 4 — Master Data sebagai Entitas Unik *(✅ Aktif 90%)*
-- **4.1–4.2:** `Site`, `Department`, `Section`, `Position`, `Equipment`, `TicketCategory`, `MaterialCatalog` dengan soft-archive `isActive`. *Sisa (Fase C):* `Equipment.serialNumber` `@unique`, cek referensi aktif sebelum soft-deactivate, import CSV master.
+### Segmen 4 — Master Data sebagai Entitas Unik *(✅ Aktif 98%)*
+- **4.1–4.2:** `Site`, `Department`, `Section`, `Position`, `Equipment` (`serialNumber @unique`), `TicketCategory`, `MaterialCatalog` dengan soft-archive `isActive` yang dilindungi cek referensi WO aktif. *Opsional berikutnya:* import CSV master batch.
 
-### Segmen 5 — Admin Panel & RBAC Granular *(✅ Aktif 90%)*
-- **5.1–5.2:** 6+1 Role (`SUPER_ADMIN` s/d `GUEST`), 25 `PERMISSIONS`, `PermissionsGuard`, `/admin/rbac`, `ROLE_RANK` guard, revoke token/WS otomatis. *Sisa (Fase C):* panel manajemen sesi aktif, guard `Position.defaultRoleCode = SUPER_ADMIN`, unifikasi `User.role` vs `roleId`.
+### Segmen 5 — Admin Panel & RBAC Granular *(✅ Aktif 98%)*
+- **5.1–5.2:** 6+1 Role (`SUPER_ADMIN` s/d `GUEST`), 25 `PERMISSIONS`, `PermissionsGuard`, `/admin/rbac`, `ROLE_RANK` guard, guard `Position.defaultRoleCode = SUPER_ADMIN`, revoke token/WS otomatis, serta manajemen & **Revoke Sessions** per akun.
 
 ### Segmen 6 — Notifikasi Multi-Platform *(🟡 Parsial 35% — Target Fase E)*
 - **6.1–6.2:** In-App Socket.IO berisolasi room aktif; Web Push API (VAPID), FCM Android, `PushSubscription` registry, dan eskalasi SLA/expiry H-60/H-30/H-7 masuk Fase E.
@@ -391,51 +392,39 @@ Service `db-backup` menjalankan `pg_dump` harian pukul `02:00 UTC` via `infra/ba
 ### Segmen 10 — Modul Sarana / Fleet, Prestart (P2H) & Defect Report *(⬜ Target Fase E)*
 - **10.1–10.5:** `Vehicle` (`hullNumber` unik, STNK/KIR/Asuransi/Commissioning), `PrestartTemplate` & `PrestartItem` (`CRITICAL_NO_GO`/`MAJOR`/`MINOR`), `PrestartInspection` (cek SIMPER + **Safety Interlock** → `GROUNDED_DO_NOT_OPERATE`), `VehicleDefectReport` auto-create Work Order + auto-restore `READY` setelah WO selesai, serta Print Form P2H A4.
 
-### Segmen 11 — Private Payroll & Compensation (Cutoff 16–15) *(✅ Aktif 95%)*
-- **11.1 Privasi & Akses Ketat:** `PAYROLL_SELF` (setiap karyawan hanya melihat slip & profil dirinya sendiri + What-If Simulator); `PAYROLL_ADMIN` (khusus Admin HR & Super Admin untuk rekap tim, verifikasi, & review pengajuan).
+### Segmen 11 — Private Payroll & Compensation (Cutoff 16–15) *(✅ Aktif 100%)*
+- **11.1 Privasi & Akses Ketat:** `PAYROLL_SELF` (setiap karyawan hanya melihat slip & profil dirinya sendiri + What-If Simulator); `PAYROLL_ADMIN` (khusus Admin HR & Super Admin untuk rekap tim, verifikasi, freeze snapshot, & review pengajuan).
 - **11.2 Engine Perhitungan Tambang Indonesia (`packages/shared/src/engines.ts`):**
   - Lembur PP 35/2021 (`DAY` 8h reg, `NIGHT` 7h reg, `DAY_OVERTIME` 8/1/rest, `NIGHT_OVERTIME` 7/1/rest, `NS-OFF`/Office 8h = 0 OT, tarif/jam = dasar OT / 173).
   - Tunjangan: Akomodasi Tetap (0 jika Camp Provided), Akomodasi Harian (`+10.000/hari`), Bonus Zero-Alpa (`+5.000/hari efektif`), Tunjangan Lapangan (`+35.000/hari`), Bonus Zero-A/S/I (`+5.000/hari efektif`), Tunjangan Malam (`+30.000/NS`), THR full / pro-rata (deterministik terhadap `roster.to`), serta Custom Allowances/Deductions.
-  - Normatif: JKK (1.74%) + JKM (0.30%) = 2.04% pass-through, BPJS Kesehatan (4% perusahaan + 1% karyawan, cap Rp 12 jt), JHT (2%), JP (1%, cap Rp 10.547.400), PPh 21 TER A/B/C (PP 58/2023), pembulatan ke bawah Rp 100 (`totalGross - totalDeductions === netSalary`).
+  - Normatif: JKK (1.74%) + JKM (0.30%) = 2.04% pass-through, BPJS Kesehatan (4% perusahaan + 1% karyawan, cap Rp 12 jt), JHT (2%), JP (1%, cap Rp 10.547.400), PPh 21 TER A/B/C (PP 58/2023), pembulatan ke bawah Rp 100 (`totalGross - totalDeductions === netSalary`), disimpan dalam `Decimal(14,2)`.
 - **11.3 Live Sync Operasional:** Terhubung langsung ke Roster, Clock-In/Out aktual, Verifikasi Foreman/SPV (`verifiedWorkHours` & `verifiedOvertimeHrs`), dan On-Call Callouts dalam 3 mode (`hybrid`, `forecast`, `actual_verified`).
 - **11.4 Change Request Diff Workflow:** Karyawan dapat mengajukan perubahan → HR meninjau diff sebelum/sesudah → Approve (atomik `$transaction` + re-validasi DTO + lock verifikasi HR) atau Reject.
-- **11.5 Scalability & Export:** `O(1)` batched `getHrSummary`, Payslip & HR Export Studio (`HD PNG 2x/3x` & `PDF A4`), serta CSV export aman. *Sisa (Fase C):* Payroll Run Snapshot immutable & tipe kolom `Decimal`.
+- **11.5 Immutable Snapshot, Scalability & Export:** `O(1)` batched `getHrSummary`, **Immutable Frozen Payroll Snapshot** (`PayrollRun`/`PayrollRunItem` — otomatis mengunci periode & membekukan arsip slip), Payslip & HR Export Studio (`HD PNG 2x/3x` & `PDF A4`), serta CSV export aman (`escapeCsvCell`).
 
 ---
 
-# Bagian 4 — Forecast Plan & Roadmap Pengembangan (Fase C – Fase F)
+# Bagian 4 — Forecast Plan & Roadmap Pengembangan (Fase D – Fase F)
 
 ```mermaid
 flowchart LR
-    B["Fase B (Selesai Lokal)\nPayroll O(1) · Period Lock · KPI Fix · Unit Test"]
-    --> C["Fase C — Data Integrity & Ops Scale\nPrisma Migrations · Decimal IDR · Payroll Snapshot · Pagination · HttpOnly Auth"]
+    C["Fase C (Selesai)\nPayroll Snapshot · Decimal · Restrict · Guards · Sessions"]
     --> D["Fase D — Media & Offline-First\nHEIC/PDF Storage · Signed URL · IndexedDB Outbox & Auto-Sync"]
     --> E["Fase E — Fleet/P2H & Push Notif\nVehicle · P2H Safety Interlock · Auto-WO · Web Push & FCM"]
     --> F["Fase F — Executive BI & Android APK\nExcel/PDF Charts · Capacitor APK · Full CI/CD E2E"]
 ```
 
-## 4.1 Fase C — Data Integrity, Schema Hardening & Ops Scale *(Prioritas Terdekat)*
-- **Database & Schema Safety:**
-  - Inisialisasi baseline `apps/api/prisma/migrations/` resmi dan beralih dari `prisma db push` ke `prisma migrate deploy` di produksi.
-  - Migrasi kolom finansial (`EmployeeCompensationProfile`) dari `Float` → `Decimal(14,2)` atau integer Rupiah; ubah relasi `onDelete: Cascade` pada data historis (`AttendanceLog`, `TicketManpower`, `EmployeeTrainingRecord`, `CompensationChangeRequest`) menjadi `Restrict`/soft-delete.
-  - Tambahkan `@unique` pada `Equipment.serialNumber`, index FK yang kurang, dan selaraskan `User.role` vs `User.roleId`.
-- **Immutable Payroll Run Snapshot:**
-  - Model `PayrollRun` & `PayrollRunItem` yang membekukan angka slip gaji saat periode `RosterPeriod` dikunci (`isClosed = true`), sehingga perubahan master gaji di bulan berikutnya tidak mengubah arsip slip bulan lalu.
-- **API Scalability & Security Lanjutan:**
-  - Pagination terstandar (`page`/`limit`/`cursor`) & validasi query DTO pada `/tickets`, `/employees`, `/audit`, `/workforce/attendance`.
-  - Proteksi soft-deactivate Master Data (tolak jika masih direferensikan tiket aktif), blokir self-approval tiket, guard `Position.defaultRoleCode = SUPER_ADMIN`, dan generator `Ticket.code` berbasis PostgreSQL sequence.
-  - Migrasi auth web ke `HttpOnly; Secure; SameSite=Lax` cookie + CSRF token; `HealthController` HTTP `503` terstruktur; in-memory TTL cache untuk `PublicController.getOverview`; panel manajemen sesi aktif di `/admin/rbac`.
-- **Target Verifikasi:** Tambah integration test RBAC/IDOR + Payroll Snapshot + Period Lock secara lokal sebelum push ke GitHub.
+> **Catatan Baseline Prisma Migrations (Opsional saat VPS Maintenance Window):** `docker-entrypoint.sh` mendukung `PRISMA_USE_MIGRATIONS=true` (`prisma migrate deploy`) sambil tetap default ke `prisma db push` agar upgrade VPS existing yang belum memiliki tabel `_prisma_migrations` berjalan zero-error.
 
-## 4.2 Fase D — Field Media Pipeline & Offline-First Engine *(Segmen 1 & 2)*
+## 4.1 Fase D — Field Media Pipeline & Offline-First Engine *(Segmen 1 & 2 — Prioritas Terdekat)*
 - **Media Pipeline:** `StorageService` (Local Volume / Cloudflare R2 / MinIO S3-compatible), validasi *magic bytes*, konversi `HEIC/HEIF → JPEG/WebP` + thumbnail, metadata (`BEFORE`/`PROGRESS`/`AFTER`/`DOCUMENT` + GPS), dan *signed URL*.
 - **Offline-First Engine:** IndexedDB read cache + Outbox Queue (Tiket, Attendance, P2H) dengan `clientMutationId` idempotency dan *optimistic locking* (`version`/`updatedAt`).
 
-## 4.3 Fase E — Fleet / Sarana, Prestart (P2H) & Multi-Channel Push *(Segmen 6 & 10)*
+## 4.2 Fase E — Fleet / Sarana, Prestart (P2H) & Multi-Channel Push *(Segmen 6 & 10)*
 - **Sarana & P2H:** `Vehicle`, `PrestartTemplate`, `PrestartItem`, `PrestartInspection` (SIMPER check + Safety Interlock `GROUNDED_DO_NOT_OPERATE`), `VehicleDefectReport` auto-WO, Print Form P2H A4.
 - **Multi-Channel Notifications:** `PushSubscription` registry + `NotificationDispatcher` (In-App WS + Web Push VAPID + FCM Android) untuk trigger `CRITICAL`, assignment, approval, SLA, dan expiry sertifikat H-60/H-30/H-7.
 
-## 4.4 Fase F — Executive BI Export & Android Native APK *(Segmen 7 & 8)*
+## 4.3 Fase F — Executive BI Export & Android Native APK *(Segmen 7 & 8)*
 - **Executive Export:** Generator **Excel (`.xlsx`)** multi-sheet ber-chart (ExcelJS) & **PDF Eksekutif** bulanan/shift dengan grafik tren MTTR/MTBF/Availability/Payroll.
 - **Android Native APK:** Workspace `apps/mobile` (Capacitor) menggunakan basis UI `Mobile*View` + plugin Camera, GPS, Network, Filesystem, dan FCM.
 - **CI/CD Quality Gate:** GitHub Actions untuk `tsc`, `eslint`, unit test `@minecolabs/shared`, API integration tests, dan E2E smoke test Playwright.

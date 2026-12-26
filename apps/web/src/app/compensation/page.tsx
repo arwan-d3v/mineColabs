@@ -494,6 +494,21 @@ export default function MyCompensationPage() {
         </div>
       </div>
 
+      {/* Immutable Frozen Payroll Snapshot Notice */}
+      {statement?.snapshot && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-card border border-status-success-border bg-status-success-bg px-3.5 py-2.5 text-xs text-status-success">
+          <div className="flex items-center gap-2 font-semibold">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {t(
+                `Slip Gaji Resmi Terarsip (Frozen Snapshot) — dibekukan HR pada ${new Date(statement.snapshot.frozenAt).toLocaleString('id-ID')}. Angka periode ini bersifat permanen.`,
+                `Official Archived Payslip (Frozen Snapshot) — frozen by HR on ${new Date(statement.snapshot.frozenAt).toLocaleString('en-US')}. Period figures are immutable.`,
+              )}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Live Roster + Clock + SPV Verification Sync Summary Strip */}
       {statement && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-mc-border bg-mc-surface/85 px-3.5 py-2 text-[11px]">

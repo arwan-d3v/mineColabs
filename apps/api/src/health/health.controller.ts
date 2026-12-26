@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Controller('health')
@@ -7,11 +7,21 @@ export class HealthController {
 
   @Get()
   async check() {
-    await this.prisma.$queryRaw`SELECT 1`;
-    return {
-      status: 'ok',
-      service: 'minecolabs-api',
-      timestamp: new Date().toISOString(),
-    };
+    try {
+      await this.prisma.$queryRaw`SELECT 1`;
+      return {
+        status: 'ok',
+        service: 'minecolabs-api',
+        database: 'connected',
+        timestamp: new Date().toISOString(),
+      };
+    } catch {
+      throw new ServiceUnavailableException({
+        status: 'error',
+        service: 'minecolabs-api',
+        database: 'unreachable',
+        timestamp: new Date().toISOString(),
+      });
+    }
   }
 }

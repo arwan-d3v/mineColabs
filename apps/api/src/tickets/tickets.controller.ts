@@ -43,8 +43,20 @@ export class TicketsController {
     @Query('status') status?: TicketStatus,
     @Query('priority') priority?: TicketPriority,
     @Query('equipmentId') equipmentId?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
-    return this.ticketsService.findAll({ view, status, priority, equipmentId });
+    const parsedLimit = limit !== undefined ? Number.parseInt(limit, 10) : undefined;
+    const parsedOffset = offset !== undefined ? Number.parseInt(offset, 10) : undefined;
+    return this.ticketsService.findAll({
+      view,
+      status,
+      priority,
+      equipmentId,
+      limit: parsedLimit !== undefined && !Number.isNaN(parsedLimit) ? parsedLimit : undefined,
+      offset:
+        parsedOffset !== undefined && !Number.isNaN(parsedOffset) ? parsedOffset : undefined,
+    });
   }
 
   @Get(':id')

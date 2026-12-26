@@ -143,7 +143,7 @@ export class OrganizationController {
     @Req() req: Request,
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
-    return this.orgService.createPosition(dto, actor.id, ip);
+    return this.orgService.createPosition(dto, actor, ip);
   }
 
   @Patch('positions/:id')
@@ -155,6 +155,6 @@ export class OrganizationController {
     @Req() req: Request,
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
-    return this.orgService.updatePosition(id, dto, actor.id, ip);
+    return this.orgService.updatePosition(id, dto, actor, ip);
   }
 }

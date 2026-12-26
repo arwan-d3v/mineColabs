@@ -1178,6 +1178,22 @@ export interface CompensationSelfUpdateResultDto {
   pendingChangeRequest: CompensationChangeRequestDto | null;
 }
 
+export interface PayrollSnapshotMetaDto {
+  runId: string;
+  periodId: string;
+  frozenAt: string;
+  frozenByName: string | null;
+  dataMode: PayrollDataMode;
+  includeThr: boolean;
+  notes: string | null;
+}
+
+export interface UserSessionDto {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface PayrollStatementDto {
   period: {
     id: string | null;
@@ -1250,6 +1266,7 @@ export interface PayrollStatementDto {
   };
   pendingChangeRequest?: CompensationChangeRequestDto | null;
   lastChangeRequest?: CompensationChangeRequestDto | null;
+  snapshot?: PayrollSnapshotMetaDto | null;
 }
 
 export interface HrPayrollSummaryRowDto {
@@ -1307,6 +1324,7 @@ export interface HrPayrollSummaryDto {
     totalNetSalary: number;
   };
   rows: HrPayrollSummaryRowDto[];
+  snapshot?: PayrollSnapshotMetaDto | null;
 }
 
 export {

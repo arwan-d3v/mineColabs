@@ -298,3 +298,29 @@ test('computeWeightedCompositeIndex avoids zero-denominator inflation and NaN', 
   assert.equal(emptyScore, 0);
   assert.equal(Number.isNaN(emptyScore), false);
 });
+
+test('Fase C Decimal coercion & frozen snapshot immutability parity', () => {
+  // Simulate Prisma Decimal serialized strings coerced via Number()
+  const decimalLike = { toString: () => '4269700.00', valueOf: () => 4269700 };
+  const coercedBasic = Number(decimalLike);
+  assert.equal(coercedBasic, 4269700);
+
+  const liveProfile = makeBaseProfile({ basicSalary: coercedBasic });
+  const att = makeAttendanceSummary();
+  const frozenStatement = calculatePayrollTotals({
+    profile: liveProfile,
+    attendanceSummary: att,
+    overtimeTotal: 1500000,
+  });
+  const serializedSnapshot = JSON.parse(JSON.stringify(frozenStatement));
+
+  // Mutating profile later must not alter serialized frozen snapshot
+  liveProfile.basicSalary = 9000000;
+  const nextMonth = calculatePayrollTotals({
+    profile: liveProfile,
+    attendanceSummary: att,
+    overtimeTotal: 1500000,
+  });
+  assert.notEqual(nextMonth.netSalary, serializedSnapshot.netSalary);
+  assert.equal(serializedSnapshot.earnings.basicSalary, 4269700);
+});

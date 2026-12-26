@@ -454,6 +454,80 @@ export default function HrPayrollSummaryPage() {
     }
   };
 
+  const handleToggleSnapshot = async () => {
+    if (!selectedPeriodId) return;
+    const isFrozen = Boolean(summary?.snapshot);
+    const activePeriod = periods.find((p) => p.id === selectedPeriodId);
+    const periodLabel = activePeriod ? `${activePeriod.code} (${activePeriod.name})` : selectedPeriodId;
+
+    const ok = await confirm({
+      tone: isFrozen ? 'danger' : 'warning',
+      title: isFrozen
+        ? t('Buka Kunci Payroll Snapshot?', 'Unfreeze Payroll Snapshot?')
+        : t('Bekukan Arsip Payroll Snapshot?', 'Freeze Official Payroll Snapshot?'),
+      description: isFrozen
+        ? t(
+            `Arsip beku periode ${periodLabel} akan dihapus sehingga slip gaji & rekap HR kembali dihitung live dari profil dan absensi terbaru.`,
+            `Frozen archive for ${periodLabel} will be removed and statements will revert to live calculation.`,
+          )
+        : t(
+            `Seluruh slip gaji & rekap HR periode ${periodLabel} akan dibekukan secara permanen (immutable) dan periode tutup buku otomatis dikunci (CLOSED). Perubahan tarif gaji di bulan berikutnya tidak akan mengubah arsip periode ini.`,
+            `All employee payslips & HR summary for ${periodLabel} will be permanently frozen as an immutable archive and the closing period will be locked.`,
+          ),
+      details: isFrozen
+        ? undefined
+        : [
+            `${t('Mode Data', 'Data Mode')}: ${dataMode}`,
+            `${t('Sertakan THR', 'Include THR')}: ${includeThr ? 'Ya' : 'Tidak'}`,
+            `${t('Jumlah Karyawan', 'Employees')}: ${summary?.totals.employeeCount ?? 0}`,
+          ],
+      confirmLabel: isFrozen
+        ? t('Ya, Buka Snapshot', 'Yes, Unfreeze Snapshot')
+        : t('Ya, Bekukan Snapshot', 'Yes, Freeze Snapshot'),
+    });
+    if (!ok) return;
+
+    setBusyId('__snapshot__');
+    try {
+      await runWithProgress(
+        isFrozen
+          ? t('Membuka kunci Payroll Snapshot…', 'Unfreezing Payroll Snapshot…')
+          : t('Membekukan arsip Payroll Snapshot…', 'Freezing immutable Payroll Snapshot…'),
+        async (setStep) => {
+          setStep(55);
+          if (isFrozen) {
+            await apiFetch(`/payroll/hr/runs/${selectedPeriodId}`, { method: 'DELETE' });
+          } else {
+            await apiFetch('/payroll/hr/runs/freeze', {
+              method: 'POST',
+              body: JSON.stringify({
+                periodId: selectedPeriodId,
+                dataMode,
+                includeThr,
+              }),
+            });
+          }
+        },
+      );
+      toast({
+        tone: isFrozen ? 'info' : 'success',
+        title: isFrozen
+          ? t('Snapshot Dibuka Kembali', 'Payroll Snapshot Unfrozen')
+          : t('Payroll Snapshot Berhasil Dibekukan', 'Payroll Snapshot Frozen'),
+        description: periodLabel,
+      });
+      await loadData();
+    } catch (err) {
+      toast({
+        tone: 'danger',
+        title: t('Operasi Snapshot Gagal', 'Snapshot Action Failed'),
+        description: err instanceof Error ? err.message : 'Error',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleExportCsv = () => {
     if (!summary) return;
     const header = [
@@ -752,6 +826,20 @@ export default function HrPayrollSummaryPage() {
         {/* ================================================================= */}
         {activeTab === 'summary' && (
           <>
+            {/* Immutable Frozen Snapshot Banner */}
+            {summary?.snapshot && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-card border border-status-success-border bg-status-success-bg px-4 py-2.5 text-xs text-status-success">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {t(
+                      `ARSIP BEKU (FROZEN SNAPSHOT): Periode ini telah dibekukan pada ${new Date(summary.snapshot.frozenAt).toLocaleString('id-ID')}${summary.snapshot.frozenByName ? ` oleh ${summary.snapshot.frozenByName}` : ''} (${summary.snapshot.dataMode}${summary.snapshot.includeThr ? ' + THR' : ''}). Perubahan tarif gaji baru tidak mengubah arsip ini.`,
+                      `FROZEN SNAPSHOT: Archived on ${new Date(summary.snapshot.frozenAt).toLocaleString('en-US')}${summary.snapshot.frozenByName ? ` by ${summary.snapshot.frozenByName}` : ''} (${summary.snapshot.dataMode}${summary.snapshot.includeThr ? ' + THR' : ''}). Future salary edits will not alter this archive.`,
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
             {/* Top Filter & Export Bar */}
             <Panel className="p-3.5 sm:p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -838,6 +926,38 @@ export default function HrPayrollSummaryPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {selectedPeriodId && (
+                    <Button
+                      type="button"
+                      variant={summary?.snapshot ? 'secondary' : 'primary'}
+                      size="sm"
+                      disabled={loading || busyId === '__snapshot__'}
+                      onClick={handleToggleSnapshot}
+                      title={
+                        summary?.snapshot
+                          ? t(
+                              'Buka kembali arsip snapshot periode ini',
+                              'Unfreeze archived payroll snapshot for this period',
+                            )
+                          : t(
+                              'Bekukan angka slip gaji periode ini sebagai arsip permanen (immutable)',
+                              'Freeze this period as an immutable payroll snapshot',
+                            )
+                      }
+                    >
+                      {summary?.snapshot ? (
+                        <>
+                          <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{t('Buka Snapshot', 'Unfreeze')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{t('Bekukan Snapshot', 'Freeze Snapshot')}</span>
+                        </>
+                      )}
+                    </Button>
+                  )}
                   <SelectInput
                     aria-label="HR data source mode"
                     value={dataMode}

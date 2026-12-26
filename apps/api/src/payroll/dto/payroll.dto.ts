@@ -226,3 +226,21 @@ export class ReviewCompensationChangeRequestDto {
   @MaxLength(300)
   reviewNote?: string | null;
 }
+
+export class FreezePayrollRunDto {
+  @IsString()
+  periodId!: string;
+
+  @IsOptional()
+  @IsIn(['hybrid', 'forecast', 'actual_verified'])
+  dataMode?: 'hybrid' | 'forecast' | 'actual_verified';
+
+  @IsOptional()
+  @IsBoolean()
+  includeThr?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string | null;
+}

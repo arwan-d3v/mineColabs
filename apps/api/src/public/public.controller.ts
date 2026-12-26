@@ -5,10 +5,35 @@ import { PrismaService } from '../prisma/prisma.service';
 
 @Controller('public')
 export class PublicController {
+  private static readonly CACHE_TTL_MS = 30_000;
+  private cachedOverview: { data: PublicOverviewDto; expiresAt: number } | null = null;
+  private inflightOverview: Promise<PublicOverviewDto> | null = null;
+
   constructor(private readonly prisma: PrismaService) {}
 
   @Get('overview')
   async getOverview(): Promise<PublicOverviewDto> {
+    const now = Date.now();
+    if (this.cachedOverview && this.cachedOverview.expiresAt > now) {
+      return this.cachedOverview.data;
+    }
+    if (this.inflightOverview) {
+      return this.inflightOverview;
+    }
+
+    this.inflightOverview = this.computeOverview()
+      .then((data) => {
+        this.cachedOverview = { data, expiresAt: Date.now() + PublicController.CACHE_TTL_MS };
+        return data;
+      })
+      .finally(() => {
+        this.inflightOverview = null;
+      });
+
+    return this.inflightOverview;
+  }
+
+  private async computeOverview(): Promise<PublicOverviewDto> {
     const [
       activeSites,
       activeDepartments,

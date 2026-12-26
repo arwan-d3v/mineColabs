@@ -17,6 +17,7 @@ import { Permissions } from '../common/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import {
+  FreezePayrollRunDto,
   ReviewCompensationChangeRequestDto,
   UpsertCompensationProfileDto,
   VerifyCompensationDto,
@@ -164,5 +165,27 @@ export class PayrollController {
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
     return this.payrollService.setHrVerification(employeeId, dto.verified, actor, ip);
+  }
+
+  @Post('hr/runs/freeze')
+  @Permissions(PERMISSIONS.PAYROLL_ADMIN)
+  freezePayrollRun(
+    @Body() dto: FreezePayrollRunDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.payrollService.freezePayrollRun(dto, actor, ip);
+  }
+
+  @Delete('hr/runs/:periodId')
+  @Permissions(PERMISSIONS.PAYROLL_ADMIN)
+  unfreezePayrollRun(
+    @Param('periodId') periodId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.payrollService.unfreezePayrollRun(periodId, actor, ip);
   }
 }

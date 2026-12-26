@@ -5,10 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomBytes } from 'crypto';
 import {
   AuditAction,
   EquipmentStatus,
   MaterialRequestStatus,
+  Prisma,
   RoleCode,
   TicketPriority,
   TicketStatus,
@@ -145,10 +147,10 @@ export class TicketsService {
     return (actor.permissions ?? []).includes(perm);
   }
 
-  private async generateCode(): Promise<string> {
+  private async generateCode(attempt = 0): Promise<string> {
     const count = await this.prisma.ticket.count();
-    const randomSuffix = Math.floor(10 + Math.random() * 89);
-    return `WO-${1001 + count}${randomSuffix}`;
+    const rand = randomBytes(2).toString('hex').toUpperCase();
+    return `WO-${1001 + count + attempt}-${rand}`;
   }
 
   private async syncEquipmentStatus(equipmentId: string | null) {
@@ -187,7 +189,22 @@ export class TicketsService {
     status?: TicketStatus;
     priority?: TicketPriority;
     equipmentId?: string;
+    limit?: number;
+    offset?: number;
   }) {
+    if (
+      filters?.status &&
+      !(Object.values(TicketStatus) as string[]).includes(filters.status)
+    ) {
+      throw new BadRequestException(`Invalid ticket status: ${filters.status}`);
+    }
+    if (
+      filters?.priority &&
+      !(Object.values(TicketPriority) as string[]).includes(filters.priority)
+    ) {
+      throw new BadRequestException(`Invalid ticket priority: ${filters.priority}`);
+    }
+
     let statusWhere: TicketStatus | { in: TicketStatus[] } | undefined = filters?.status;
 
     if (filters?.view === 'queue') {
@@ -198,14 +215,27 @@ export class TicketsService {
       statusWhere = { in: [TicketStatus.WAITING_PART, TicketStatus.WAITING_PERMIT] };
     }
 
+    const where = {
+      ...(statusWhere ? { status: statusWhere } : {}),
+      ...(filters?.priority ? { priority: filters.priority } : {}),
+      ...(filters?.equipmentId ? { equipmentId: filters.equipmentId } : {}),
+    };
+
+    const take =
+      filters?.limit !== undefined && Number.isFinite(filters.limit)
+        ? Math.min(Math.max(Math.floor(filters.limit), 1), 200)
+        : undefined;
+    const skip =
+      filters?.offset !== undefined && Number.isFinite(filters.offset)
+        ? Math.max(Math.floor(filters.offset), 0)
+        : undefined;
+
     const tickets = await this.prisma.ticket.findMany({
-      where: {
-        ...(statusWhere ? { status: statusWhere } : {}),
-        ...(filters?.priority ? { priority: filters.priority } : {}),
-        ...(filters?.equipmentId ? { equipmentId: filters.equipmentId } : {}),
-      },
+      where,
       include: TICKET_LIST_INCLUDE,
       orderBy: [{ updatedAt: 'desc' }],
+      ...(take !== undefined ? { take } : {}),
+      ...(skip !== undefined ? { skip } : {}),
     });
 
     if (filters?.view === 'queue' || filters?.view === 'outstanding') {
@@ -234,8 +264,6 @@ export class TicketsService {
   }
 
   async create(dto: CreateTicketDto, actor: AuthenticatedUser, ipAddress?: string) {
-    const code = await this.generateCode();
-
     let resolvedWorkType = dto.workType ?? WorkType.CORRECTIVE;
     let defaultSlaHours = 24;
 
@@ -266,34 +294,54 @@ export class TicketsService {
         ? now
         : null;
 
-    const ticket = await this.prisma.ticket.create({
-      data: {
-        code,
-        title: dto.title.trim(),
-        description: dto.description.trim(),
-        workType: resolvedWorkType,
-        siteArea: dto.siteArea?.trim() || null,
-        priority: dto.priority ?? TicketPriority.MEDIUM,
-        status: TicketStatus.QUEUED,
-        siteId: dto.siteId || null,
-        departmentId: dto.departmentId || null,
-        equipmentId: dto.equipmentId || null,
-        categoryId: dto.categoryId || null,
-        slaDueAt,
-        breakdownStartedAt,
-        reporterId: actor.id,
-        assigneeId: dto.assigneeId || null,
-        statusHistory: {
-          create: {
-            fromStatus: null,
-            toStatus: TicketStatus.QUEUED,
-            reason: 'Work order created in job queue',
-            changedById: actor.id,
+    let ticket: Prisma.TicketGetPayload<{ include: typeof TICKET_DETAIL_INCLUDE }> | null =
+      null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = await this.generateCode(attempt);
+      try {
+        ticket = await this.prisma.ticket.create({
+          data: {
+            code,
+            title: dto.title.trim(),
+            description: dto.description.trim(),
+            workType: resolvedWorkType,
+            siteArea: dto.siteArea?.trim() || null,
+            priority: dto.priority ?? TicketPriority.MEDIUM,
+            status: TicketStatus.QUEUED,
+            siteId: dto.siteId || null,
+            departmentId: dto.departmentId || null,
+            equipmentId: dto.equipmentId || null,
+            categoryId: dto.categoryId || null,
+            slaDueAt,
+            breakdownStartedAt,
+            reporterId: actor.id,
+            assigneeId: dto.assigneeId || null,
+            statusHistory: {
+              create: {
+                fromStatus: null,
+                toStatus: TicketStatus.QUEUED,
+                reason: 'Work order created in job queue',
+                changedById: actor.id,
+              },
+            },
           },
-        },
-      },
-      include: TICKET_DETAIL_INCLUDE,
-    });
+          include: TICKET_DETAIL_INCLUDE,
+        });
+        break;
+      } catch (err) {
+        if (
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002' &&
+          attempt < 4
+        ) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (!ticket) {
+      throw new ConflictException('Unable to allocate a unique Work Order code. Please retry.');
+    }
 
     await this.syncEquipmentStatus(ticket.equipmentId);
 
@@ -382,6 +430,18 @@ export class TicketsService {
       const currentStatus = existing.status;
       if (currentStatus === targetStatus) {
         return { unchanged: true as const, ticket: await tx.ticket.findUniqueOrThrow({ where: { id }, include: TICKET_DETAIL_INCLUDE }) };
+      }
+
+      // Segregation of duties: prevent self-approval by assignee (or unassigned reporter), except Super Admin break-glass
+      if (
+        targetStatus === TicketStatus.APPROVED &&
+        actor.role !== RoleCode.SUPER_ADMIN &&
+        (existing.assigneeId === actor.id ||
+          (!existing.assigneeId && existing.reporterId === actor.id))
+      ) {
+        throw new ForbiddenException(
+          'Self-approval tidak diizinkan. Minta Supervisor/Pengawas lain untuk menyetujui Work Order ini.',
+        );
       }
 
       const allowed =

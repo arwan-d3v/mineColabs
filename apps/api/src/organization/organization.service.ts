@@ -1,7 +1,13 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, EmploymentStatus } from '@prisma/client';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { AuditAction, EmploymentStatus, RoleCode } from '@prisma/client';
 import { OrgTreeNodeDto } from '@minecolabs/shared';
 import { AuditService } from '../audit/audit.service';
+import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateDepartmentDto,
@@ -263,7 +269,20 @@ export class OrganizationService {
     });
   }
 
-  async createPosition(dto: CreatePositionDto, actorId: string, ipAddress?: string) {
+  async createPosition(
+    dto: CreatePositionDto,
+    actor: AuthenticatedUser,
+    ipAddress?: string,
+  ) {
+    if (
+      dto.defaultRoleCode === RoleCode.SUPER_ADMIN &&
+      actor.role !== RoleCode.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Hanya Super Admin yang dapat menetapkan defaultRoleCode SUPER_ADMIN pada jabatan.',
+      );
+    }
+
     const code = this.normalizeCode(dto.code);
     const exists = await this.prisma.position.findUnique({ where: { code } });
     if (exists) throw new ConflictException(`Position code ${code} already exists`);
@@ -286,7 +305,7 @@ export class OrganizationService {
       action: AuditAction.ORG_ENTITY_CREATED,
       entityType: 'Position',
       entityId: position.id,
-      actorId,
+      actorId: actor.id,
       metadata: {
         code: position.code,
         title: position.title,
@@ -300,11 +319,20 @@ export class OrganizationService {
   async updatePosition(
     id: string,
     dto: UpdatePositionDto,
-    actorId: string,
+    actor: AuthenticatedUser,
     ipAddress?: string,
   ) {
     const existing = await this.prisma.position.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Position not found');
+
+    if (
+      dto.defaultRoleCode === RoleCode.SUPER_ADMIN &&
+      actor.role !== RoleCode.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Hanya Super Admin yang dapat menetapkan defaultRoleCode SUPER_ADMIN pada jabatan.',
+      );
+    }
 
     const position = await this.prisma.position.update({
       where: { id },
@@ -329,8 +357,12 @@ export class OrganizationService {
       action: AuditAction.ORG_ENTITY_UPDATED,
       entityType: 'Position',
       entityId: position.id,
-      actorId,
-      metadata: { code: position.code, isActive: position.isActive },
+      actorId: actor.id,
+      metadata: {
+        code: position.code,
+        defaultRoleCode: position.defaultRoleCode,
+        isActive: position.isActive,
+      },
       ipAddress,
     });
     return position;

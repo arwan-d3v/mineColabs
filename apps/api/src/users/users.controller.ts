@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { Request } from 'express';
 import { PERMISSIONS } from '@minecolabs/shared';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -40,5 +50,34 @@ export class UsersController {
   ) {
     const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
     return this.usersService.updateRole(id, dto, actor, ip);
+  }
+
+  @Get(':id/sessions')
+  @Permissions(PERMISSIONS.USER_READ)
+  listSessions(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
+    return this.usersService.listActiveSessions(id, actor);
+  }
+
+  @Post(':id/revoke-sessions')
+  @Permissions(PERMISSIONS.USER_WRITE)
+  revokeAllSessions(
+    @Param('id') id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.usersService.revokeUserSessions(id, actor, ip);
+  }
+
+  @Delete(':id/sessions/:sessionId')
+  @Permissions(PERMISSIONS.USER_WRITE)
+  revokeSingleSession(
+    @Param('id') id: string,
+    @Param('sessionId') sessionId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.usersService.revokeUserSessions(id, actor, ip, sessionId);
   }
 }

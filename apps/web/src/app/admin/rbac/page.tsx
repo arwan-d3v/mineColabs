@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Lock, Save, Users } from 'lucide-react';
+import { Check, Lock, LogOut, Save, Users } from 'lucide-react';
 import {
   PERMISSIONS,
   ROLE_META,
@@ -204,6 +204,55 @@ export default function RbacAdminPage() {
     }
   };
 
+  const handleRevokeSessions = async (targetUser: UserSummary) => {
+    const ok = await confirm({
+      tone: 'warning',
+      title: t('Cabut Semua Sesi Aktif?', 'Revoke All Active Sessions?'),
+      description: t(
+        `Seluruh perangkat yang sedang login atas nama ${targetUser.fullName} (${targetUser.email}) akan langsung diputus dan diminta login ulang.`,
+        `All active devices signed in as ${targetUser.fullName} (${targetUser.email}) will be disconnected and required to log in again.`,
+      ),
+      confirmLabel: t('Ya, Cabut Semua Sesi', 'Yes, Revoke Sessions'),
+    });
+    if (!ok) return;
+
+    setBusyUserId(targetUser.id);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await runWithProgress(
+        t('Mencabut sesi perangkat aktif…', 'Revoking active sessions…'),
+        async (setStep) => {
+          setStep(60);
+          return apiFetch<{ ok: boolean; revokedCount: number }>(
+            `/users/${targetUser.id}/revoke-sessions`,
+            { method: 'POST' },
+          );
+        },
+      );
+      const msg = t(
+        `${res.revokedCount} sesi aktif ${targetUser.fullName} dicabut dan koneksi live diputus.`,
+        `Revoked ${res.revokedCount} active session(s) for ${targetUser.fullName}.`,
+      );
+      setMessage(msg);
+      toast({
+        tone: 'success',
+        title: t('Sesi Berhasil Dicabut', 'Sessions Revoked'),
+        description: msg,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to revoke sessions';
+      setError(msg);
+      toast({
+        tone: 'danger',
+        title: t('Gagal Mencabut Sesi', 'Failed to Revoke Sessions'),
+        description: msg,
+      });
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
   if (isLoading || !user) return null;
 
   return (
@@ -381,6 +430,9 @@ export default function RbacAdminPage() {
                 <th className="px-4 py-3 font-semibold">Linked Employee</th>
                 <th className="px-4 py-3 font-semibold">RBAC Role</th>
                 <th className="px-4 py-3 font-semibold">Account Status</th>
+                {canWriteUsers && (
+                  <th className="px-4 py-3 text-right font-semibold">Sessions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-mc-border">
@@ -469,6 +521,30 @@ export default function RbacAdminPage() {
                         </span>
                       )}
                     </td>
+                    {canWriteUsers && (
+                      <td className="px-4 py-3 text-right">
+                        {!lockedSuperAdmin ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={busyUserId === u.id}
+                            onClick={() => handleRevokeSessions(u)}
+                            title={t(
+                              'Cabut seluruh sesi perangkat aktif user ini',
+                              'Revoke all active login sessions for this user',
+                            )}
+                          >
+                            <LogOut className="h-3 w-3" aria-hidden="true" />
+                            <span>{t('Cabut Sesi', 'Revoke')}</span>
+                          </Button>
+                        ) : (
+                          <span className="font-mono text-[10px] text-mc-text-secondary">
+                            Protected
+                          </span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
