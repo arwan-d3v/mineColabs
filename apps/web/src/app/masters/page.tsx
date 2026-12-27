@@ -22,14 +22,16 @@ import {
 } from '@/components/operational/StatusBadges';
 import { Button } from '@/components/ui/Button';
 import { SelectInput, TextInput } from '@/components/ui/FormControls';
-import { Panel } from '@/components/ui/Surface';
+import { ClayCard, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useDevice } from '@/lib/device-context';
 
 type MasterTab = 'equipment' | 'categories' | 'materials';
 
 export default function OperationalMastersPage() {
   const { user, isLoading, hasPermission } = useAuth();
+  const { isMobileLayout } = useDevice();
   const router = useRouter();
 
   const canRead = hasPermission(PERMISSIONS.MASTER_READ);
@@ -324,6 +326,52 @@ export default function OperationalMastersPage() {
           <Panel className="overflow-hidden">
             {loading ? (
               <div className="p-8 text-center text-sm text-mc-text-secondary">Loading...</div>
+            ) : isMobileLayout ? (
+              <div className="space-y-3 p-3.5">
+                {equipment.map((eq) => (
+                  <ClayCard key={eq.id} className="space-y-2 p-3.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-mc-accent tabular-nums">
+                          {eq.assetCode} · {eq.category}
+                        </div>
+                        <div className="mt-0.5 text-sm font-bold text-mc-text">{eq.name}</div>
+                        <div className="font-mono text-[11px] text-mc-text-secondary">
+                          {eq.model || '—'}
+                          {eq.serialNumber ? ` · SN ${eq.serialNumber}` : ''}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-ctrl border border-mc-border bg-mc-secondary px-2 py-0.5 font-mono text-[10px] font-bold text-mc-text tabular-nums">
+                        {eq._count?.tickets ?? 0} WO
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-mc-text-secondary">
+                      {eq.site?.name ?? '—'}
+                      {eq.department ? ` · ${eq.department.code}` : ''}
+                    </div>
+                    <div className="border-t border-mc-border pt-2">
+                      {canWrite ? (
+                        <SelectInput
+                          value={eq.status}
+                          onChange={(e) =>
+                            handleEquipmentStatus(eq.id, e.target.value as EquipmentStatus)
+                          }
+                          className="min-h-[42px] w-full text-xs"
+                          aria-label={`Status for ${eq.assetCode}`}
+                        >
+                          {Object.values(EquipmentStatus).map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </SelectInput>
+                      ) : (
+                        <EquipmentStatusBadge status={eq.status} />
+                      )}
+                    </div>
+                  </ClayCard>
+                ))}
+              </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -440,36 +488,56 @@ export default function OperationalMastersPage() {
           )}
 
           <Panel className="overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Code</th>
-                    <th className="px-4 py-3 font-semibold">Category / Failure Mode</th>
-                    <th className="px-4 py-3 font-semibold">Work Type</th>
-                    <th className="px-4 py-3 font-semibold">Default SLA</th>
-                    <th className="px-4 py-3 font-semibold">Tickets</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-mc-border">
-                  {categories.map((c) => (
-                    <tr key={c.id} className="hover:bg-mc-secondary/35">
-                      <td className="px-4 py-3 font-mono font-bold text-mc-accent">{c.code}</td>
-                      <td className="px-4 py-3 font-semibold text-mc-text">{c.name}</td>
-                      <td className="px-4 py-3">
-                        <WorkTypeBadge workType={c.workType} />
-                      </td>
-                      <td className="px-4 py-3 font-mono text-mc-text tabular-nums">
-                        {c.defaultSlaHours} hrs
-                      </td>
-                      <td className="px-4 py-3 font-mono text-mc-text-secondary tabular-nums">
-                        {c._count?.tickets ?? 0}
-                      </td>
+            {isMobileLayout ? (
+              <div className="space-y-3 p-3.5">
+                {categories.map((c) => (
+                  <ClayCard key={c.id} className="space-y-2 p-3.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-mc-accent">{c.code}</div>
+                        <div className="mt-0.5 text-sm font-bold text-mc-text">{c.name}</div>
+                      </div>
+                      <WorkTypeBadge workType={c.workType} />
+                    </div>
+                    <div className="flex items-center justify-between border-t border-mc-border pt-2 font-mono text-[11px] text-mc-text-secondary tabular-nums">
+                      <span>SLA: {c.defaultSlaHours} hrs</span>
+                      <span>{c._count?.tickets ?? 0} tickets</span>
+                    </div>
+                  </ClayCard>
+                ))}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Code</th>
+                      <th className="px-4 py-3 font-semibold">Category / Failure Mode</th>
+                      <th className="px-4 py-3 font-semibold">Work Type</th>
+                      <th className="px-4 py-3 font-semibold">Default SLA</th>
+                      <th className="px-4 py-3 font-semibold">Tickets</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-mc-border">
+                    {categories.map((c) => (
+                      <tr key={c.id} className="hover:bg-mc-secondary/35">
+                        <td className="px-4 py-3 font-mono font-bold text-mc-accent">{c.code}</td>
+                        <td className="px-4 py-3 font-semibold text-mc-text">{c.name}</td>
+                        <td className="px-4 py-3">
+                          <WorkTypeBadge workType={c.workType} />
+                        </td>
+                        <td className="px-4 py-3 font-mono text-mc-text tabular-nums">
+                          {c.defaultSlaHours} hrs
+                        </td>
+                        <td className="px-4 py-3 font-mono text-mc-text-secondary tabular-nums">
+                          {c._count?.tickets ?? 0}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Panel>
         </div>
       )}
@@ -522,36 +590,58 @@ export default function OperationalMastersPage() {
           )}
 
           <Panel className="overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Part Number</th>
-                    <th className="px-4 py-3 font-semibold">Material Name</th>
-                    <th className="px-4 py-3 font-semibold">Specification</th>
-                    <th className="px-4 py-3 font-semibold">Unit</th>
-                    <th className="px-4 py-3 font-semibold">Category</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-mc-border">
-                  {materials.map((m) => (
-                    <tr key={m.id} className="hover:bg-mc-secondary/35">
-                      <td className="px-4 py-3 font-mono font-bold text-mc-accent">
-                        {m.partNumber}
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-mc-text">{m.name}</td>
-                      <td className="px-4 py-3 text-mc-text-secondary">
-                        {m.specification || '—'}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-mc-text">{m.unit}</td>
-                      <td className="px-4 py-3 text-mc-text-secondary">
-                        {m.category || '—'}
-                      </td>
+            {isMobileLayout ? (
+              <div className="space-y-3 p-3.5">
+                {materials.map((m) => (
+                  <ClayCard key={m.id} className="space-y-1.5 p-3.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-mc-accent">{m.partNumber}</div>
+                        <div className="mt-0.5 text-sm font-bold text-mc-text">{m.name}</div>
+                      </div>
+                      <span className="shrink-0 rounded-ctrl border border-mc-border bg-mc-secondary px-2 py-0.5 font-mono text-[10px] font-bold text-mc-text">
+                        {m.unit}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-mc-text-secondary">
+                      {m.specification || '—'}
+                      {m.category ? ` · ${m.category}` : ''}
+                    </div>
+                  </ClayCard>
+                ))}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Part Number</th>
+                      <th className="px-4 py-3 font-semibold">Material Name</th>
+                      <th className="px-4 py-3 font-semibold">Specification</th>
+                      <th className="px-4 py-3 font-semibold">Unit</th>
+                      <th className="px-4 py-3 font-semibold">Category</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-mc-border">
+                    {materials.map((m) => (
+                      <tr key={m.id} className="hover:bg-mc-secondary/35">
+                        <td className="px-4 py-3 font-mono font-bold text-mc-accent">
+                          {m.partNumber}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-mc-text">{m.name}</td>
+                        <td className="px-4 py-3 text-mc-text-secondary">
+                          {m.specification || '—'}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-mc-text">{m.unit}</td>
+                        <td className="px-4 py-3 text-mc-text-secondary">
+                          {m.category || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Panel>
         </div>
       )}

@@ -55,6 +55,8 @@ import {
 import { ClayCard, GlassModal, Panel } from '@/components/ui/Surface';
 import { apiFetch, isNetworkOrOfflineError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { triggerHaptic } from '@/lib/capacitor-bridge';
+import { useDevice } from '@/lib/device-context';
 import { useFeedback } from '@/lib/feedback-context';
 import { SYNC_COMPLETED_EVENT, useOfflineSync } from '@/lib/offline-sync-context';
 import { createRealtimeSocket } from '@/lib/socket';
@@ -63,6 +65,7 @@ export default function TicketDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { user, isLoading, hasPermission } = useAuth();
+  const { isMobileLayout } = useDevice();
   const { confirm, toast } = useFeedback();
   const { isOnline, readCache, writeCache, enqueueMutation } = useOfflineSync();
 
@@ -206,6 +209,7 @@ export default function TicketDetailPage() {
     extra?: { reason?: string; permitReference?: string; expectedResumeAt?: string },
   ) => {
     if (!ticket) return;
+    void triggerHaptic('medium');
     setBusy(true);
     setError(null);
     const transitionPayload = {
@@ -806,71 +810,122 @@ export default function TicketDetailPage() {
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
-                    <tr>
-                      <th className="px-4 py-2.5 font-semibold">NIK &amp; Personnel</th>
-                      <th className="px-4 py-2.5 font-semibold">Role in Job</th>
-                      <th className="px-4 py-2.5 font-semibold">Man-Hours</th>
-                      <th className="px-4 py-2.5 font-semibold">Task Notes</th>
-                      {canUpdate && <th className="px-3 py-2.5 text-right font-semibold">Del</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-mc-border">
-                    {ticket.manpower && ticket.manpower.length > 0 ? (
-                      ticket.manpower.map((mp) => (
-                        <tr key={mp.id} className="hover:bg-mc-secondary/30">
-                          <td className="px-4 py-2.5">
-                            <span className="font-mono font-bold text-mc-accent tabular-nums">
-                              {mp.employee.employeeCode}
-                            </span>{' '}
-                            <span className="font-semibold text-mc-text">
+              {isMobileLayout ? (
+                <div className="space-y-2.5 p-3.5">
+                  {ticket.manpower && ticket.manpower.length > 0 ? (
+                    ticket.manpower.map((mp) => (
+                      <ClayCard key={mp.id} className="space-y-1.5 p-3 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono font-bold text-mc-accent tabular-nums">
+                              {mp.employee.employeeCode} · {mp.roleInJob}
+                            </div>
+                            <div className="mt-0.5 text-sm font-bold text-mc-text">
                               {mp.employee.fullName}
-                            </span>
+                            </div>
                             {mp.employee.position?.title && (
                               <div className="text-[11px] text-mc-text-secondary">
                                 {mp.employee.position.title}
                               </div>
                             )}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-mc-text">
-                            {mp.roleInJob}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono font-bold text-mc-text tabular-nums">
-                            {Number(mp.manHours).toFixed(1)} h
-                          </td>
-                          <td className="px-4 py-2.5 text-mc-text-secondary">
-                            {mp.notes || '—'}
-                          </td>
-                          {canUpdate && (
-                            <td className="px-3 py-2.5 text-right">
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="rounded-ctrl border border-mc-border bg-mc-secondary px-2 py-1 font-mono text-xs font-bold text-mc-text tabular-nums">
+                              {Number(mp.manHours).toFixed(1)} h
+                            </span>
+                            {canUpdate && (
                               <button
                                 type="button"
                                 disabled={busy}
                                 onClick={() => handleDeleteManpower(mp.id)}
                                 aria-label={`Remove ${mp.employee.fullName}`}
-                                className="rounded-ctrl p-1 text-mc-text-secondary hover:bg-status-critical-bg hover:text-status-critical"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-ctrl border border-mc-border bg-mc-surface text-mc-text-secondary hover:bg-status-critical-bg hover:text-status-critical"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
-                            </td>
-                          )}
-                        </tr>
-                      ))
-                    ) : (
+                            )}
+                          </div>
+                        </div>
+                        {mp.notes && (
+                          <div className="border-t border-mc-border pt-1.5 text-[11px] text-mc-text-secondary">
+                            {mp.notes}
+                          </div>
+                        )}
+                      </ClayCard>
+                    ))
+                  ) : (
+                    <div className="py-5 text-center text-xs text-mc-text-secondary">
+                      No manpower assigned to this work order yet.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
                       <tr>
-                        <td
-                          colSpan={canUpdate ? 5 : 4}
-                          className="px-4 py-5 text-center text-xs text-mc-text-secondary"
-                        >
-                          No manpower assigned to this work order yet.
-                        </td>
+                        <th className="px-4 py-2.5 font-semibold">NIK &amp; Personnel</th>
+                        <th className="px-4 py-2.5 font-semibold">Role in Job</th>
+                        <th className="px-4 py-2.5 font-semibold">Man-Hours</th>
+                        <th className="px-4 py-2.5 font-semibold">Task Notes</th>
+                        {canUpdate && <th className="px-3 py-2.5 text-right font-semibold">Del</th>}
                       </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-mc-border">
+                      {ticket.manpower && ticket.manpower.length > 0 ? (
+                        ticket.manpower.map((mp) => (
+                          <tr key={mp.id} className="hover:bg-mc-secondary/30">
+                            <td className="px-4 py-2.5">
+                              <span className="font-mono font-bold text-mc-accent tabular-nums">
+                                {mp.employee.employeeCode}
+                              </span>{' '}
+                              <span className="font-semibold text-mc-text">
+                                {mp.employee.fullName}
+                              </span>
+                              {mp.employee.position?.title && (
+                                <div className="text-[11px] text-mc-text-secondary">
+                                  {mp.employee.position.title}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-mc-text">
+                              {mp.roleInJob}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono font-bold text-mc-text tabular-nums">
+                              {Number(mp.manHours).toFixed(1)} h
+                            </td>
+                            <td className="px-4 py-2.5 text-mc-text-secondary">
+                              {mp.notes || '—'}
+                            </td>
+                            {canUpdate && (
+                              <td className="px-3 py-2.5 text-right">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleDeleteManpower(mp.id)}
+                                  aria-label={`Remove ${mp.employee.fullName}`}
+                                  className="rounded-ctrl p-1 text-mc-text-secondary hover:bg-status-critical-bg hover:text-status-critical"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td
+                            colSpan={canUpdate ? 5 : 4}
+                            className="px-4 py-5 text-center text-xs text-mc-text-secondary"
+                          >
+                            No manpower assigned to this work order yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               {canUpdate && (
                 <form
@@ -943,89 +998,157 @@ export default function TicketDetailPage() {
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
-                    <tr>
-                      <th className="px-4 py-2.5 font-semibold">Part No &amp; Name</th>
-                      <th className="px-4 py-2.5 font-semibold">Qty Req / Used</th>
-                      <th className="px-4 py-2.5 font-semibold">MR / PR No.</th>
-                      <th className="px-4 py-2.5 font-semibold">Status</th>
-                      {canUpdate && <th className="px-3 py-2.5 text-right font-semibold">Del</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-mc-border">
-                    {ticket.materials && ticket.materials.length > 0 ? (
-                      ticket.materials.map((m) => (
-                        <tr key={m.id} className="hover:bg-mc-secondary/30">
-                          <td className="px-4 py-2.5">
+              {isMobileLayout ? (
+                <div className="space-y-2.5 p-3.5">
+                  {ticket.materials && ticket.materials.length > 0 ? (
+                    ticket.materials.map((m) => (
+                      <ClayCard key={m.id} className="space-y-2 p-3 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
                             <div className="font-mono font-bold text-mc-accent">
                               {m.partNumber}
                             </div>
-                            <div className="font-medium text-mc-text">{m.name}</div>
-                          </td>
-                          <td className="px-4 py-2.5 font-mono tabular-nums text-mc-text">
-                            {m.qtyRequested} / <strong>{m.qtyUsed}</strong> {m.unit}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-mc-text-secondary">
-                            {m.mrNumber || '—'}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            {canUpdate ? (
-                              <SelectInput
-                                value={m.status}
-                                disabled={busy}
-                                onChange={(e) => {
-                                  const next = e.target.value as MaterialRequestStatus;
-                                  handleUpdateMaterialStatus(
-                                    m.id,
-                                    next,
-                                    next === MaterialRequestStatus.USED && m.qtyUsed === 0
-                                      ? m.qtyRequested
-                                      : undefined,
-                                  );
-                                }}
-                                className="w-36 py-1 text-xs"
-                                aria-label={`Material status for ${m.partNumber}`}
-                              >
-                                {Object.values(MaterialRequestStatus).map((st) => (
-                                  <option key={st} value={st}>
-                                    {st}
-                                  </option>
-                                ))}
-                              </SelectInput>
-                            ) : (
-                              <MaterialStatusBadge status={m.status} />
-                            )}
-                          </td>
+                            <div className="mt-0.5 text-sm font-bold text-mc-text">{m.name}</div>
+                          </div>
                           {canUpdate && (
-                            <td className="px-3 py-2.5 text-right">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleDeleteMaterial(m.id)}
-                                aria-label={`Remove ${m.partNumber}`}
-                                className="rounded-ctrl p-1 text-mc-text-secondary hover:bg-status-critical-bg hover:text-status-critical"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </td>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDeleteMaterial(m.id)}
+                              aria-label={`Remove ${m.partNumber}`}
+                              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ctrl border border-mc-border bg-mc-surface text-mc-text-secondary hover:bg-status-critical-bg hover:text-status-critical"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           )}
-                        </tr>
-                      ))
-                    ) : (
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-mc-text-secondary tabular-nums">
+                          <span>
+                            Qty: {m.qtyRequested} / <strong className="text-mc-text">{m.qtyUsed}</strong> {m.unit}
+                          </span>
+                          <span>MR/PR: {m.mrNumber || '—'}</span>
+                        </div>
+                        <div className="border-t border-mc-border pt-2">
+                          {canUpdate ? (
+                            <SelectInput
+                              value={m.status}
+                              disabled={busy}
+                              onChange={(e) => {
+                                const next = e.target.value as MaterialRequestStatus;
+                                handleUpdateMaterialStatus(
+                                  m.id,
+                                  next,
+                                  next === MaterialRequestStatus.USED && m.qtyUsed === 0
+                                    ? m.qtyRequested
+                                    : undefined,
+                                );
+                              }}
+                              className="min-h-[42px] w-full text-xs"
+                              aria-label={`Material status for ${m.partNumber}`}
+                            >
+                              {Object.values(MaterialRequestStatus).map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </SelectInput>
+                          ) : (
+                            <MaterialStatusBadge status={m.status} />
+                          )}
+                        </div>
+                      </ClayCard>
+                    ))
+                  ) : (
+                    <div className="py-5 text-center text-xs text-mc-text-secondary">
+                      No material or sparepart lines recorded yet.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
                       <tr>
-                        <td
-                          colSpan={canUpdate ? 5 : 4}
-                          className="px-4 py-5 text-center text-xs text-mc-text-secondary"
-                        >
-                          No material or sparepart lines recorded yet.
-                        </td>
+                        <th className="px-4 py-2.5 font-semibold">Part No &amp; Name</th>
+                        <th className="px-4 py-2.5 font-semibold">Qty Req / Used</th>
+                        <th className="px-4 py-2.5 font-semibold">MR / PR No.</th>
+                        <th className="px-4 py-2.5 font-semibold">Status</th>
+                        {canUpdate && <th className="px-3 py-2.5 text-right font-semibold">Del</th>}
                       </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-mc-border">
+                      {ticket.materials && ticket.materials.length > 0 ? (
+                        ticket.materials.map((m) => (
+                          <tr key={m.id} className="hover:bg-mc-secondary/30">
+                            <td className="px-4 py-2.5">
+                              <div className="font-mono font-bold text-mc-accent">
+                                {m.partNumber}
+                              </div>
+                              <div className="font-medium text-mc-text">{m.name}</div>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono tabular-nums text-mc-text">
+                              {m.qtyRequested} / <strong>{m.qtyUsed}</strong> {m.unit}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-mc-text-secondary">
+                              {m.mrNumber || '—'}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {canUpdate ? (
+                                <SelectInput
+                                  value={m.status}
+                                  disabled={busy}
+                                  onChange={(e) => {
+                                    const next = e.target.value as MaterialRequestStatus;
+                                    handleUpdateMaterialStatus(
+                                      m.id,
+                                      next,
+                                      next === MaterialRequestStatus.USED && m.qtyUsed === 0
+                                        ? m.qtyRequested
+                                        : undefined,
+                                    );
+                                  }}
+                                  className="w-36 py-1 text-xs"
+                                  aria-label={`Material status for ${m.partNumber}`}
+                                >
+                                  {Object.values(MaterialRequestStatus).map((st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ))}
+                                </SelectInput>
+                              ) : (
+                                <MaterialStatusBadge status={m.status} />
+                              )}
+                            </td>
+                            {canUpdate && (
+                              <td className="px-3 py-2.5 text-right">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleDeleteMaterial(m.id)}
+                                  aria-label={`Remove ${m.partNumber}`}
+                                  className="rounded-ctrl p-1 text-mc-text-secondary hover:bg-status-critical-bg hover:text-status-critical"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td
+                            colSpan={canUpdate ? 5 : 4}
+                            className="px-4 py-5 text-center text-xs text-mc-text-secondary"
+                          >
+                            No material or sparepart lines recorded yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               {canUpdate && (
                 <form
@@ -1272,7 +1395,7 @@ export default function TicketDetailPage() {
                 State Machine Controls
               </h2>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {canUpdate && allowedNext.includes(TicketStatus.IN_PROGRESS) && (
                   <Button
                     variant="primary"
@@ -1283,7 +1406,7 @@ export default function TicketDetailPage() {
                         reason: 'Work started / resumed by crew',
                       })
                     }
-                    className="w-full py-2"
+                    className={`w-full ${isMobileLayout ? 'min-h-[44px]' : 'py-2'}`}
                   >
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
@@ -1304,7 +1427,7 @@ export default function TicketDetailPage() {
                       setPermitReference(ticket.permitReference ?? '');
                       setTransitionModal(TicketStatus.WAITING_PERMIT);
                     }}
-                    className="w-full py-2"
+                    className={`w-full ${isMobileLayout ? 'min-h-[44px]' : 'py-2'}`}
                   >
                     <FileWarning className="h-3.5 w-3.5 text-status-warning" aria-hidden="true" />
                     <span>Hold: Waiting Permit (PTW/LOTO)</span>
@@ -1320,7 +1443,7 @@ export default function TicketDetailPage() {
                       setTransitionReason('');
                       setTransitionModal(TicketStatus.WAITING_PART);
                     }}
-                    className="w-full py-2"
+                    className={`w-full ${isMobileLayout ? 'min-h-[44px]' : 'py-2'}`}
                   >
                     <PackageSearch className="h-3.5 w-3.5 text-status-warning" aria-hidden="true" />
                     <span>Hold: Waiting Parts</span>
@@ -1337,7 +1460,7 @@ export default function TicketDetailPage() {
                         reason: 'Work done completed; submitted for supervisor sign-off',
                       })
                     }
-                    className="w-full py-2"
+                    className={`w-full ${isMobileLayout ? 'min-h-[44px]' : 'py-2'}`}
                   >
                     <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Submit for Supervisor Approval</span>
@@ -1350,7 +1473,7 @@ export default function TicketDetailPage() {
                     size="sm"
                     disabled={busy}
                     onClick={() => executeTransition(TicketStatus.APPROVED)}
-                    className="w-full py-2"
+                    className={`w-full ${isMobileLayout ? 'min-h-[44px]' : 'py-2'}`}
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                     <span>Approve &amp; Mark Completed</span>
@@ -1366,7 +1489,7 @@ export default function TicketDetailPage() {
                       setTransitionReason('');
                       setTransitionModal(TicketStatus.REWORK_REQUIRED);
                     }}
-                    className="w-full py-2"
+                    className={`w-full ${isMobileLayout ? 'min-h-[44px]' : 'py-2'}`}
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Reject / Request Rework</span>
@@ -1383,7 +1506,7 @@ export default function TicketDetailPage() {
                         reason: 'Administratively closed after verification',
                       })
                     }
-                    className="w-full py-2"
+                    className={`w-full ${isMobileLayout ? 'min-h-[44px]' : 'py-2'}`}
                   >
                     Close Work Order
                   </Button>
@@ -1399,7 +1522,7 @@ export default function TicketDetailPage() {
                         reason: 'Cancelled by supervisor/admin',
                       })
                     }
-                    className="w-full py-2"
+                    className={`w-full ${isMobileLayout ? 'min-h-[44px]' : 'py-2'}`}
                   >
                     Cancel Work Order
                   </Button>

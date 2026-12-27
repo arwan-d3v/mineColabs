@@ -168,7 +168,10 @@ export default function DesktopShell({
   );
 
   return (
-    <div className="flex min-h-screen w-full max-w-full overflow-x-clip bg-mc-bg text-mc-text">
+    <div
+      data-mc-shell="desktop"
+      className="flex min-h-screen w-full max-w-full overflow-x-clip bg-mc-bg text-mc-text"
+    >
       {/* Desktop Operational Sidebar */}
       <aside className="hidden w-64 shrink-0 p-3 lg:block">
         <div className="clay-card sticky top-3 h-[calc(100vh-24px)] overflow-hidden rounded-panel">

@@ -1,11 +1,22 @@
-const CACHE_NAME = 'minecolabs-shell-v5';
-const SHELL_ASSETS = ['/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'minecolabs-shell-v6';
+const SHELL_ASSETS = [
+  '/manifest.webmanifest',
+  '/icon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/apple-touch-icon.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)),
   );
-  self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -39,7 +50,11 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/_next/static/') ||
     url.pathname === '/manifest.webmanifest' ||
-    url.pathname === '/icon.svg'
+    url.pathname === '/icon.svg' ||
+    url.pathname === '/icon-192.png' ||
+    url.pathname === '/icon-512.png' ||
+    url.pathname === '/icon-maskable-512.png' ||
+    url.pathname === '/apple-touch-icon.png'
   ) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
@@ -106,8 +121,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/icon.svg',
-      badge: '/icon.svg',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
       tag: payload.category || 'minecolabs-alert',
       requireInteraction: payload.severity === 'CRITICAL',
       data: { url: payload.url || '/' },

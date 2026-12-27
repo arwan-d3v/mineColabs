@@ -5,6 +5,7 @@ import { DeviceProvider } from '@/lib/device-context';
 import { FeedbackProvider } from '@/lib/feedback-context';
 import { I18nProvider } from '@/lib/i18n-context';
 import { OfflineSyncProvider } from '@/lib/offline-sync-context';
+import { PwaProvider } from '@/lib/pwa-context';
 import { ThemeProvider } from '@/lib/theme-context';
 import { PwaRegister } from '@/components/PwaRegister';
 
@@ -18,8 +19,12 @@ export const metadata: Metadata = {
     title: 'MineColabs',
   },
   icons: {
-    icon: '/icon.svg',
-    apple: '/icon.svg',
+    icon: [
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { url: '/icon.svg', type: 'image/svg+xml' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
 };
 
@@ -79,10 +84,12 @@ export default function RootLayout({
           <I18nProvider>
             <DeviceProvider>
               <FeedbackProvider>
-                <PwaRegister />
-                <AuthProvider>
-                  <OfflineSyncProvider>{children}</OfflineSyncProvider>
-                </AuthProvider>
+                <PwaProvider>
+                  <PwaRegister />
+                  <AuthProvider>
+                    <OfflineSyncProvider>{children}</OfflineSyncProvider>
+                  </AuthProvider>
+                </PwaProvider>
               </FeedbackProvider>
             </DeviceProvider>
           </I18nProvider>

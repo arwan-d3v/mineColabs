@@ -14,7 +14,13 @@ COPY package.json tsconfig.base.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/web/package.json ./apps/web/
 
-RUN npm install --workspace=@minecolabs/shared --workspace=@minecolabs/web
+RUN npm install --workspace=@minecolabs/shared --workspace=@minecolabs/web \
+    --fetch-retries=5 \
+    --fetch-retry-mintimeout=20000 \
+    --fetch-retry-maxtimeout=120000 \
+    --maxsockets=5 \
+    --no-audit \
+    --no-fund
 
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web

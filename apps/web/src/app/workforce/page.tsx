@@ -34,6 +34,7 @@ import {
 } from '@/components/workforce/workforce-helpers';
 import { apiFetch, isNetworkOrOfflineError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { getCurrentPositionNativeAware, triggerHaptic } from '@/lib/capacitor-bridge';
 import { useDevice } from '@/lib/device-context';
 import { useFeedback } from '@/lib/feedback-context';
 import { SYNC_COMPLETED_EVENT, useOfflineSync } from '@/lib/offline-sync-context';
@@ -284,18 +285,13 @@ export default function WorkforcePage() {
   };
 
   const handleSelfClock = async (kind: 'clock-in' | 'clock-out') => {
+    void triggerHaptic('medium');
     let lat: number | undefined;
     let lng: number | undefined;
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      try {
-        const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 }),
-        );
-        lat = pos.coords.latitude;
-        lng = pos.coords.longitude;
-      } catch {
-        // GPS optional when permission denied
-      }
+    const pos = await getCurrentPositionNativeAware(3500);
+    if (pos) {
+      lat = pos.lat;
+      lng = pos.lng;
     }
     const clientTimestamp = new Date().toISOString();
     const payload = { lat, lng, clientTimestamp };
@@ -312,6 +308,7 @@ export default function WorkforcePage() {
         payload,
         entityType: 'ATTENDANCE',
       });
+      void triggerHaptic('success');
       return;
     }
 

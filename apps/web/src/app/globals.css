@@ -279,12 +279,19 @@
     }
   }
 
-  /* PWA / APK safe-area utilities */
+  /* PWA / APK safe-area & field ergonomics utilities */
   .safe-pt {
     padding-top: max(env(safe-area-inset-top), 0.5rem);
   }
   .safe-pb {
     padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+  }
+  .mobile-safe-offset {
+    bottom: calc(max(env(safe-area-inset-bottom), 0.5rem) + 4.75rem);
+  }
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
   }
   .no-scrollbar {
     -ms-overflow-style: none;
@@ -441,6 +448,21 @@
   }
   to {
     transform: scaleX(0);
+  }
+}
+
+/* Pre-hydration zero-flash guard: hide DesktopShell sidebar & topbar immediately when inline script detects mobile/PWA/APK */
+html[data-layout='mobile'] [data-mc-shell='desktop'] > aside,
+html[data-layout='mobile'] [data-mc-shell='desktop'] > div > header {
+  display: none !important;
+}
+
+/* Prevent iOS Safari & Android WebView auto-zoom when focusing inputs on touch devices */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 

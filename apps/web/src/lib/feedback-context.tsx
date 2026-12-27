@@ -385,17 +385,19 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
         />
       </div>
 
-      {/* Global Offline Frosted Warning Strip */}
+      {/* Global Offline Frosted Warning Strip (Docked above Bottom Nav on Mobile so Top App Bar stays unobstructed) */}
       {!isOnline && (
         <div
           role="alert"
-          className="frosted-dialog mc-toast-in fixed inset-x-3 top-3 z-[85] mx-auto flex max-w-xl items-center gap-2.5 rounded-card border-status-warning-border px-3.5 py-2 text-xs font-semibold text-status-warning"
+          className={`frosted-dialog mc-toast-in fixed inset-x-3 mx-auto flex max-w-xl items-center gap-2.5 rounded-card border-status-warning-border px-3.5 py-2 text-xs font-semibold text-status-warning ${
+            isMobileLayout ? 'mobile-safe-offset z-[45]' : 'top-3 z-[85]'
+          }`}
         >
           <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
             {t(
-              'Offline — Menunggu koneksi jaringan untuk menyinkronkan perubahan ke server.',
-              'Offline — Waiting for network connectivity to synchronize changes.',
+              'Offline — Perubahan disimpan ke antrean lokal dan disinkronkan saat koneksi kembali.',
+              'Offline — Changes are queued locally and will sync when connectivity returns.',
             )}
           </span>
         </div>

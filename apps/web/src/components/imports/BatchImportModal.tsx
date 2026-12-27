@@ -568,13 +568,14 @@ export function BatchImportModal({
               </label>
             )}
 
-            <div className="flex justify-end gap-2 border-t border-mc-border pt-3">
-              <Button variant="secondary" size="sm" onClick={handleClose}>
+            <div className="flex flex-col-reverse gap-2 border-t border-mc-border pt-3 sm:flex-row sm:justify-end">
+              <Button variant="secondary" size="sm" onClick={handleClose} className="min-h-[42px]">
                 {t('Tutup', 'Close')}
               </Button>
               <Button
                 variant="primary"
                 size="sm"
+                className="min-h-[42px]"
                 disabled={
                   committing ||
                   preview.summary.createCount + preview.summary.updateCount === 0 ||

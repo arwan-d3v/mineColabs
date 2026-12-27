@@ -13,17 +13,23 @@ test.describe('MineColabs Production Smoke Suite', () => {
     await expect(page.locator('input[type="password"]')).toBeVisible();
   });
 
-  test('serves valid PWA manifest and Service Worker v5', async ({ request }) => {
+  test('serves valid PWA manifest and Service Worker v6', async ({ request }) => {
     const manifestRes = await request.get('/manifest.webmanifest');
     expect(manifestRes.status()).toBe(200);
     const manifest = await manifestRes.json();
     expect(manifest.name).toContain('MineColabs');
+    expect(
+      manifest.icons.some((icon: { src: string; type: string }) =>
+        icon.src === '/icon-192.png' && icon.type === 'image/png',
+      ),
+    ).toBe(true);
 
     const swRes = await request.get('/sw.js');
     expect(swRes.status()).toBe(200);
     const swText = await swRes.text();
-    expect(swText).toContain('minecolabs-shell-v5');
+    expect(swText).toContain('minecolabs-shell-v6');
     expect(swText).toContain("addEventListener('push'");
+    expect(swText).toContain('SKIP_WAITING');
   });
 
   test('renders public operational overview route', async ({ page }) => {

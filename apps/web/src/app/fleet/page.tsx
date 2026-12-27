@@ -53,6 +53,7 @@ import {
 import { ClayCard, GlassModal, Panel } from '@/components/ui/Surface';
 import { apiFetch, isNetworkOrOfflineError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { triggerHaptic } from '@/lib/capacitor-bridge';
 import { useDevice } from '@/lib/device-context';
 import { useFeedback } from '@/lib/feedback-context';
 import { useI18n } from '@/lib/i18n-context';
@@ -467,6 +468,9 @@ export default function FleetPage() {
           );
         }
 
+        void triggerHaptic(
+          created.overallStatus === PrestartOverallStatus.GROUNDED_NO_GO ? 'error' : 'success',
+        );
         toast({
           tone:
             created.overallStatus === PrestartOverallStatus.GROUNDED_NO_GO
@@ -1029,7 +1033,13 @@ export default function FleetPage() {
                           <div className="mt-1 font-semibold text-mc-text">{item.label}</div>
                         </div>
 
-                        <div className="flex shrink-0 gap-1">
+                        <div
+                          className={
+                            isMobileLayout
+                              ? 'grid w-full grid-cols-3 gap-2 pt-1'
+                              : 'flex shrink-0 gap-1'
+                          }
+                        >
                           {(
                             [
                               PrestartCheckResult.PASS,
@@ -1042,13 +1052,22 @@ export default function FleetPage() {
                               <button
                                 key={val}
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  if (val === PrestartCheckResult.FAIL && isCrit) {
+                                    void triggerHaptic('warning');
+                                  } else {
+                                    void triggerHaptic('light');
+                                  }
                                   setP2hAnswers((prev) => ({
                                     ...prev,
                                     [item.id]: { ...ans, result: val },
-                                  }))
-                                }
-                                className={`min-w-[50px] rounded-ctrl border px-2.5 py-1.5 font-mono text-[11px] font-bold transition ${
+                                  }));
+                                }}
+                                className={`rounded-ctrl border font-mono font-bold transition active:scale-[0.97] ${
+                                  isMobileLayout
+                                    ? 'min-h-[44px] px-2 text-xs'
+                                    : 'min-w-[50px] px-2.5 py-1.5 text-[11px]'
+                                } ${
                                   active
                                     ? val === PrestartCheckResult.FAIL
                                       ? 'border-status-critical-border bg-[var(--mc-critical)] text-white'
@@ -1219,74 +1238,129 @@ export default function FleetPage() {
               <span>{t('Lapor Defect Manual', 'Report Manual Defect')}</span>
             </Button>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
-                <tr>
-                  <th className="px-4 py-2.5">Code &amp; Unit</th>
-                  <th className="px-4 py-2.5">Severity</th>
-                  <th className="px-4 py-2.5">Defect Summary</th>
-                  <th className="px-4 py-2.5">Linked Work Order</th>
-                  <th className="px-4 py-2.5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-mc-border">
-                {defects.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-6 text-center text-mc-text-secondary">
-                      {t('Tidak ada laporan defect sarana.', 'No vehicle defect reports found.')}
-                    </td>
-                  </tr>
-                ) : (
-                  defects.map((d) => (
-                    <tr key={d.id} className="hover:bg-mc-secondary/30">
-                      <td className="px-4 py-3">
-                        <div className="font-mono font-bold text-mc-accent">{d.code}</div>
-                        <div className="font-semibold text-mc-text">
-                          {d.vehicle.hullNumber}
+          {isMobileLayout ? (
+            <div className="space-y-3 p-3.5">
+              {defects.length === 0 ? (
+                <div className="py-6 text-center text-xs text-mc-text-secondary">
+                  {t('Tidak ada laporan defect sarana.', 'No vehicle defect reports found.')}
+                </div>
+              ) : (
+                defects.map((d) => (
+                  <ClayCard key={d.id} className="space-y-2 p-3.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono font-bold text-mc-accent">
+                          {d.code} · {d.vehicle.hullNumber}
                         </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono font-bold">
-                        <span
-                          className={
-                            d.severity === PrestartItemSeverity.CRITICAL_NO_GO
-                              ? 'text-status-critical'
-                              : 'text-status-warning'
-                          }
-                        >
-                          {d.severity}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-mc-text">{d.title}</div>
-                        <div className="mt-0.5 line-clamp-2 text-[11px] text-mc-text-secondary">
-                          {d.description}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        {d.ticket ? (
-                          <Link
-                            href={`/tickets/${d.ticket.id}`}
-                            className="inline-flex items-center gap-1 font-mono font-bold text-mc-accent hover:underline"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            <span>
-                              {d.ticket.code} ({d.ticket.status})
-                            </span>
-                          </Link>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-semibold text-mc-text">
+                        <div className="mt-0.5 text-sm font-bold text-mc-text">{d.title}</div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-ctrl border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                          d.severity === PrestartItemSeverity.CRITICAL_NO_GO
+                            ? 'border-status-critical-border bg-status-critical-bg text-status-critical'
+                            : 'border-status-warning-border bg-status-warning-bg text-status-warning'
+                        }`}
+                      >
+                        {d.severity}
+                      </span>
+                    </div>
+                    {d.description && (
+                      <p className="text-[11px] leading-relaxed text-mc-text-secondary">
+                        {d.description}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-mc-border pt-2">
+                      <span className="font-mono text-[11px] font-semibold text-mc-text">
                         {d.status}
+                      </span>
+                      {d.ticket ? (
+                        <Link
+                          href={`/tickets/${d.ticket.id}`}
+                          className="tactile-btn-secondary inline-flex min-h-[36px] items-center gap-1.5 rounded-ctrl px-2.5 font-mono text-[11px] font-bold text-mc-accent"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>
+                            {d.ticket.code} ({d.ticket.status})
+                          </span>
+                        </Link>
+                      ) : (
+                        <span className="text-[11px] text-mc-text-secondary">—</span>
+                      )}
+                    </div>
+                  </ClayCard>
+                ))
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-mc-border bg-mc-secondary/70 uppercase tracking-wider text-mc-text-secondary">
+                  <tr>
+                    <th className="px-4 py-2.5">Code &amp; Unit</th>
+                    <th className="px-4 py-2.5">Severity</th>
+                    <th className="px-4 py-2.5">Defect Summary</th>
+                    <th className="px-4 py-2.5">Linked Work Order</th>
+                    <th className="px-4 py-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-mc-border">
+                  {defects.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-6 text-center text-mc-text-secondary">
+                        {t('Tidak ada laporan defect sarana.', 'No vehicle defect reports found.')}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    defects.map((d) => (
+                      <tr key={d.id} className="hover:bg-mc-secondary/30">
+                        <td className="px-4 py-3">
+                          <div className="font-mono font-bold text-mc-accent">{d.code}</div>
+                          <div className="font-semibold text-mc-text">
+                            {d.vehicle.hullNumber}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-mono font-bold">
+                          <span
+                            className={
+                              d.severity === PrestartItemSeverity.CRITICAL_NO_GO
+                                ? 'text-status-critical'
+                                : 'text-status-warning'
+                            }
+                          >
+                            {d.severity}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-mc-text">{d.title}</div>
+                          <div className="mt-0.5 line-clamp-2 text-[11px] text-mc-text-secondary">
+                            {d.description}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          {d.ticket ? (
+                            <Link
+                              href={`/tickets/${d.ticket.id}`}
+                              className="inline-flex items-center gap-1 font-mono font-bold text-mc-accent hover:underline"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              <span>
+                                {d.ticket.code} ({d.ticket.status})
+                              </span>
+                            </Link>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-semibold text-mc-text">
+                          {d.status}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Panel>
       )}
 

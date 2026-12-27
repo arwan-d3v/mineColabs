@@ -14,14 +14,38 @@ interface CapacitorGeolocationPluginLike {
   }) => Promise<{ coords: { latitude: number; longitude: number; accuracy: number } }>;
 }
 
+interface CapacitorStatusBarPluginLike {
+  setBackgroundColor?: (options: { color: string }) => Promise<void>;
+  setStyle?: (options: { style: 'DARK' | 'LIGHT' | 'DEFAULT' }) => Promise<void>;
+  setOverlaysWebView?: (options: { overlay: boolean }) => Promise<void>;
+}
+
+interface CapacitorHapticsPluginLike {
+  impact?: (options: { style: 'LIGHT' | 'MEDIUM' | 'HEAVY' }) => Promise<void>;
+  notification?: (options: { type: 'SUCCESS' | 'WARNING' | 'ERROR' }) => Promise<void>;
+}
+
+interface CapacitorAppPluginLike {
+  addListener?: (
+    eventName: 'backButton',
+    listener: (event: { canGoBack: boolean }) => void,
+  ) => Promise<{ remove: () => Promise<void> }>;
+  exitApp?: () => Promise<void>;
+}
+
 interface CapacitorGlobalLike {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
   Plugins?: {
     PushNotifications?: CapacitorPushPluginLike;
     Geolocation?: CapacitorGeolocationPluginLike;
+    StatusBar?: CapacitorStatusBarPluginLike;
+    Haptics?: CapacitorHapticsPluginLike;
+    App?: CapacitorAppPluginLike;
   };
 }
+
+export type HapticStyle = 'light' | 'medium' | 'heavy' | 'success' | 'warning' | 'error';
 
 function getCapacitor(): CapacitorGlobalLike | null {
   if (typeof window === 'undefined') return null;
@@ -32,6 +56,162 @@ function getCapacitor(): CapacitorGlobalLike | null {
 export function isNativeCapacitorApp(): boolean {
   const cap = getCapacitor();
   return Boolean(cap?.isNativePlatform?.());
+}
+
+/**
+ * Synchronizes browser/PWA `<meta name="theme-color">` and native Capacitor
+ * Android StatusBar color + icon contrast whenever theme toggles Light <-> Dark.
+ */
+export async function syncNativeStatusBar(theme: 'light' | 'dark'): Promise<void> {
+  if (typeof document === 'undefined') return;
+  const bgColor = theme === 'dark' ? '#111820' : '#F2F5F9';
+
+  try {
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      document.head.appendChild(meta);
+    }
+    meta.content = bgColor;
+
+    // Also update media-scoped theme-color tags so Android Chrome / iOS Safari pick active theme immediately
+    const scopedMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"][media]');
+    scopedMetas.forEach((tag) => {
+      tag.content = bgColor;
+    });
+  } catch {
+    // ignore DOM mutation errors in constrained environments
+  }
+
+  const cap = getCapacitor();
+  const statusBar = cap?.Plugins?.StatusBar;
+  if (!cap?.isNativePlatform?.() || !statusBar) return;
+
+  try {
+    await statusBar.setBackgroundColor?.({ color: bgColor });
+    // Capacitor StatusBar: DARK = light icons on dark bar, LIGHT = dark icons on light bar
+    await statusBar.setStyle?.({ style: theme === 'dark' ? 'DARK' : 'LIGHT' });
+  } catch {
+    // ignore if StatusBar plugin is unavailable on platform
+  }
+}
+
+/**
+ * Triggers tactile haptic feedback for field industrial actions (P2H Critical FAIL,
+ * Clock-In/Out, WO state transition). Uses Capacitor Haptics natively, with gentle
+ * Vibration API fallback on Android Chrome PWA.
+ */
+export async function triggerHaptic(kind: HapticStyle = 'light'): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const cap = getCapacitor();
+  const haptics = cap?.Plugins?.Haptics;
+
+  if (cap?.isNativePlatform?.() && haptics) {
+    try {
+      if (kind === 'success' || kind === 'warning' || kind === 'error') {
+        await haptics.notification?.({
+          type: kind.toUpperCase() as 'SUCCESS' | 'WARNING' | 'ERROR',
+        });
+      } else {
+        await haptics.impact?.({
+          style: kind.toUpperCase() as 'LIGHT' | 'MEDIUM' | 'HEAVY',
+        });
+      }
+      return;
+    } catch {
+      // fall through to web vibration fallback
+    }
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      const patternMap: Record<HapticStyle, number | number[]> = {
+        light: 10,
+        medium: 18,
+        heavy: 30,
+        success: [12, 35, 18],
+        warning: [24, 45, 24],
+        error: [35, 45, 35],
+      };
+      navigator.vibrate(patternMap[kind]);
+    }
+  } catch {
+    // vibration API is optional and unsupported on iOS Safari
+  }
+}
+
+/**
+ * Handles Android hardware/gesture Back Button cleanly inside the Capacitor APK shell:
+ * 1) Closes open confirmation dialogs, modals, or mobile bottom sheets first.
+ * 2) Navigates back in router history when `canGoBack` is true and not at root.
+ * 3) Double-tap back to exit cleanly on root screen (`/` or `/login`).
+ */
+export function setupAndroidBackButton(options: {
+  onExitHint: () => void;
+}): () => void {
+  const cap = getCapacitor();
+  const appPlugin = cap?.Plugins?.App;
+  if (!cap?.isNativePlatform?.() || !appPlugin?.addListener) {
+    return () => {};
+  }
+
+  let lastBackAt = 0;
+  let removed = false;
+  let removeHandle: (() => Promise<void>) | null = null;
+
+  void appPlugin
+    .addListener('backButton', ({ canGoBack }) => {
+      if (removed) return;
+
+      // Priority 1: Close active confirm dialog, GlassModal, or mobile bottom sheet
+      const hasOpenOverlay =
+        document.body.dataset.mcConfirmOpen === 'true' ||
+        Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')) ||
+        Boolean(document.querySelector('[data-mc-sheet="open"]'));
+
+      if (hasOpenOverlay) {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        );
+        return;
+      }
+
+      // Priority 2: Standard browser history back when not on root route
+      const path = window.location.pathname;
+      const isRootRoute = path === '/' || path === '/login' || path === '/public';
+      if (canGoBack && !isRootRoute) {
+        window.history.back();
+        return;
+      }
+
+      // Priority 3: Double-tap to exit within 2 seconds
+      const now = Date.now();
+      if (now - lastBackAt < 2000) {
+        void appPlugin.exitApp?.();
+      } else {
+        lastBackAt = now;
+        void triggerHaptic('light');
+        options.onExitHint();
+      }
+    })
+    .then((handle) => {
+      if (removed) {
+        void handle.remove();
+      } else {
+        removeHandle = handle.remove;
+      }
+    })
+    .catch(() => {
+      // ignore if App plugin is not installed in web preview
+    });
+
+  return () => {
+    removed = true;
+    if (removeHandle) {
+      void removeHandle();
+    }
+  };
 }
 
 /**

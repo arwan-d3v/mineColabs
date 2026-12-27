@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import {
@@ -690,4 +692,47 @@ test('Batch Import parseFlexibleImportDate parses ISO, DD/MM/YYYY, DD-MM-YYYY an
   assert.equal(parseFlexibleImportDate('31/02/2026'), null); // Feb 31 invalid
   assert.equal(parseFlexibleImportDate('not-a-date'), null);
   assert.equal(parseFlexibleImportDate(''), null);
+});
+
+test('v1.5 PWA PNG icons, manifest shortcuts, Service Worker v6 & Capacitor APK plugins integrity', () => {
+  const webPublic = resolve(import.meta.dirname, '../../../apps/web/public');
+  const expectedIcons = [
+    { file: 'icon-192.png', size: 192 },
+    { file: 'icon-512.png', size: 512 },
+    { file: 'icon-maskable-512.png', size: 512 },
+    { file: 'apple-touch-icon.png', size: 180 },
+  ];
+
+  for (const { file, size } of expectedIcons) {
+    const buf = readFileSync(resolve(webPublic, file));
+    const sig = detectMediaMagicBytes(buf);
+    assert.equal(sig?.mimeType, 'image/png', `${file} must be a valid PNG`);
+    assert.equal(buf.readUInt32BE(16), size, `${file} width must be ${size}`);
+    assert.equal(buf.readUInt32BE(20), size, `${file} height must be ${size}`);
+  }
+
+  const manifest = JSON.parse(readFileSync(resolve(webPublic, 'manifest.webmanifest'), 'utf8'));
+  assert.ok(
+    manifest.icons.some((i) => i.src === '/icon-192.png' && i.type === 'image/png'),
+    'manifest must expose 192x192 PNG icon',
+  );
+  assert.ok(
+    manifest.icons.some((i) => i.src === '/icon-maskable-512.png' && i.purpose === 'maskable'),
+    'manifest must expose maskable 512x512 PNG icon',
+  );
+  assert.ok(
+    manifest.shortcuts.some((s) => s.url === '/fleet?shell=pwa'),
+    'manifest shortcuts must include Fleet & P2H',
+  );
+
+  const sw = readFileSync(resolve(webPublic, 'sw.js'), 'utf8');
+  assert.match(sw, /minecolabs-shell-v6/);
+  assert.match(sw, /SKIP_WAITING/);
+  assert.match(sw, /\/icon-192\.png/);
+
+  const mobilePkg = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, '../../../apps/mobile/package.json'), 'utf8'),
+  );
+  assert.ok(mobilePkg.dependencies['@capacitor/app'], 'APK must include @capacitor/app');
+  assert.ok(mobilePkg.dependencies['@capacitor/haptics'], 'APK must include @capacitor/haptics');
 });

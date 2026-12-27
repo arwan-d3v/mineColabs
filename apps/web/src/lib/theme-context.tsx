@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { syncNativeStatusBar } from './capacitor-bridge';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -22,12 +23,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const initial: ThemeMode = stored === 'dark' ? 'dark' : 'light';
     setThemeState(initial);
     document.documentElement.classList.toggle('dark', initial === 'dark');
+    void syncNativeStatusBar(initial);
   }, []);
 
   const setTheme = useCallback((mode: ThemeMode) => {
     setThemeState(mode);
     localStorage.setItem(THEME_KEY, mode);
     document.documentElement.classList.toggle('dark', mode === 'dark');
+    void syncNativeStatusBar(mode);
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -35,6 +38,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const next: ThemeMode = prev === 'light' ? 'dark' : 'light';
       localStorage.setItem(THEME_KEY, next);
       document.documentElement.classList.toggle('dark', next === 'dark');
+      void syncNativeStatusBar(next);
       return next;
     });
   }, []);
