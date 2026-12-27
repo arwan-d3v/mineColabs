@@ -5,10 +5,12 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { EmployeesModule } from './employees/employees.module';
+import { FleetModule } from './fleet/fleet.module';
 import { HealthModule } from './health/health.module';
 import { KpiModule } from './kpi/kpi.module';
 import { MastersModule } from './masters/masters.module';
 import { MediaModule } from './media/media.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { OrganizationModule } from './organization/organization.module';
 import { PayrollModule } from './payroll/payroll.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -50,6 +52,8 @@ import { WorkforceModule } from './workforce/workforce.module';
     TicketsModule,
     MediaModule,
     SyncModule,
+    NotificationsModule,
+    FleetModule,
   ],
   providers: [
     {

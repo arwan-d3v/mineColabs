@@ -125,6 +125,14 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.server?.to('audit').emit(event, payload);
   }
 
+  emitToUser(userId: string, event: string, payload: unknown) {
+    this.server?.to(`user:${userId}`).emit(event, payload);
+  }
+
+  emitToFleet(event: string, payload: unknown) {
+    this.server?.to('tickets').emit(event, payload);
+  }
+
   disconnectUser(userId: string) {
     this.server?.in(`user:${userId}`).disconnectSockets(true);
   }

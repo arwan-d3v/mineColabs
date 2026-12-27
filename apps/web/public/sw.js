@@ -1,4 +1,4 @@
-const CACHE_NAME = 'minecolabs-shell-v4';
+const CACHE_NAME = 'minecolabs-shell-v5';
 const SHELL_ASSETS = ['/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -81,5 +81,56 @@ self.addEventListener('fetch', (event) => {
           headers: { 'Content-Type': 'text/plain; charset=utf-8' },
         });
       }),
+  );
+});
+
+// Phase E — Web Push API (VAPID) Notification Display & Click Routing
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'MineColabs Operational Alert',
+    body: 'Ada pembaruan operasional baru.',
+    url: '/',
+    severity: 'INFO',
+  };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    }
+  } catch {
+    if (event.data) {
+      payload.body = event.data.text();
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icon.svg',
+      badge: '/icon.svg',
+      tag: payload.category || 'minecolabs-alert',
+      requireInteraction: payload.severity === 'CRITICAL',
+      data: { url: payload.url || '/' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.navigate(targetUrl);
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    }),
   );
 });

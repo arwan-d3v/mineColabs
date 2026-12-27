@@ -7,7 +7,9 @@ import {
   computeWeightedCompositeIndex,
   detectMediaMagicBytes,
   escapeCsvCell,
+  evaluateExpiryAlertTier,
   evaluateOptimisticConflict,
+  evaluatePrestartSafetyInterlock,
   getPph21TerCategory,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
@@ -471,4 +473,74 @@ test('Fase D2 computeSyncBackoffMs & evaluateOptimisticConflict work determinist
     }),
     { isConflict: false, reason: null },
   );
+});
+
+test('Fase E evaluatePrestartSafetyInterlock enforces GROUNDED_NO_GO and Auto-WO rules', () => {
+  // All PASS
+  const allPass = evaluatePrestartSafetyInterlock([
+    { label: 'Rem Utama', severity: 'CRITICAL_NO_GO', result: 'PASS' },
+    { label: 'Oli Mesin', severity: 'MAJOR', result: 'PASS' },
+    { label: 'Kabin', severity: 'MINOR', result: 'NA' },
+  ]);
+  assert.equal(allPass.overallStatus, 'PASS');
+  assert.equal(allPass.shouldGroundVehicle, false);
+  assert.equal(allPass.shouldAutoCreateWo, false);
+  assert.equal(allPass.autoWoPriority, null);
+  assert.equal(allPass.groundingReason, null);
+
+  // Minor fail only -> no grounding, no auto-WO
+  const minorOnly = evaluatePrestartSafetyInterlock([
+    { label: 'Rem Utama', severity: 'CRITICAL_NO_GO', result: 'PASS' },
+    { label: 'Kabin & AC', severity: 'MINOR', result: 'FAIL' },
+  ]);
+  assert.equal(minorOnly.overallStatus, 'PASS_WITH_MINOR');
+  assert.equal(minorOnly.shouldGroundVehicle, false);
+  assert.equal(minorOnly.shouldAutoCreateWo, false);
+  assert.equal(minorOnly.minorFailCount, 1);
+
+  // Major fail -> HIGH Auto-WO without grounding
+  const majorFail = evaluatePrestartSafetyInterlock([
+    { label: 'Rem Utama', severity: 'CRITICAL_NO_GO', result: 'PASS' },
+    { label: 'Radio Rig VHF', severity: 'MAJOR', result: 'FAIL' },
+  ]);
+  assert.equal(majorFail.overallStatus, 'PASS_WITH_MINOR');
+  assert.equal(majorFail.shouldGroundVehicle, false);
+  assert.equal(majorFail.shouldAutoCreateWo, true);
+  assert.equal(majorFail.autoWoPriority, 'HIGH');
+  assert.deepEqual(majorFail.failedMajorLabels, ['Radio Rig VHF']);
+
+  // CRITICAL_NO_GO fail -> GROUNDED + CRITICAL Auto-WO
+  const criticalFail = evaluatePrestartSafetyInterlock([
+    { label: 'Rem Utama', severity: 'CRITICAL_NO_GO', result: 'FAIL' },
+    { label: 'APAR', severity: 'CRITICAL_NO_GO', result: 'FAIL' },
+    { label: 'Wiper', severity: 'MAJOR', result: 'PASS' },
+  ]);
+  assert.equal(criticalFail.overallStatus, 'GROUNDED_NO_GO');
+  assert.equal(criticalFail.shouldGroundVehicle, true);
+  assert.equal(criticalFail.shouldAutoCreateWo, true);
+  assert.equal(criticalFail.autoWoPriority, 'CRITICAL');
+  assert.equal(criticalFail.criticalFailCount, 2);
+  assert.match(criticalFail.groundingReason || '', /Rem Utama; APAR/);
+});
+
+test('Fase E evaluateExpiryAlertTier classifies EXPIRED, H-7, H-30, H-60, and VALID accurately', () => {
+  const ref = new Date('2026-12-27T00:00:00.000Z');
+  const addDays = (d) => new Date(ref.getTime() + d * 86_400_000).toISOString();
+
+  assert.equal(evaluateExpiryAlertTier(addDays(-2), ref).alertTier, 'EXPIRED');
+  assert.equal(evaluateExpiryAlertTier(addDays(-2), ref).status, 'EXPIRED');
+
+  assert.equal(evaluateExpiryAlertTier(addDays(5), ref).alertTier, 'H7');
+  assert.equal(evaluateExpiryAlertTier(addDays(5), ref).status, 'EXPIRING_7D');
+
+  assert.equal(evaluateExpiryAlertTier(addDays(20), ref).alertTier, 'H30');
+  assert.equal(evaluateExpiryAlertTier(addDays(20), ref).status, 'EXPIRING_30D');
+
+  assert.equal(evaluateExpiryAlertTier(addDays(45), ref).alertTier, 'H60');
+  assert.equal(evaluateExpiryAlertTier(addDays(45), ref).status, 'EXPIRING_60D');
+
+  assert.equal(evaluateExpiryAlertTier(addDays(90), ref).alertTier, null);
+  assert.equal(evaluateExpiryAlertTier(addDays(90), ref).status, 'VALID');
+
+  assert.equal(evaluateExpiryAlertTier(null, ref).status, 'NONE');
 });

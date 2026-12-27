@@ -183,6 +183,12 @@ export enum AuditAction {
   COMPENSATION_VERIFIED = 'COMPENSATION_VERIFIED',
   MEDIA_UPLOADED = 'MEDIA_UPLOADED',
   MEDIA_DELETED = 'MEDIA_DELETED',
+  VEHICLE_CREATED = 'VEHICLE_CREATED',
+  VEHICLE_UPDATED = 'VEHICLE_UPDATED',
+  PRESTART_SUBMITTED = 'PRESTART_SUBMITTED',
+  VEHICLE_GROUNDED = 'VEHICLE_GROUNDED',
+  VEHICLE_RESTORED = 'VEHICLE_RESTORED',
+  DEFECT_REPORTED = 'DEFECT_REPORTED',
 }
 
 export enum MediaCategory {
@@ -233,6 +239,8 @@ export const SOCKET_EVENTS = {
   TICKET_APPROVED: 'ticket:approved',
   TICKET_COMMENTED: 'ticket:commented',
   AUDIT_LOGGED: 'audit:logged',
+  NOTIFICATION_CREATED: 'notification:created',
+  FLEET_UPDATED: 'fleet:updated',
 } as const;
 
 export const ALLOWED_TICKET_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
@@ -1386,7 +1394,238 @@ export type OfflineMutationKind =
   | 'TICKET_MANPOWER'
   | 'MEDIA_UPLOAD'
   | 'ATTENDANCE_CLOCK_IN'
-  | 'ATTENDANCE_CLOCK_OUT';
+  | 'ATTENDANCE_CLOCK_OUT'
+  | 'PRESTART_SUBMIT';
+
+// =============================================================================
+// Phase E — Fleet / Sarana, Prestart (P2H), Defect Reports & Multi-Channel Push
+// =============================================================================
+
+export enum VehicleStatus {
+  READY = 'READY',
+  GROUNDED_DO_NOT_OPERATE = 'GROUNDED_DO_NOT_OPERATE',
+  IN_MAINTENANCE = 'IN_MAINTENANCE',
+  STANDBY = 'STANDBY',
+  DECOMMISSIONED = 'DECOMMISSIONED',
+}
+
+export enum PrestartItemSeverity {
+  CRITICAL_NO_GO = 'CRITICAL_NO_GO',
+  MAJOR = 'MAJOR',
+  MINOR = 'MINOR',
+}
+
+export enum PrestartCheckResult {
+  PASS = 'PASS',
+  FAIL = 'FAIL',
+  NA = 'NA',
+}
+
+export enum PrestartOverallStatus {
+  PASS = 'PASS',
+  PASS_WITH_MINOR = 'PASS_WITH_MINOR',
+  GROUNDED_NO_GO = 'GROUNDED_NO_GO',
+}
+
+export enum DefectReportStatus {
+  OPEN = 'OPEN',
+  WO_CREATED = 'WO_CREATED',
+  IN_REPAIR = 'IN_REPAIR',
+  RESOLVED = 'RESOLVED',
+}
+
+export enum NotificationSeverity {
+  INFO = 'INFO',
+  WARNING = 'WARNING',
+  CRITICAL = 'CRITICAL',
+}
+
+export enum NotificationCategory {
+  TICKET_CRITICAL = 'TICKET_CRITICAL',
+  TICKET_ASSIGNED = 'TICKET_ASSIGNED',
+  TICKET_APPROVAL = 'TICKET_APPROVAL',
+  TICKET_SLA = 'TICKET_SLA',
+  FLEET_GROUNDED = 'FLEET_GROUNDED',
+  FLEET_COMPLIANCE = 'FLEET_COMPLIANCE',
+  TRAINING_EXPIRY = 'TRAINING_EXPIRY',
+  SYSTEM = 'SYSTEM',
+}
+
+export enum PushChannel {
+  WEB_PUSH = 'WEB_PUSH',
+  FCM_ANDROID = 'FCM_ANDROID',
+}
+
+export interface VehicleDto {
+  id: string;
+  hullNumber: string;
+  plateNumber: string | null;
+  vehicleType: string;
+  brand: string | null;
+  model: string | null;
+  year: number | null;
+  status: VehicleStatus;
+  groundingReason: string | null;
+  groundedAt: string | null;
+  odometerKm: number;
+  hourMeter: number;
+  stnkExpiresAt: string | null;
+  kirExpiresAt: string | null;
+  insuranceExpiresAt: string | null;
+  commissioningExpiresAt: string | null;
+  siteId: string | null;
+  site: { id: string; code: string; name: string } | null;
+  departmentId: string | null;
+  department: { id: string; code: string; name: string } | null;
+  isActive: boolean;
+  _count?: {
+    inspections: number;
+    defects: number;
+  };
+  openDefectsCount?: number;
+  lastInspectionAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PrestartItemDto {
+  id: string;
+  templateId: string;
+  section: string;
+  orderIndex: number;
+  label: string;
+  severity: PrestartItemSeverity;
+  requiresPhotoOnFail: boolean;
+  isActive: boolean;
+}
+
+export interface PrestartTemplateDto {
+  id: string;
+  code: string;
+  name: string;
+  vehicleType: string;
+  description: string | null;
+  isActive: boolean;
+  items: PrestartItemDto[];
+  createdAt: string;
+}
+
+export interface PrestartInspectionAnswerDto {
+  id: string;
+  itemId: string | null;
+  itemLabel: string;
+  section: string;
+  severity: PrestartItemSeverity;
+  result: PrestartCheckResult;
+  note: string | null;
+}
+
+export interface VehicleDefectReportDto {
+  id: string;
+  code: string;
+  vehicleId: string;
+  vehicle: {
+    id: string;
+    hullNumber: string;
+    plateNumber: string | null;
+    vehicleType: string;
+    status: VehicleStatus;
+  };
+  inspectionId: string | null;
+  ticketId: string | null;
+  ticket: {
+    id: string;
+    code: string;
+    title: string;
+    status: TicketStatus;
+    priority: TicketPriority;
+  } | null;
+  severity: PrestartItemSeverity;
+  title: string;
+  description: string;
+  status: DefectReportStatus;
+  reportedBy: UserSummary | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+export interface PrestartInspectionDto {
+  id: string;
+  code: string;
+  vehicleId: string;
+  vehicle: {
+    id: string;
+    hullNumber: string;
+    plateNumber: string | null;
+    vehicleType: string;
+    brand: string | null;
+    model: string | null;
+    status: VehicleStatus;
+    groundingReason: string | null;
+  };
+  templateId: string | null;
+  template: { id: string; code: string; name: string } | null;
+  driverEmployeeId: string | null;
+  driverEmployee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    department?: { name: string } | null;
+  } | null;
+  submittedBy: UserSummary | null;
+  odometerKm: number | null;
+  hourMeter: number | null;
+  shiftLabel: string | null;
+  simperStatus: 'VALID' | 'EXPIRING_SOON' | 'EXPIRED' | 'NONE';
+  simperExpiresAt: string | null;
+  overallStatus: PrestartOverallStatus;
+  criticalFailCount: number;
+  majorFailCount: number;
+  minorFailCount: number;
+  notes: string | null;
+  gpsLat: number | null;
+  gpsLng: number | null;
+  inspectedAt: string;
+  answers?: PrestartInspectionAnswerDto[];
+  defects?: VehicleDefectReportDto[];
+  attachments?: MediaAttachmentDto[];
+  createdAt: string;
+}
+
+export interface FleetOverviewDto {
+  totalVehicles: number;
+  readyCount: number;
+  groundedCount: number;
+  inMaintenanceCount: number;
+  standbyCount: number;
+  complianceExpiringCount: number;
+  complianceExpiredCount: number;
+  todayPrestartsCount: number;
+  openDefectsCount: number;
+}
+
+export interface UserNotificationDto {
+  id: string;
+  severity: NotificationSeverity;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  entityType: string | null;
+  entityId: string | null;
+  actionUrl: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationInboxDto {
+  unreadCount: number;
+  items: UserNotificationDto[];
+  vapidPublicKey: string | null;
+  webPushConfigured: boolean;
+  fcmConfigured: boolean;
+  activeSubscriptionsCount: number;
+}
 
 export type OfflineOutboxStatus = 'PENDING' | 'SYNCING' | 'CONFLICT' | 'FAILED';
 
@@ -1410,11 +1649,20 @@ export {
   computeWeightedCompositeIndex,
   detectMediaMagicBytes,
   escapeCsvCell,
+  evaluateExpiryAlertTier,
   evaluateOptimisticConflict,
+  evaluatePrestartSafetyInterlock,
   formatIdr,
   getPph21TerCategory,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
   sanitizeMediaFilename,
 } from './engines';
-export type { DetectedMediaFile } from './engines';
+export type {
+  DetectedMediaFile,
+  ExpiryAlertTier,
+  ExpiryEvaluation,
+  PrestartAnswerResultInput,
+  PrestartInterlockEvaluation,
+  PrestartSeverityInput,
+} from './engines';

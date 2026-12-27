@@ -111,6 +111,67 @@ enum AuditAction {
   COMPENSATION_VERIFIED
   MEDIA_UPLOADED
   MEDIA_DELETED
+  VEHICLE_CREATED
+  VEHICLE_UPDATED
+  PRESTART_SUBMITTED
+  VEHICLE_GROUNDED
+  VEHICLE_RESTORED
+  DEFECT_REPORTED
+}
+
+enum VehicleStatus {
+  READY
+  GROUNDED_DO_NOT_OPERATE
+  IN_MAINTENANCE
+  STANDBY
+  DECOMMISSIONED
+}
+
+enum PrestartItemSeverity {
+  CRITICAL_NO_GO
+  MAJOR
+  MINOR
+}
+
+enum PrestartCheckResult {
+  PASS
+  FAIL
+  NA
+}
+
+enum PrestartOverallStatus {
+  PASS
+  PASS_WITH_MINOR
+  GROUNDED_NO_GO
+}
+
+enum DefectReportStatus {
+  OPEN
+  WO_CREATED
+  IN_REPAIR
+  RESOLVED
+}
+
+enum NotificationSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum NotificationCategory {
+  TICKET_CRITICAL
+  TICKET_ASSIGNED
+  TICKET_APPROVAL
+  TICKET_SLA
+  FLEET_GROUNDED
+  FLEET_COMPLIANCE
+  TRAINING_EXPIRY
+  SYSTEM
+}
+
+enum PushChannel {
+  WEB_PUSH
+  FCM_ANDROID
 }
 
 enum MediaCategory {
@@ -230,6 +291,7 @@ model Site {
   departments Department[]
   employees   Employee[]
   equipment   Equipment[]
+  vehicles    Vehicle[]
   tickets     Ticket[]
 }
 
@@ -250,6 +312,7 @@ model Department {
   positions      Position[]
   employees      Employee[]  @relation("EmployeeDepartment")
   equipment      Equipment[]
+  vehicles       Vehicle[]
   tickets        Ticket[]
 
   @@index([siteId])
@@ -403,6 +466,7 @@ model Employee {
   compensationProfile        EmployeeCompensationProfile?
   compensationChangeRequests CompensationChangeRequest[]
   payrollRunItems            PayrollRunItem[]
+  prestartInspections        PrestartInspection[]
 
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
@@ -444,6 +508,10 @@ model User {
   frozenPayrollRuns     PayrollRun[]          @relation("PayrollRunFreezer")
   uploadedAttachments   MediaAttachment[]     @relation("MediaUploader")
   clientMutations       ClientMutationLog[]
+  prestartInspections   PrestartInspection[]  @relation("PrestartSubmitter")
+  defectReports         VehicleDefectReport[] @relation("DefectReporter")
+  pushSubscriptions     PushSubscription[]
+  notifications         UserNotification[]
   auditLogs             AuditLog[]
 
   @@index([role])
@@ -520,6 +588,7 @@ model Ticket {
   statusHistory TicketStatusHistory[]
   attachments   MediaAttachment[]
   onCallCallouts OnCallCallout[]
+  vehicleDefect VehicleDefectReport?
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -1064,4 +1133,188 @@ model ClientMutationLog {
   createdAt        DateTime @default(now())
 
   @@index([userId, createdAt(sort: Desc)])
+}
+
+// =============================================================================
+// Phase E — Fleet / Sarana, Prestart (P2H) Safety Interlock & Defect Reports
+// =============================================================================
+
+model Vehicle {
+  id                     String        @id @default(cuid())
+  hullNumber             String        @unique
+  plateNumber            String?
+  vehicleType            String        @default("LIGHT_VEHICLE") // LIGHT_VEHICLE, BUS, WATER_TRUCK, FUEL_TRUCK, CRANE_TRUCK
+  brand                  String?
+  model                  String?
+  year                   Int?
+  status                 VehicleStatus @default(READY)
+  groundingReason        String?
+  groundedAt             DateTime?
+  odometerKm             Int           @default(0)
+  hourMeter              Float         @default(0)
+
+  stnkExpiresAt          DateTime?
+  kirExpiresAt           DateTime?
+  insuranceExpiresAt     DateTime?
+  commissioningExpiresAt DateTime?
+
+  siteId                 String?
+  site                   Site?         @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  departmentId           String?
+  department             Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  isActive               Boolean       @default(true)
+  inspections            PrestartInspection[]
+  defects                VehicleDefectReport[]
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  @@index([status])
+  @@index([siteId])
+  @@index([departmentId])
+}
+
+model PrestartTemplate {
+  id          String               @id @default(cuid())
+  code        String               @unique
+  name        String
+  vehicleType String               @default("LIGHT_VEHICLE")
+  description String?
+  isActive    Boolean              @default(true)
+  items       PrestartItem[]
+  inspections PrestartInspection[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+}
+
+model PrestartItem {
+  id                  String                     @id @default(cuid())
+  templateId          String
+  template            PrestartTemplate           @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  section             String                     @default("SAFETY")
+  orderIndex          Int                        @default(1)
+  label               String
+  severity            PrestartItemSeverity       @default(MAJOR)
+  requiresPhotoOnFail Boolean                    @default(false)
+  isActive            Boolean                    @default(true)
+  answers             PrestartInspectionAnswer[]
+
+  @@index([templateId, orderIndex])
+}
+
+model PrestartInspection {
+  id                String                     @id @default(cuid())
+  code              String                     @unique
+  vehicleId         String
+  vehicle           Vehicle                    @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  templateId        String?
+  template          PrestartTemplate?          @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  driverEmployeeId  String?
+  driverEmployee    Employee?                  @relation(fields: [driverEmployeeId], references: [id], onDelete: SetNull)
+  submittedById     String?
+  submittedBy       User?                      @relation("PrestartSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+
+  odometerKm        Int?
+  hourMeter         Float?
+  shiftLabel        String?
+  simperStatus      String                     @default("NONE") // VALID | EXPIRING_SOON | EXPIRED | NONE
+  simperExpiresAt   DateTime?
+  overallStatus     PrestartOverallStatus      @default(PASS)
+  criticalFailCount Int                        @default(0)
+  majorFailCount    Int                        @default(0)
+  minorFailCount    Int                        @default(0)
+  notes             String?
+  gpsLat            Float?
+  gpsLng            Float?
+  clientMutationId  String?                    @unique
+  inspectedAt       DateTime                   @default(now())
+
+  answers           PrestartInspectionAnswer[]
+  defects           VehicleDefectReport[]
+  createdAt         DateTime                   @default(now())
+
+  @@index([vehicleId, inspectedAt(sort: Desc)])
+  @@index([driverEmployeeId])
+  @@index([overallStatus])
+}
+
+model PrestartInspectionAnswer {
+  id           String               @id @default(cuid())
+  inspectionId String
+  inspection   PrestartInspection   @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  itemId       String?
+  item         PrestartItem?        @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  itemLabel    String
+  section      String               @default("SAFETY")
+  severity     PrestartItemSeverity @default(MAJOR)
+  result       PrestartCheckResult  @default(PASS)
+  note         String?
+
+  @@index([inspectionId])
+}
+
+model VehicleDefectReport {
+  id           String               @id @default(cuid())
+  code         String               @unique
+  vehicleId    String
+  vehicle      Vehicle              @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  inspectionId String?
+  inspection   PrestartInspection?  @relation(fields: [inspectionId], references: [id], onDelete: SetNull)
+  ticketId     String?              @unique
+  ticket       Ticket?              @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  severity     PrestartItemSeverity @default(MAJOR)
+  title        String
+  description  String
+  status       DefectReportStatus   @default(OPEN)
+  reportedById String?
+  reportedBy   User?                @relation("DefectReporter", fields: [reportedById], references: [id], onDelete: SetNull)
+  resolvedAt   DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@index([vehicleId, status])
+  @@index([createdAt(sort: Desc)])
+}
+
+// =============================================================================
+// Phase E — Multi-Channel Notifications (In-App WS + Web Push VAPID + FCM)
+// =============================================================================
+
+model PushSubscription {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel     PushChannel @default(WEB_PUSH)
+  endpoint    String?
+  p256dh      String?
+  auth        String?
+  deviceToken String?
+  userAgent   String?
+  isActive    Boolean     @default(true)
+  lastUsedAt  DateTime    @default(now())
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([userId, isActive])
+  @@index([channel])
+}
+
+model UserNotification {
+  id         String               @id @default(cuid())
+  userId     String
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  severity   NotificationSeverity @default(INFO)
+  category   NotificationCategory @default(SYSTEM)
+  title      String
+  body       String
+  entityType String?
+  entityId   String?
+  actionUrl  String?
+  dedupeKey  String?
+  isRead     Boolean              @default(false)
+  readAt     DateTime?
+  createdAt  DateTime             @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, isRead, createdAt(sort: Desc)])
 }

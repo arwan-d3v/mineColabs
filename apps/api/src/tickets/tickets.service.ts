@@ -8,12 +8,17 @@ import {
 import { randomBytes } from 'crypto';
 import {
   AuditAction,
+  DefectReportStatus,
   EquipmentStatus,
   MaterialRequestStatus,
+  NotificationCategory,
+  NotificationSeverity,
+  PrestartItemSeverity,
   Prisma,
   RoleCode,
   TicketPriority,
   TicketStatus,
+  VehicleStatus,
   WorkType,
 } from '@prisma/client';
 import {
@@ -25,6 +30,7 @@ import {
 } from '@minecolabs/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import {
@@ -142,6 +148,7 @@ export class TicketsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly realtime: RealtimeGateway,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private hasPermission(actor: AuthenticatedUser, perm: string): boolean {
@@ -363,7 +370,114 @@ export class TicketsService {
     });
 
     this.realtime.emitToOperations(SOCKET_EVENTS.TICKET_CREATED, ticket);
+
+    if (ticket.priority === TicketPriority.CRITICAL) {
+      void this.notifications
+        .notifyRoles(
+          [
+            RoleCode.SUPER_ADMIN,
+            RoleCode.ADMIN,
+            RoleCode.SUPERVISOR,
+            RoleCode.FOREMAN,
+          ],
+          {
+            severity: NotificationSeverity.CRITICAL,
+            category: NotificationCategory.TICKET_CRITICAL,
+            title: `Work Order CRITICAL: ${ticket.code}`,
+            body: `${ticket.title}${ticket.siteArea ? ` (${ticket.siteArea})` : ''}`,
+            entityType: 'Ticket',
+            entityId: ticket.id,
+            actionUrl: `/tickets/${ticket.id}`,
+          },
+          actor.id,
+        )
+        .catch(() => undefined);
+    }
+
     return ticket;
+  }
+
+  private async syncLinkedVehicleDefectOnCompletion(
+    ticketId: string,
+    ticketCode: string,
+    actorId: string,
+    ipAddress?: string,
+  ) {
+    const defect = await this.prisma.vehicleDefectReport.findUnique({
+      where: { ticketId },
+      include: { vehicle: true },
+    });
+    if (!defect || defect.status === DefectReportStatus.RESOLVED) return;
+
+    await this.prisma.vehicleDefectReport.update({
+      where: { id: defect.id },
+      data: {
+        status: DefectReportStatus.RESOLVED,
+        resolvedAt: new Date(),
+      },
+    });
+
+    const remainingCritical = await this.prisma.vehicleDefectReport.count({
+      where: {
+        vehicleId: defect.vehicleId,
+        severity: PrestartItemSeverity.CRITICAL_NO_GO,
+        status: { not: DefectReportStatus.RESOLVED },
+      },
+    });
+
+    if (
+      remainingCritical === 0 &&
+      (defect.vehicle.status === VehicleStatus.GROUNDED_DO_NOT_OPERATE ||
+        defect.vehicle.status === VehicleStatus.IN_MAINTENANCE)
+    ) {
+      await this.prisma.vehicle.update({
+        where: { id: defect.vehicleId },
+        data: {
+          status: VehicleStatus.READY,
+          groundingReason: null,
+          groundedAt: null,
+        },
+      });
+
+      await this.audit.record({
+        action: AuditAction.VEHICLE_RESTORED,
+        entityType: 'Vehicle',
+        entityId: defect.vehicleId,
+        actorId,
+        metadata: {
+          hullNumber: defect.vehicle.hullNumber,
+          resolvedTicketCode: ticketCode,
+          defectCode: defect.code,
+          autoRestored: true,
+        },
+        ipAddress,
+      });
+
+      this.realtime.emitToFleet(SOCKET_EVENTS.FLEET_UPDATED, {
+        vehicleId: defect.vehicleId,
+        restored: true,
+      });
+
+      void this.notifications
+        .notifyRoles(
+          [
+            RoleCode.SUPER_ADMIN,
+            RoleCode.ADMIN,
+            RoleCode.SUPERVISOR,
+            RoleCode.FOREMAN,
+          ],
+          {
+            severity: NotificationSeverity.INFO,
+            category: NotificationCategory.FLEET_GROUNDED,
+            title: `Unit ${defect.vehicle.hullNumber} Kembali READY`,
+            body: `Work Order ${ticketCode} selesai — Safety Interlock otomatis dibuka dan unit siap beroperasi.`,
+            entityType: 'Vehicle',
+            entityId: defect.vehicleId,
+            actionUrl: '/fleet',
+          },
+        )
+        .catch(() => undefined);
+    }
   }
 
   private assertTicketEditable(status: TicketStatus, actionLabel = 'modify this work order') {
@@ -590,6 +704,64 @@ export class TicketsService {
         : SOCKET_EVENTS.TICKET_UPDATED;
     this.realtime.emitToOperations(wsEvent, updated);
 
+    if (targetStatus === TicketStatus.PENDING_APPROVAL) {
+      void this.notifications
+        .notifyRoles(
+          [RoleCode.SUPER_ADMIN, RoleCode.ADMIN, RoleCode.SUPERVISOR],
+          {
+            severity: NotificationSeverity.INFO,
+            category: NotificationCategory.TICKET_APPROVAL,
+            title: `Menunggu Approval: ${updated.code}`,
+            body: `${updated.title} — diajukan oleh ${actor.fullName}`,
+            entityType: 'Ticket',
+            entityId: updated.id,
+            actionUrl: `/tickets/${updated.id}`,
+          },
+          actor.id,
+        )
+        .catch(() => undefined);
+    } else if (
+      targetStatus === TicketStatus.APPROVED ||
+      targetStatus === TicketStatus.REWORK_REQUIRED
+    ) {
+      const targetUserId = updated.assigneeId || updated.reporterId;
+      if (targetUserId && targetUserId !== actor.id) {
+        void this.notifications
+          .dispatch({
+            userIds: [targetUserId],
+            severity:
+              targetStatus === TicketStatus.REWORK_REQUIRED
+                ? NotificationSeverity.WARNING
+                : NotificationSeverity.INFO,
+            category: NotificationCategory.TICKET_APPROVAL,
+            title:
+              targetStatus === TicketStatus.APPROVED
+                ? `Work Order Disetujui: ${updated.code}`
+                : `Rework Diminta: ${updated.code}`,
+            body:
+              targetStatus === TicketStatus.REWORK_REQUIRED
+                ? dto.reason?.trim() || updated.title
+                : `${updated.title} telah disetujui oleh ${actor.fullName}.`,
+            entityType: 'Ticket',
+            entityId: updated.id,
+            actionUrl: `/tickets/${updated.id}`,
+          })
+          .catch(() => undefined);
+      }
+    }
+
+    if (
+      targetStatus === TicketStatus.APPROVED ||
+      targetStatus === TicketStatus.CLOSED
+    ) {
+      await this.syncLinkedVehicleDefectOnCompletion(
+        updated.id,
+        updated.code,
+        actor.id,
+        ipAddress,
+      );
+    }
+
     return updated;
   }
 
@@ -708,6 +880,25 @@ export class TicketsService {
     });
 
     this.realtime.emitToOperations(SOCKET_EVENTS.TICKET_ASSIGNED, updated);
+
+    if (updated.assigneeId && updated.assigneeId !== actor.id) {
+      void this.notifications
+        .dispatch({
+          userIds: [updated.assigneeId],
+          severity:
+            updated.priority === TicketPriority.CRITICAL
+              ? NotificationSeverity.CRITICAL
+              : NotificationSeverity.INFO,
+          category: NotificationCategory.TICKET_ASSIGNED,
+          title: `Penugasan WO Baru: ${updated.code}`,
+          body: `${updated.title} (${updated.priority}) — ditugaskan oleh ${actor.fullName}`,
+          entityType: 'Ticket',
+          entityId: updated.id,
+          actionUrl: `/tickets/${updated.id}`,
+        })
+        .catch(() => undefined);
+    }
+
     return updated;
   }
 

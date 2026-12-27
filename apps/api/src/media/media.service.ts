@@ -224,6 +224,12 @@ export class MediaService {
         select: { id: true },
       });
       if (!eq) throw new NotFoundException('Equipment tidak ditemukan');
+    } else if (dto.entityType === MediaEntityType.PRESTART) {
+      const prestart = await this.prisma.prestartInspection.findUnique({
+        where: { id: dto.entityId },
+        select: { id: true },
+      });
+      if (!prestart) throw new NotFoundException('Catatan inspeksi P2H tidak ditemukan');
     }
 
     const processed = await this.processor.process({

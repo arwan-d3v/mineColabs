@@ -649,3 +649,137 @@ export function evaluateOptimisticConflict(params: {
 
   return { isConflict: false, reason: null };
 }
+
+// --- Pure Fleet / P2H Safety Interlock & Expiry Escalation Engines (Fase E) ---
+
+export type PrestartSeverityInput = 'CRITICAL_NO_GO' | 'MAJOR' | 'MINOR';
+export type PrestartAnswerResultInput = 'PASS' | 'FAIL' | 'NA';
+
+export interface PrestartInterlockEvaluation {
+  overallStatus: 'PASS' | 'PASS_WITH_MINOR' | 'GROUNDED_NO_GO';
+  shouldGroundVehicle: boolean;
+  shouldAutoCreateWo: boolean;
+  autoWoPriority: 'CRITICAL' | 'HIGH' | null;
+  criticalFailCount: number;
+  majorFailCount: number;
+  minorFailCount: number;
+  passCount: number;
+  naCount: number;
+  groundingReason: string | null;
+  failedCriticalLabels: string[];
+  failedMajorLabels: string[];
+}
+
+/**
+ * Evaluates a completed P2H (Prestart Inspection) checklist against mining Safety Interlock rules:
+ * - Any failed CRITICAL_NO_GO item triggers immediate GROUNDED_DO_NOT_OPERATE + CRITICAL Auto-WO.
+ * - Any failed MAJOR item triggers HIGH Auto-WO (vehicle remains operable with caution unless critical fails).
+ * - Only MINOR failures result in PASS_WITH_MINOR without grounding.
+ */
+export function evaluatePrestartSafetyInterlock(
+  items: Array<{
+    label: string;
+    severity: PrestartSeverityInput;
+    result: PrestartAnswerResultInput;
+  }>,
+): PrestartInterlockEvaluation {
+  let criticalFailCount = 0;
+  let majorFailCount = 0;
+  let minorFailCount = 0;
+  let passCount = 0;
+  let naCount = 0;
+  const failedCriticalLabels: string[] = [];
+  const failedMajorLabels: string[] = [];
+
+  for (const item of items) {
+    if (item.result === 'PASS') {
+      passCount += 1;
+    } else if (item.result === 'NA') {
+      naCount += 1;
+    } else if (item.result === 'FAIL') {
+      if (item.severity === 'CRITICAL_NO_GO') {
+        criticalFailCount += 1;
+        failedCriticalLabels.push(item.label);
+      } else if (item.severity === 'MAJOR') {
+        majorFailCount += 1;
+        failedMajorLabels.push(item.label);
+      } else {
+        minorFailCount += 1;
+      }
+    }
+  }
+
+  const shouldGroundVehicle = criticalFailCount > 0;
+  const shouldAutoCreateWo = criticalFailCount > 0 || majorFailCount > 0;
+  const autoWoPriority =
+    criticalFailCount > 0 ? 'CRITICAL' : majorFailCount > 0 ? 'HIGH' : null;
+  const overallStatus = shouldGroundVehicle
+    ? 'GROUNDED_NO_GO'
+    : majorFailCount > 0 || minorFailCount > 0
+      ? 'PASS_WITH_MINOR'
+      : 'PASS';
+
+  const groundingReason = shouldGroundVehicle
+    ? `Safety Interlock NO-GO: ${failedCriticalLabels.slice(0, 4).join('; ')}${
+        failedCriticalLabels.length > 4
+          ? ` (+${failedCriticalLabels.length - 4} lainnya)`
+          : ''
+      }`
+    : null;
+
+  return {
+    overallStatus,
+    shouldGroundVehicle,
+    shouldAutoCreateWo,
+    autoWoPriority,
+    criticalFailCount,
+    majorFailCount,
+    minorFailCount,
+    passCount,
+    naCount,
+    groundingReason,
+    failedCriticalLabels,
+    failedMajorLabels,
+  };
+}
+
+export type ExpiryAlertTier = 'EXPIRED' | 'H7' | 'H30' | 'H60' | null;
+
+export interface ExpiryEvaluation {
+  status: 'VALID' | 'EXPIRING_60D' | 'EXPIRING_30D' | 'EXPIRING_7D' | 'EXPIRED' | 'NONE';
+  daysRemaining: number | null;
+  alertTier: ExpiryAlertTier;
+}
+
+/**
+ * Classifies certificate / vehicle document (STNK, KIR, Asuransi, Commissioning, SIMPER/KIMPER)
+ * expiry dates into H-60, H-30, H-7, and EXPIRED escalation tiers.
+ */
+export function evaluateExpiryAlertTier(
+  expiresAt: string | Date | null | undefined,
+  referenceDate: Date = new Date(),
+): ExpiryEvaluation {
+  if (!expiresAt) {
+    return { status: 'NONE', daysRemaining: null, alertTier: null };
+  }
+  const expMs = new Date(expiresAt).getTime();
+  const refMs = referenceDate.getTime();
+  if (!Number.isFinite(expMs) || !Number.isFinite(refMs)) {
+    return { status: 'NONE', daysRemaining: null, alertTier: null };
+  }
+
+  const daysRemaining = Math.floor((expMs - refMs) / 86_400_000);
+  if (daysRemaining < 0) {
+    return { status: 'EXPIRED', daysRemaining, alertTier: 'EXPIRED' };
+  }
+  if (daysRemaining <= 7) {
+    return { status: 'EXPIRING_7D', daysRemaining, alertTier: 'H7' };
+  }
+  if (daysRemaining <= 30) {
+    return { status: 'EXPIRING_30D', daysRemaining, alertTier: 'H30' };
+  }
+  if (daysRemaining <= 60) {
+    return { status: 'EXPIRING_60D', daysRemaining, alertTier: 'H60' };
+  }
+  return { status: 'VALID', daysRemaining, alertTier: null };
+}

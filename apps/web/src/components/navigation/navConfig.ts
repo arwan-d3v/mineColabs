@@ -7,6 +7,7 @@ import {
   KeyRound,
   Landmark,
   ShieldCheck,
+  Truck,
   UserCircle2,
   Users,
   Wallet,
@@ -41,12 +42,19 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
           primaryMobile: true,
         },
         {
+          href: '/fleet',
+          label: 'Fleet & P2H Prestart',
+          shortLabel: 'Fleet',
+          icon: Truck,
+          show: hasPermission(PERMISSIONS.TICKET_READ),
+          primaryMobile: true,
+        },
+        {
           href: '/kpi',
           label: 'KPI & Performance',
           shortLabel: 'KPI',
           icon: BarChart3,
           show: hasPermission(PERMISSIONS.KPI_READ),
-          primaryMobile: true,
         },
         {
           href: '/masters',
