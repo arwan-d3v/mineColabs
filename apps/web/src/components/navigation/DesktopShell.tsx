@@ -19,6 +19,7 @@ import { useI18n } from '@/lib/i18n-context';
 import { RoleBadge } from '@/components/operational/StatusBadges';
 import { UserAvatar } from '@/components/profile/UserAvatar';
 import { LanguageToggle } from '@/components/LanguageToggle';
+import { SyncStatusPill } from '@/components/offline/SyncStatusPill';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/Button';
 import { buildNavGroups, resolveActiveNavHref } from './navConfig';
@@ -238,6 +239,8 @@ export default function DesktopShell({
                   </span>
                 </div>
               )}
+
+              {user && <SyncStatusPill />}
 
               {/* Bilingual Content Switcher (Default ID; Titles & Menus stay EN) */}
               <LanguageToggle />

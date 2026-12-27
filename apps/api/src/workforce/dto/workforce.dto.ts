@@ -371,6 +371,10 @@ export class ClockActionDto {
   @IsString()
   @MaxLength(300)
   notes?: string;
+
+  @IsOptional()
+  @IsDateString()
+  clientTimestamp?: string;
 }
 
 export class ManualAttendanceDto {

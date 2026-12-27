@@ -109,6 +109,23 @@ enum AuditAction {
   TRAINING_RECORDED
   COMPENSATION_PROFILE_UPDATED
   COMPENSATION_VERIFIED
+  MEDIA_UPLOADED
+  MEDIA_DELETED
+}
+
+enum MediaCategory {
+  BEFORE
+  PROGRESS
+  AFTER
+  DOCUMENT
+}
+
+enum MediaEntityType {
+  TICKET
+  ATTENDANCE
+  PRESTART
+  EQUIPMENT
+  GENERAL
 }
 
 enum LeaveType {
@@ -425,6 +442,8 @@ model User {
   approvedLeaves        LeaveRequest[]        @relation("LeaveApprover")
   verifiedAttendances   AttendanceLog[]       @relation("AttendanceVerifier")
   frozenPayrollRuns     PayrollRun[]          @relation("PayrollRunFreezer")
+  uploadedAttachments   MediaAttachment[]     @relation("MediaUploader")
+  clientMutations       ClientMutationLog[]
   auditLogs             AuditLog[]
 
   @@index([role])
@@ -446,6 +465,7 @@ model RefreshToken {
 model Ticket {
   id          String         @id @default(cuid())
   code        String         @unique
+  version     Int            @default(1)
   title       String
   description String
   workType    WorkType       @default(CORRECTIVE)
@@ -498,6 +518,7 @@ model Ticket {
   manpower      TicketManpower[]
   workDone      TicketWorkDone[]
   statusHistory TicketStatusHistory[]
+  attachments   MediaAttachment[]
   onCallCallouts OnCallCallout[]
 
   createdAt   DateTime @default(now())
@@ -979,4 +1000,68 @@ model PayrollRunItem {
   @@unique([runId, employeeId])
   @@index([employeeId])
   @@index([departmentId])
+}
+
+// =============================================================================
+// Phase D1 — Field Media Pipeline (Photos, HEIC/WebP Conversion, PDFs & Geotag)
+// =============================================================================
+
+model MediaAttachment {
+  id               String          @id @default(cuid())
+  entityType       MediaEntityType
+  entityId         String
+  ticketId         String?
+  ticket           Ticket?         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  category         MediaCategory   @default(PROGRESS)
+
+  originalFilename String
+  storedFilename   String
+  mimeType         String
+  originalMimeType String
+  sizeBytes        Int
+  width            Int?
+  height           Int?
+
+  storageDriver    String          @default("local") // "local" | "s3"
+  storageKey       String          @unique
+  thumbStorageKey  String?
+  thumbMimeType    String?
+  thumbSizeBytes   Int?
+  sha256           String
+
+  caption          String?
+  capturedAt       DateTime?
+  gpsLat           Float?
+  gpsLng           Float?
+  gpsAccuracyM     Float?
+
+  clientMutationId String?         @unique
+  uploadedById     String?
+  uploadedBy       User?           @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime        @default(now())
+
+  @@index([entityType, entityId])
+  @@index([ticketId])
+  @@index([category])
+  @@index([createdAt(sort: Desc)])
+}
+
+// =============================================================================
+// Phase D2 — Offline-First Idempotency & Sync Audit Registry
+// =============================================================================
+
+model ClientMutationLog {
+  id               String   @id @default(cuid())
+  clientMutationId String   @unique
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  method           String
+  path             String
+  entityType       String?
+  entityId         String?
+  statusCode       Int      @default(200)
+  responseJson     Json?
+  createdAt        DateTime @default(now())
+
+  @@index([userId, createdAt(sort: Desc)])
 }

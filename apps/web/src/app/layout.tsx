@@ -4,6 +4,7 @@ import { AuthProvider } from '@/lib/auth-context';
 import { DeviceProvider } from '@/lib/device-context';
 import { FeedbackProvider } from '@/lib/feedback-context';
 import { I18nProvider } from '@/lib/i18n-context';
+import { OfflineSyncProvider } from '@/lib/offline-sync-context';
 import { ThemeProvider } from '@/lib/theme-context';
 import { PwaRegister } from '@/components/PwaRegister';
 
@@ -79,7 +80,9 @@ export default function RootLayout({
             <DeviceProvider>
               <FeedbackProvider>
                 <PwaRegister />
-                <AuthProvider>{children}</AuthProvider>
+                <AuthProvider>
+                  <OfflineSyncProvider>{children}</OfflineSyncProvider>
+                </AuthProvider>
               </FeedbackProvider>
             </DeviceProvider>
           </I18nProvider>

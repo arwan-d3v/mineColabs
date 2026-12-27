@@ -3,12 +3,20 @@ import test from 'node:test';
 import {
   calculatePayrollTotals,
   computeDailyOvertimeBreakdown,
+  computeSyncBackoffMs,
   computeWeightedCompositeIndex,
+  detectMediaMagicBytes,
   escapeCsvCell,
+  evaluateOptimisticConflict,
   getPph21TerCategory,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
+  sanitizeMediaFilename,
 } from '../src/engines.ts';
+import {
+  buildS3PresignedGetUrl,
+  signS3Request,
+} from '../../../apps/api/src/media/s3-sigv4.util.ts';
 
 function makeBaseProfile(overrides = {}) {
   return {
@@ -323,4 +331,144 @@ test('Fase C Decimal coercion & frozen snapshot immutability parity', () => {
   });
   assert.notEqual(nextMonth.netSalary, serializedSnapshot.netSalary);
   assert.equal(serializedSnapshot.earnings.basicSalary, 4269700);
+});
+
+test('Fase D1 detectMediaMagicBytes validates JPG, PNG, WebP, HEIC/HEIF, PDF and blocks spoofed files', () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
+  assert.deepEqual(detectMediaMagicBytes(jpeg), {
+    mimeType: 'image/jpeg',
+    extension: 'jpg',
+    kind: 'IMAGE',
+    needsConversion: false,
+  });
+
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  assert.equal(detectMediaMagicBytes(png)?.mimeType, 'image/png');
+
+  const webp = Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 ');
+  assert.equal(detectMediaMagicBytes(webp)?.mimeType, 'image/webp');
+
+  const pdf = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\n');
+  assert.deepEqual(detectMediaMagicBytes(pdf), {
+    mimeType: 'application/pdf',
+    extension: 'pdf',
+    kind: 'DOCUMENT',
+    needsConversion: false,
+  });
+
+  // HEIC major brand (iPhone camera)
+  const heic = Buffer.from('\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic');
+  assert.deepEqual(detectMediaMagicBytes(heic), {
+    mimeType: 'image/heic',
+    extension: 'heic',
+    kind: 'IMAGE',
+    needsConversion: true,
+  });
+
+  // HEIF mif1 major brand
+  const heif = Buffer.from('\x00\x00\x00\x14ftypmif1\x00\x00\x00\x00mif1');
+  assert.equal(detectMediaMagicBytes(heif)?.mimeType, 'image/heif');
+  assert.equal(detectMediaMagicBytes(heif)?.needsConversion, true);
+
+  // Spoofed HTML / script pretending to be an image
+  const spoofed = Buffer.from('<script>alert(1)</script>');
+  assert.equal(detectMediaMagicBytes(spoofed), null);
+  assert.equal(detectMediaMagicBytes(new Uint8Array([0xff, 0xd8])), null);
+});
+
+test('Fase D1 sanitizeMediaFilename strips path traversal and unsafe characters', () => {
+  assert.equal(sanitizeMediaFilename('../../etc/passwd'), 'passwd');
+  assert.equal(sanitizeMediaFilename('C:\\fakepath\\IMG 0042 (Pit).HEIC'), 'IMG_0042_Pit_.HEIC');
+  assert.equal(sanitizeMediaFilename('...hidden.png'), 'hidden.png');
+  assert.equal(sanitizeMediaFilename('///', 'jpg'), 'file.jpg');
+  assert.equal(sanitizeMediaFilename('a'.repeat(200) + '.pdf').length, 120);
+});
+
+test('Fase D1 S3 SigV4 request signing & presigned GET URL generation', () => {
+  const cfg = {
+    endpoint: 'https://r2.example.com',
+    region: 'auto',
+    bucket: 'minecolabs-media',
+    accessKeyId: 'AKIAEXAMPLE123',
+    secretAccessKey: 'super-secret-signing-key-for-tests',
+    forcePathStyle: true,
+  };
+  const fixedNow = new Date('2026-12-27T06:30:00.000Z');
+  const body = Buffer.from('hello-mining-field');
+
+  const putReq = signS3Request({
+    config: cfg,
+    method: 'PUT',
+    key: 'ticket/2026/12/wo-1/photo.webp',
+    body,
+    contentType: 'image/webp',
+    now: fixedNow,
+  });
+  assert.equal(
+    putReq.url,
+    'https://r2.example.com/minecolabs-media/ticket/2026/12/wo-1/photo.webp',
+  );
+  assert.match(
+    putReq.headers.Authorization,
+    /^AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE123\/20261227\/auto\/s3\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$/,
+  );
+
+  const presigned = buildS3PresignedGetUrl({
+    config: cfg,
+    key: 'ticket/2026/12/wo-1/photo.webp',
+    expiresInSeconds: 900,
+    responseContentDisposition: 'inline; filename="photo.webp"',
+    now: fixedNow,
+  });
+  const parsed = new URL(presigned);
+  assert.equal(parsed.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256');
+  assert.equal(parsed.searchParams.get('X-Amz-Expires'), '900');
+  assert.equal(parsed.searchParams.get('X-Amz-SignedHeaders'), 'host');
+  assert.match(parsed.searchParams.get('X-Amz-Signature') || '', /^[a-f0-9]{64}$/);
+});
+
+test('Fase D2 computeSyncBackoffMs & evaluateOptimisticConflict work deterministically', () => {
+  assert.equal(computeSyncBackoffMs(0, 2000, 60_000, 0), 2000);
+  assert.equal(computeSyncBackoffMs(1, 2000, 60_000, 0), 4000);
+  assert.equal(computeSyncBackoffMs(2, 2000, 60_000, 0), 8000);
+  assert.equal(computeSyncBackoffMs(3, 2000, 60_000, 0), 16_000);
+  assert.equal(computeSyncBackoffMs(4, 2000, 60_000, 0), 32_000);
+  assert.equal(computeSyncBackoffMs(5, 2000, 60_000, 0), 60_000);
+  assert.equal(computeSyncBackoffMs(10, 2000, 60_000, 0), 60_000);
+
+  // Version check
+  assert.deepEqual(
+    evaluateOptimisticConflict({
+      expectedVersion: 3,
+      serverVersion: 3,
+      serverUpdatedAt: '2026-12-27T06:00:00.000Z',
+    }),
+    { isConflict: false, reason: null },
+  );
+  assert.deepEqual(
+    evaluateOptimisticConflict({
+      expectedVersion: 2,
+      serverVersion: 3,
+      serverUpdatedAt: '2026-12-27T06:00:00.000Z',
+    }),
+    { isConflict: true, reason: 'VERSION_MISMATCH' },
+  );
+
+  // Fallback updatedAt check
+  assert.deepEqual(
+    evaluateOptimisticConflict({
+      expectedUpdatedAt: '2026-12-27T06:00:00.000Z',
+      serverVersion: 3,
+      serverUpdatedAt: '2026-12-27T06:05:00.000Z',
+    }),
+    { isConflict: true, reason: 'UPDATED_AT_MISMATCH' },
+  );
+  assert.deepEqual(
+    evaluateOptimisticConflict({
+      expectedUpdatedAt: '2026-12-27T06:05:00.000Z',
+      serverVersion: 3,
+      serverUpdatedAt: '2026-12-27T06:05:00.500Z',
+    }),
+    { isConflict: false, reason: null },
+  );
 });

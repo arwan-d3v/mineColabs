@@ -46,13 +46,18 @@ async function bootstrap() {
   }
 
   app.setGlobalPrefix('api');
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
   app.useBodyParser('json', { limit: '512kb' });
 
   const corsOrigins = parseCorsOrigins();
   app.enableCors({
     origin: corsOrigins,
     credentials: true,
+    exposedHeaders: ['X-Idempotency-Replayed'],
   });
 
   app.useGlobalPipes(

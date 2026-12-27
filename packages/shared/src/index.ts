@@ -151,6 +151,8 @@ export enum AuditAction {
   USER_LOGIN = 'USER_LOGIN',
   USER_CREATED = 'USER_CREATED',
   USER_ROLE_CHANGED = 'USER_ROLE_CHANGED',
+  USER_PROFILE_UPDATED = 'USER_PROFILE_UPDATED',
+  USER_PASSWORD_CHANGED = 'USER_PASSWORD_CHANGED',
   ROLE_PERMISSIONS_UPDATED = 'ROLE_PERMISSIONS_UPDATED',
   ORG_ENTITY_CREATED = 'ORG_ENTITY_CREATED',
   ORG_ENTITY_UPDATED = 'ORG_ENTITY_UPDATED',
@@ -179,6 +181,49 @@ export enum AuditAction {
   TRAINING_RECORDED = 'TRAINING_RECORDED',
   COMPENSATION_PROFILE_UPDATED = 'COMPENSATION_PROFILE_UPDATED',
   COMPENSATION_VERIFIED = 'COMPENSATION_VERIFIED',
+  MEDIA_UPLOADED = 'MEDIA_UPLOADED',
+  MEDIA_DELETED = 'MEDIA_DELETED',
+}
+
+export enum MediaCategory {
+  BEFORE = 'BEFORE',
+  PROGRESS = 'PROGRESS',
+  AFTER = 'AFTER',
+  DOCUMENT = 'DOCUMENT',
+}
+
+export enum MediaEntityType {
+  TICKET = 'TICKET',
+  ATTENDANCE = 'ATTENDANCE',
+  PRESTART = 'PRESTART',
+  EQUIPMENT = 'EQUIPMENT',
+  GENERAL = 'GENERAL',
+}
+
+export interface MediaAttachmentDto {
+  id: string;
+  entityType: MediaEntityType;
+  entityId: string;
+  ticketId: string | null;
+  category: MediaCategory;
+  originalFilename: string;
+  mimeType: string;
+  originalMimeType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  storageDriver: 'local' | 's3';
+  caption: string | null;
+  capturedAt: string | null;
+  gpsLat: number | null;
+  gpsLng: number | null;
+  gpsAccuracyM: number | null;
+  clientMutationId: string | null;
+  url: string;
+  thumbUrl: string | null;
+  urlExpiresAt: string;
+  uploadedBy: UserSummary | null;
+  createdAt: string;
 }
 
 export const SOCKET_EVENTS = {
@@ -308,6 +353,7 @@ export interface SectionDto {
 export interface PositionDto {
   id: string;
   code: string;
+  version?: number;
   title: string;
   gradeLevel: number;
   defaultRoleCode: RoleCode;
@@ -542,6 +588,7 @@ export interface TicketStatusHistoryDto {
 export interface TicketDto {
   id: string;
   code: string;
+  version?: number;
   title: string;
   description: string;
   workType: WorkType;
@@ -594,11 +641,13 @@ export interface TicketDto {
   manpower?: TicketManpowerDto[];
   workDone?: TicketWorkDoneDto[];
   statusHistory?: TicketStatusHistoryDto[];
+  attachments?: MediaAttachmentDto[];
   _count?: {
     materials: number;
     manpower: number;
     workDone: number;
     comments: number;
+    attachments?: number;
   };
 
   createdAt: string;
@@ -1327,13 +1376,45 @@ export interface HrPayrollSummaryDto {
   snapshot?: PayrollSnapshotMetaDto | null;
 }
 
+export type OfflineMutationKind =
+  | 'TICKET_CREATE'
+  | 'TICKET_UPDATE'
+  | 'TICKET_TRANSITION'
+  | 'TICKET_COMMENT'
+  | 'TICKET_WORK_DONE'
+  | 'TICKET_MATERIAL'
+  | 'TICKET_MANPOWER'
+  | 'MEDIA_UPLOAD'
+  | 'ATTENDANCE_CLOCK_IN'
+  | 'ATTENDANCE_CLOCK_OUT';
+
+export type OfflineOutboxStatus = 'PENDING' | 'SYNCING' | 'CONFLICT' | 'FAILED';
+
+export interface SyncBootstrapDto {
+  syncedAt: string;
+  userId: string;
+  sites: SiteDto[];
+  departments: DepartmentDto[];
+  equipment: EquipmentDto[];
+  categories: TicketCategoryDto[];
+  materials: MaterialCatalogDto[];
+  tickets: TicketDto[];
+  myRoster: RosterCalendarResponseDto | null;
+  myAttendance: AttendanceLogDto[];
+}
+
 export {
   calculatePayrollTotals,
   computeDailyOvertimeBreakdown,
+  computeSyncBackoffMs,
   computeWeightedCompositeIndex,
+  detectMediaMagicBytes,
   escapeCsvCell,
+  evaluateOptimisticConflict,
   formatIdr,
   getPph21TerCategory,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
+  sanitizeMediaFilename,
 } from './engines';
+export type { DetectedMediaFile } from './engines';

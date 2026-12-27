@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, FileText, Printer } from 'lucide-react';
-import { TicketDto } from '@minecolabs/shared';
+import { MediaAttachmentDto, MediaEntityType, TicketDto } from '@minecolabs/shared';
 import { Button } from '@/components/ui/Button';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -75,6 +75,7 @@ export default function PrintWorkOrderPage() {
   const router = useRouter();
   const { user, isLoading } = useAuth();
   const [ticket, setTicket] = useState<TicketDto | null>(null);
+  const [media, setMedia] = useState<MediaAttachmentDto[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   // Smart A4 page-count measurement
@@ -92,8 +93,16 @@ export default function PrintWorkOrderPage() {
 
   useEffect(() => {
     if (!user || !params.id) return;
-    apiFetch<TicketDto>(`/tickets/${params.id}`)
-      .then((data) => setTicket(data))
+    Promise.all([
+      apiFetch<TicketDto>(`/tickets/${params.id}`),
+      apiFetch<MediaAttachmentDto[]>(
+        `/media?entityType=${MediaEntityType.TICKET}&entityId=${encodeURIComponent(params.id)}`,
+      ).catch(() => [] as MediaAttachmentDto[]),
+    ])
+      .then(([data, files]) => {
+        setTicket(data);
+        setMedia(files);
+      })
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Unable to load work order'),
       );
@@ -573,6 +582,47 @@ export default function PrintWorkOrderPage() {
                 ))}
               </div>
             </section>
+
+            {/* 6. FIELD PHOTO EVIDENCE APPENDIX (Rendered when attachments exist) */}
+            {media.length > 0 && (
+              <section className="print-avoid-break mt-6">
+                <h2 className="mb-2 border-b border-slate-300 pb-1 text-xs font-bold uppercase tracking-wider text-[#172333]">
+                  6. Field Photo &amp; Document Evidence ({media.length})
+                </h2>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {media.slice(0, 6).map((att) => (
+                    <div
+                      key={att.id}
+                      className="overflow-hidden rounded border border-slate-300 bg-slate-50 p-1.5 text-[10px]"
+                    >
+                      {att.mimeType === 'application/pdf' ? (
+                        <div className="flex h-24 items-center justify-center bg-slate-100 font-mono text-[10px] font-semibold text-slate-600">
+                          PDF: {att.originalFilename}
+                        </div>
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={att.thumbUrl || att.url}
+                          alt={att.caption || att.originalFilename}
+                          className="h-24 w-full object-cover"
+                        />
+                      )}
+                      <div className="mt-1 flex items-center justify-between gap-1 font-mono font-bold text-[#172333]">
+                        <span>{att.category}</span>
+                        {att.gpsLat !== null && att.gpsLng !== null && (
+                          <span className="text-[9px] text-slate-500">
+                            {att.gpsLat.toFixed(4)}, {att.gpsLng.toFixed(4)}
+                          </span>
+                        )}
+                      </div>
+                      {att.caption && (
+                        <div className="truncate text-slate-600">{att.caption}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         </article>
       )}

@@ -464,3 +464,188 @@ export function computeWeightedCompositeIndex(
   if (activeWeight <= 0) return 0;
   return Math.round((weightedSum / activeWeight) * 10) / 10;
 }
+
+// --- Pure Field Media Validation & Offline Sync Engines (Fase D1 & D2) ---
+
+export interface DetectedMediaFile {
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic' | 'image/heif' | 'application/pdf';
+  extension: 'jpg' | 'png' | 'webp' | 'heic' | 'heif' | 'pdf';
+  kind: 'IMAGE' | 'DOCUMENT';
+  needsConversion: boolean;
+}
+
+const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heis', 'heim', 'hevm', 'hevs']);
+const HEIF_BRANDS = new Set(['mif1', 'msf1']);
+
+function asciiSlice(bytes: Uint8Array, start: number, end: number): string {
+  let out = '';
+  for (let i = start; i < end && i < bytes.length; i++) {
+    out += String.fromCharCode(bytes[i]);
+  }
+  return out;
+}
+
+/**
+ * Inspect raw file magic bytes (never trusting MIME headers or extensions) to validate
+ * supported mining field media: JPEG, PNG, WebP, HEIC/HEIF (iPhone/Android), and PDF.
+ */
+export function detectMediaMagicBytes(bytes: Uint8Array): DetectedMediaFile | null {
+  if (!bytes || bytes.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return {
+      mimeType: 'image/jpeg',
+      extension: 'jpg',
+      kind: 'IMAGE',
+      needsConversion: false,
+    };
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return {
+      mimeType: 'image/png',
+      extension: 'png',
+      kind: 'IMAGE',
+      needsConversion: false,
+    };
+  }
+
+  // WebP: RIFF....WEBP
+  if (
+    asciiSlice(bytes, 0, 4) === 'RIFF' &&
+    asciiSlice(bytes, 8, 12) === 'WEBP'
+  ) {
+    return {
+      mimeType: 'image/webp',
+      extension: 'webp',
+      kind: 'IMAGE',
+      needsConversion: false,
+    };
+  }
+
+  // PDF: %PDF-
+  if (asciiSlice(bytes, 0, 5) === '%PDF-') {
+    return {
+      mimeType: 'application/pdf',
+      extension: 'pdf',
+      kind: 'DOCUMENT',
+      needsConversion: false,
+    };
+  }
+
+  // HEIC / HEIF: ISO BMFF ftyp box at bytes 4..7
+  if (asciiSlice(bytes, 4, 8) === 'ftyp') {
+    const boxSize =
+      ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+    const scanLimit = Math.min(bytes.length, Math.max(16, Math.min(boxSize || 64, 64)));
+    const majorBrand = asciiSlice(bytes, 8, 12).toLowerCase();
+
+    const brands: string[] = [majorBrand];
+    for (let offset = 16; offset + 4 <= scanLimit; offset += 4) {
+      brands.push(asciiSlice(bytes, offset, offset + 4).toLowerCase());
+    }
+
+    if (brands.some((b) => HEIC_BRANDS.has(b))) {
+      return {
+        mimeType: 'image/heic',
+        extension: 'heic',
+        kind: 'IMAGE',
+        needsConversion: true,
+      };
+    }
+    if (brands.some((b) => HEIF_BRANDS.has(b))) {
+      return {
+        mimeType: 'image/heif',
+        extension: 'heif',
+        kind: 'IMAGE',
+        needsConversion: true,
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Sanitize uploaded filenames against path traversal, control bytes, and unsafe shell/URL characters.
+ */
+export function sanitizeMediaFilename(filename: string, fallbackExt = 'bin'): string {
+  const base = String(filename || '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .pop() || '';
+  const cleaned = base
+    .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '')
+    .replace(/^\.+/, '')
+    .replace(/\s+/g, '_')
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 120);
+
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    return `file.${fallbackExt}`;
+  }
+  return cleaned;
+}
+
+/**
+ * Exponential backoff delay (ms) for offline outbox auto-sync retries.
+ * Example: retryCount 0 -> 2s, 1 -> 4s, 2 -> 8s, 3 -> 16s, 4 -> 32s, capped at 60s.
+ */
+export function computeSyncBackoffMs(
+  retryCount: number,
+  baseMs = 2000,
+  maxMs = 60_000,
+  jitterFactor = 0,
+): number {
+  const safeRetry = Number.isFinite(retryCount) ? Math.max(0, Math.floor(retryCount)) : 0;
+  const safeBase = Number.isFinite(baseMs) && baseMs > 0 ? baseMs : 2000;
+  const safeMax = Number.isFinite(maxMs) && maxMs >= safeBase ? maxMs : 60_000;
+  const raw = Math.min(safeMax, safeBase * Math.pow(2, safeRetry));
+  const safeJitter = Number.isFinite(jitterFactor)
+    ? Math.max(-0.25, Math.min(0.25, jitterFactor))
+    : 0;
+  return Math.max(500, Math.round(raw * (1 + safeJitter)));
+}
+
+/**
+ * Optimistic locking conflict detector supporting either integer `version` or `updatedAt` timestamps.
+ */
+export function evaluateOptimisticConflict(params: {
+  expectedVersion?: number | null;
+  serverVersion: number;
+  expectedUpdatedAt?: string | Date | null;
+  serverUpdatedAt: string | Date;
+}): { isConflict: boolean; reason: 'VERSION_MISMATCH' | 'UPDATED_AT_MISMATCH' | null } {
+  if (
+    params.expectedVersion !== undefined &&
+    params.expectedVersion !== null &&
+    Number.isFinite(params.expectedVersion)
+  ) {
+    if (params.expectedVersion !== params.serverVersion) {
+      return { isConflict: true, reason: 'VERSION_MISMATCH' };
+    }
+    return { isConflict: false, reason: null };
+  }
+
+  if (params.expectedUpdatedAt) {
+    const expMs = new Date(params.expectedUpdatedAt).getTime();
+    const srvMs = new Date(params.serverUpdatedAt).getTime();
+    if (Number.isFinite(expMs) && Number.isFinite(srvMs) && srvMs > expMs + 1000) {
+      return { isConflict: true, reason: 'UPDATED_AT_MISMATCH' };
+    }
+  }
+
+  return { isConflict: false, reason: null };
+}

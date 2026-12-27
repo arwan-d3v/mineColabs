@@ -43,10 +43,11 @@ import {
   TextInput,
 } from '@/components/ui/FormControls';
 import { GlassModal, Panel } from '@/components/ui/Surface';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, isNetworkOrOfflineError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useDevice } from '@/lib/device-context';
 import { useI18n } from '@/lib/i18n-context';
+import { SYNC_COMPLETED_EVENT, useOfflineSync } from '@/lib/offline-sync-context';
 import { createRealtimeSocket } from '@/lib/socket';
 
 type ViewMode = 'outstanding' | 'queue' | 'hold' | 'pending' | 'all';
@@ -79,6 +80,7 @@ export default function DashboardPage() {
   const { user, isLoading, hasPermission } = useAuth();
   const { isMobileLayout } = useDevice();
   const { t } = useI18n();
+  const { isOnline, readCache, writeCache, enqueueMutation } = useOfflineSync();
   const router = useRouter();
 
   const [tickets, setTickets] = useState<TicketDto[]>([]);
@@ -131,17 +133,48 @@ export default function DashboardPage() {
       setCategories(cat);
       setSites(s);
       setDepartments(d);
+      void Promise.all([
+        writeCache('tickets:list', t),
+        writeCache('masters:equipment', eq),
+        writeCache('masters:categories', cat),
+        writeCache('org:sites', s),
+        writeCache('org:departments', d),
+      ]);
+    } catch (err) {
+      if (isNetworkOrOfflineError(err)) {
+        const [ct, ceq, ccat, cs, cd] = await Promise.all([
+          readCache<TicketDto[]>('tickets:list'),
+          readCache<EquipmentDto[]>('masters:equipment'),
+          readCache<TicketCategoryDto[]>('masters:categories'),
+          readCache<SiteDto[]>('org:sites'),
+          readCache<DepartmentDto[]>('org:departments'),
+        ]);
+        if (ct) setTickets(ct);
+        if (ceq) setEquipment(ceq);
+        if (ccat) setCategories(ccat);
+        if (cs) setSites(cs);
+        if (cd) setDepartments(cd);
+      }
     } finally {
       setLoadingTickets(false);
     }
-  }, []);
+  }, [readCache, writeCache]);
 
   useEffect(() => {
     if (!user || !canReadTickets) return;
     loadData();
 
+    const onSyncCompleted = () => {
+      void loadData();
+    };
+    window.addEventListener(SYNC_COMPLETED_EVENT, onSyncCompleted);
+
     const socket = createRealtimeSocket();
-    if (!socket) return;
+    if (!socket) {
+      return () => {
+        window.removeEventListener(SYNC_COMPLETED_EVENT, onSyncCompleted);
+      };
+    }
 
     const upsertTicket = (incoming: TicketDto) => {
       setTickets((prev) => {
@@ -161,6 +194,7 @@ export default function DashboardPage() {
     socket.on(SOCKET_EVENTS.TICKET_APPROVED, upsertTicket);
 
     return () => {
+      window.removeEventListener(SYNC_COMPLETED_EVENT, onSyncCompleted);
       socket.disconnect();
     };
   }, [user, canReadTickets, loadData]);
@@ -221,21 +255,18 @@ export default function DashboardPage() {
     e.preventDefault();
     setFormError(null);
     setSubmitting(true);
-    try {
-      await apiFetch<TicketDto>('/tickets', {
-        method: 'POST',
-        body: JSON.stringify({
-          title,
-          description,
-          workType,
-          priority,
-          equipmentId: equipmentId || undefined,
-          categoryId: categoryId || undefined,
-          siteId: siteId || undefined,
-          departmentId: departmentId || undefined,
-          siteArea: siteArea || undefined,
-        }),
-      });
+    const payload = {
+      title,
+      description,
+      workType,
+      priority,
+      equipmentId: equipmentId || undefined,
+      categoryId: categoryId || undefined,
+      siteId: siteId || undefined,
+      departmentId: departmentId || undefined,
+      siteArea: siteArea || undefined,
+    };
+    const resetForm = () => {
       setTitle('');
       setDescription('');
       setSiteArea('');
@@ -244,9 +275,40 @@ export default function DashboardPage() {
       setWorkType(WorkType.CORRECTIVE);
       setPriority(TicketPriority.MEDIUM);
       setShowCreateModal(false);
+    };
+    try {
+      if (!isOnline) {
+        await enqueueMutation({
+          kind: 'TICKET_CREATE',
+          label: `Buat WO: ${title.trim()}`,
+          method: 'POST',
+          path: '/tickets',
+          payload,
+          entityType: 'TICKET',
+        });
+        resetForm();
+        return;
+      }
+      await apiFetch<TicketDto>('/tickets', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      resetForm();
       await loadData();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Failed to create work order');
+      if (isNetworkOrOfflineError(err)) {
+        await enqueueMutation({
+          kind: 'TICKET_CREATE',
+          label: `Buat WO: ${title.trim()}`,
+          method: 'POST',
+          path: '/tickets',
+          payload,
+          entityType: 'TICKET',
+        });
+        resetForm();
+      } else {
+        setFormError(err instanceof Error ? err.message : 'Failed to create work order');
+      }
     } finally {
       setSubmitting(false);
     }

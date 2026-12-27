@@ -120,6 +120,15 @@ export class UpdateTicketDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedVersion?: number;
+
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
 }
 
 export class TransitionTicketDto {
@@ -139,6 +148,15 @@ export class TransitionTicketDto {
   @IsOptional()
   @IsDateString()
   expectedResumeAt?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedVersion?: number;
+
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
 }
 
 export class RejectTicketDto {

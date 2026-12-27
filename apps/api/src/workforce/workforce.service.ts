@@ -1604,6 +1604,30 @@ export class WorkforceService {
     }));
   }
 
+  private resolveOfflineClockTimestamp(clientTimestamp?: string): {
+    effectiveNow: Date;
+    offlineCaptured: boolean;
+  } {
+    const serverNow = new Date();
+    if (!clientTimestamp) {
+      return { effectiveNow: serverNow, offlineCaptured: false };
+    }
+    const parsed = new Date(clientTimestamp);
+    if (Number.isNaN(parsed.getTime())) {
+      return { effectiveNow: serverNow, offlineCaptured: false };
+    }
+    const maxFutureMs = 5 * 60_000; // allow at most 5m clock skew ahead
+    const maxPastMs = 72 * 3_600_000; // allow offline pit capture up to 72h back
+    const diffMs = serverNow.getTime() - parsed.getTime();
+    if (diffMs < -maxFutureMs || diffMs > maxPastMs) {
+      return { effectiveNow: serverNow, offlineCaptured: false };
+    }
+    return {
+      effectiveNow: parsed,
+      offlineCaptured: Math.abs(diffMs) > 60_000,
+    };
+  }
+
   async clockIn(dto: ClockActionDto, actor: AuthenticatedUser, ipAddress?: string) {
     const employeeId = this.resolveSelfServiceEmployeeId(
       dto.employeeId,
@@ -1617,7 +1641,9 @@ export class WorkforceService {
     });
     if (!employee) throw new NotFoundException('Employee not found');
 
-    const now = new Date();
+    const { effectiveNow: now, offlineCaptured } = this.resolveOfflineClockTimestamp(
+      dto.clientTimestamp,
+    );
     const workDate = this.toUtcMidnight(now);
     await this.assertDatesNotInClosedPeriod([workDate]);
 
@@ -1696,6 +1722,13 @@ export class WorkforceService {
         employeeCode: employee.employeeCode,
         lateMinutes,
         status,
+        ...(offlineCaptured
+          ? {
+              offlineCaptured: true,
+              clientTimestamp: now.toISOString(),
+              syncedAt: new Date().toISOString(),
+            }
+          : {}),
       },
       ipAddress,
     });
@@ -1709,7 +1742,9 @@ export class WorkforceService {
       'clock-out',
     );
 
-    const now = new Date();
+    const { effectiveNow: now, offlineCaptured } = this.resolveOfflineClockTimestamp(
+      dto.clientTimestamp,
+    );
     const openWindowStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const existing = await this.prisma.attendanceLog.findFirst({
       where: {
@@ -1777,6 +1812,13 @@ export class WorkforceService {
         employeeCode: existing.employee.employeeCode,
         workedMinutes,
         overtimeMinutes,
+        ...(offlineCaptured
+          ? {
+              offlineCaptured: true,
+              clientTimestamp: now.toISOString(),
+              syncedAt: new Date().toISOString(),
+            }
+          : {}),
       },
       ipAddress,
     });

@@ -6,6 +6,32 @@ const REFRESH_TOKEN_KEY = 'mc_refresh_token';
 
 export const AUTH_EXPIRED_EVENT = 'mc:auth-expired';
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  data?: unknown;
+  isNetworkError: boolean;
+
+  constructor(
+    message: string,
+    opts: { status: number; code?: string; data?: unknown; isNetworkError?: boolean },
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = opts.status;
+    this.code = opts.code;
+    this.data = opts.data;
+    this.isNetworkError = Boolean(opts.isNetworkError);
+  }
+}
+
+export function isNetworkOrOfflineError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (err instanceof ApiError && err.isNetworkError) return true;
+  if (err instanceof TypeError) return true;
+  return false;
+}
+
 // Single-flight promise lock prevents parallel 401 calls from triggering
 // refresh-token reuse detection and force-logging out the user.
 let inflightRefresh: Promise<string | null> | null = null;
@@ -85,17 +111,27 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const token = getAccessToken();
   const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && options.body) {
+  const isFormData =
+    typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (!isFormData && !headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE}/api${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (err) {
+    throw new ApiError(
+      err instanceof Error ? err.message : 'Network error — server unreachable',
+      { status: 0, isNetworkError: true },
+    );
+  }
 
   if (res.status === 401 && retryOnAuth) {
     const refreshed = await tryRefreshTokens();
@@ -106,17 +142,26 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
+    let errBody: Record<string, unknown> | undefined;
     try {
-      const errBody = await res.json();
+      errBody = (await res.json()) as Record<string, unknown>;
       if (errBody?.message) {
         message = Array.isArray(errBody.message)
           ? errBody.message.join(', ')
-          : errBody.message;
+          : String(errBody.message);
       }
     } catch {
       // ignore non-json error response
     }
-    throw new Error(message);
+    throw new ApiError(message, {
+      status: res.status,
+      code: typeof errBody?.code === 'string' ? errBody.code : undefined,
+      data: errBody,
+    });
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
   }
 
   return res.json() as Promise<T>;

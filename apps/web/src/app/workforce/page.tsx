@@ -30,10 +30,11 @@ import {
   WorkforceTab,
   WorkforceViewProps,
 } from '@/components/workforce/workforce-helpers';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, isNetworkOrOfflineError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useDevice } from '@/lib/device-context';
 import { useFeedback } from '@/lib/feedback-context';
+import { SYNC_COMPLETED_EVENT, useOfflineSync } from '@/lib/offline-sync-context';
 
 // True Code-Split + Tree-Split Rendering: Desktop vs Mobile (PWA / APK)
 const DesktopWorkforceView = dynamic(
@@ -49,6 +50,7 @@ export default function WorkforcePage() {
   const { user, isLoading, hasPermission } = useAuth();
   const { isMobileLayout, isHydrated } = useDevice();
   const { toast, confirm, runWithProgress, isOnline } = useFeedback();
+  const { readCache, writeCache, enqueueMutation } = useOfflineSync();
   const router = useRouter();
 
   const canRead = hasPermission(PERMISSIONS.WORKFORCE_READ);
@@ -191,15 +193,36 @@ export default function WorkforcePage() {
         buildRosterQuery(effectivePeriodId),
       );
       setRoster(ros);
+      void Promise.all([
+        writeCache('workforce:roster:self', ros),
+        writeCache('workforce:attendance', att),
+      ]);
     } catch (err) {
+      if (isNetworkOrOfflineError(err)) {
+        const [cachedRoster, cachedAtt] = await Promise.all([
+          readCache<RosterCalendarResponseDto>('workforce:roster:self'),
+          readCache<AttendanceLogDto[]>('workforce:attendance'),
+        ]);
+        if (cachedRoster) setRoster(cachedRoster);
+        if (cachedAtt) setAttendance(cachedAtt);
+        if (cachedRoster || cachedAtt) {
+          setError(null);
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : 'Failed to load workforce data');
     } finally {
       setLoading(false);
     }
-  }, [buildRosterQuery, selectedPeriodId]);
+  }, [buildRosterQuery, selectedPeriodId, readCache, writeCache]);
 
   useEffect(() => {
     if (user && canRead) loadAll();
+    const onSynced = () => {
+      if (user && canRead) void loadAll();
+    };
+    window.addEventListener(SYNC_COMPLETED_EVENT, onSynced);
+    return () => window.removeEventListener(SYNC_COMPLETED_EVENT, onSynced);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, canRead]);
 
@@ -271,12 +294,48 @@ export default function WorkforcePage() {
         // GPS optional when permission denied
       }
     }
+    const clientTimestamp = new Date().toISOString();
+    const payload = { lat, lng, clientTimestamp };
+
+    if (!isOnline) {
+      await enqueueMutation({
+        kind: kind === 'clock-in' ? 'ATTENDANCE_CLOCK_IN' : 'ATTENDANCE_CLOCK_OUT',
+        label:
+          kind === 'clock-in'
+            ? `Clock-In Lapangan (${new Date(clientTimestamp).toLocaleTimeString()})`
+            : `Clock-Out Lapangan (${new Date(clientTimestamp).toLocaleTimeString()})`,
+        method: 'POST',
+        path: `/workforce/attendance/${kind}`,
+        payload,
+        entityType: 'ATTENDANCE',
+      });
+      return;
+    }
+
     await runAction(
       async () => {
-        await apiFetch(`/workforce/attendance/${kind}`, {
-          method: 'POST',
-          body: JSON.stringify({ lat, lng }),
-        });
+        try {
+          await apiFetch(`/workforce/attendance/${kind}`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+        } catch (err) {
+          if (isNetworkOrOfflineError(err)) {
+            await enqueueMutation({
+              kind: kind === 'clock-in' ? 'ATTENDANCE_CLOCK_IN' : 'ATTENDANCE_CLOCK_OUT',
+              label:
+                kind === 'clock-in'
+                  ? `Clock-In Lapangan (${new Date(clientTimestamp).toLocaleTimeString()})`
+                  : `Clock-Out Lapangan (${new Date(clientTimestamp).toLocaleTimeString()})`,
+              method: 'POST',
+              path: `/workforce/attendance/${kind}`,
+              payload,
+              entityType: 'ATTENDANCE',
+            });
+            return;
+          }
+          throw err;
+        }
       },
       kind === 'clock-in' ? 'Clock-In recorded successfully.' : 'Clock-Out recorded successfully.',
     );

@@ -18,6 +18,7 @@ import {
 } from '@prisma/client';
 import {
   ALLOWED_TICKET_TRANSITIONS,
+  evaluateOptimisticConflict,
   PERMISSIONS,
   SOCKET_EVENTS,
   TicketStatus as SharedTicketStatus,
@@ -77,6 +78,7 @@ const TICKET_LIST_INCLUDE = {
       manpower: true,
       workDone: true,
       comments: true,
+      attachments: true,
     },
   },
 };
@@ -428,6 +430,24 @@ export class TicketsService {
       if (!existing) throw new NotFoundException('Work order not found');
 
       const currentStatus = existing.status;
+      const conflict = evaluateOptimisticConflict({
+        expectedVersion: dto.expectedVersion,
+        serverVersion: existing.version,
+        expectedUpdatedAt: dto.expectedUpdatedAt,
+        serverUpdatedAt: existing.updatedAt,
+      });
+      if (conflict.isConflict) {
+        throw new ConflictException({
+          message:
+            'Konflik sinkronisasi: Work Order telah diubah oleh pengguna lain di server.',
+          code: 'SYNC_CONFLICT',
+          reason: conflict.reason,
+          serverVersion: existing.version,
+          serverUpdatedAt: existing.updatedAt.toISOString(),
+          serverStatus: existing.status,
+        });
+      }
+
       if (currentStatus === targetStatus) {
         return { unchanged: true as const, ticket: await tx.ticket.findUniqueOrThrow({ where: { id }, include: TICKET_DETAIL_INCLUDE }) };
       }
@@ -468,9 +488,10 @@ export class TicketsService {
           : 0;
 
       const claimed = await tx.ticket.updateMany({
-        where: { id, status: currentStatus },
+        where: { id, status: currentStatus, version: existing.version },
         data: {
           status: targetStatus,
+          version: { increment: 1 },
           ...(addActive > 0 ? { activeRepairMinutes: { increment: addActive } } : {}),
           ...(addHold > 0 ? { holdWaitMinutes: { increment: addHold } } : {}),
           ...(targetStatus === TicketStatus.IN_PROGRESS && !existing.workStartedAt
@@ -578,6 +599,24 @@ export class TicketsService {
 
     this.assertTicketEditable(existing.status);
 
+    const conflict = evaluateOptimisticConflict({
+      expectedVersion: dto.expectedVersion,
+      serverVersion: existing.version,
+      expectedUpdatedAt: dto.expectedUpdatedAt,
+      serverUpdatedAt: existing.updatedAt,
+    });
+    if (conflict.isConflict) {
+      throw new ConflictException({
+        message:
+          'Konflik sinkronisasi: Work Order telah diubah oleh pengguna lain di server.',
+        code: 'SYNC_CONFLICT',
+        reason: conflict.reason,
+        serverVersion: existing.version,
+        serverUpdatedAt: existing.updatedAt.toISOString(),
+        serverStatus: existing.status,
+      });
+    }
+
     const hasMetadataChanges =
       dto.title !== undefined ||
       dto.description !== undefined ||
@@ -601,6 +640,7 @@ export class TicketsService {
     const updated = await this.prisma.ticket.update({
       where: { id },
       data: {
+        version: { increment: 1 },
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
         ...(dto.description !== undefined ? { description: dto.description.trim() } : {}),
         ...(dto.workType !== undefined ? { workType: dto.workType } : {}),

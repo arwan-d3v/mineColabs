@@ -35,6 +35,7 @@ import {
   TicketStatus,
   UserSummary,
 } from '@minecolabs/shared';
+import { TicketMediaSection } from '@/components/media/TicketMediaSection';
 import { AppShell } from '@/components/navigation/AppShell';
 import {
   EquipmentStatusBadge,
@@ -52,9 +53,10 @@ import {
   TextInput,
 } from '@/components/ui/FormControls';
 import { ClayCard, GlassModal, Panel } from '@/components/ui/Surface';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, isNetworkOrOfflineError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useFeedback } from '@/lib/feedback-context';
+import { SYNC_COMPLETED_EVENT, useOfflineSync } from '@/lib/offline-sync-context';
 import { createRealtimeSocket } from '@/lib/socket';
 
 export default function TicketDetailPage() {
@@ -62,6 +64,7 @@ export default function TicketDetailPage() {
   const router = useRouter();
   const { user, isLoading, hasPermission } = useAuth();
   const { confirm, toast } = useFeedback();
+  const { isOnline, readCache, writeCache, enqueueMutation } = useOfflineSync();
 
   const [ticket, setTicket] = useState<TicketDto | null>(null);
   const [users, setUsers] = useState<UserSummary[]>([]);
@@ -127,10 +130,29 @@ export default function TicketDetailPage() {
       setUsers(u);
       setEmployees(emps);
       setMaterialCatalog(mats);
+      void Promise.all([
+        writeCache(`ticket:${params.id}`, t),
+        writeCache('masters:materials', mats),
+      ]);
     } catch (err) {
+      if (isNetworkOrOfflineError(err)) {
+        const [cachedTicket, cachedList, cachedMats] = await Promise.all([
+          readCache<TicketDto>(`ticket:${params.id}`),
+          readCache<TicketDto[]>('tickets:list'),
+          readCache<MaterialCatalogDto[]>('masters:materials'),
+        ]);
+        const fallbackTicket =
+          cachedTicket ?? cachedList?.find((item) => item.id === params.id) ?? null;
+        if (fallbackTicket) {
+          setTicket(fallbackTicket);
+          if (cachedMats) setMaterialCatalog(cachedMats);
+          setError(null);
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : 'Unable to load work order');
     }
-  }, [params.id]);
+  }, [params.id, readCache, writeCache]);
 
   useEffect(() => {
     if (!isLoading && !user) router.replace('/login');
@@ -140,8 +162,17 @@ export default function TicketDetailPage() {
     if (!user) return;
     loadData();
 
+    const onSyncCompleted = () => {
+      void loadData();
+    };
+    window.addEventListener(SYNC_COMPLETED_EVENT, onSyncCompleted);
+
     const socket = createRealtimeSocket();
-    if (!socket) return;
+    if (!socket) {
+      return () => {
+        window.removeEventListener(SYNC_COMPLETED_EVENT, onSyncCompleted);
+      };
+    }
 
     socket.on('connect', () => setLiveConnected(true));
     socket.on('disconnect', () => setLiveConnected(false));
@@ -156,6 +187,7 @@ export default function TicketDetailPage() {
     socket.on(SOCKET_EVENTS.TICKET_COMMENTED, refreshIfMatch);
 
     return () => {
+      window.removeEventListener(SYNC_COMPLETED_EVENT, onSyncCompleted);
       socket.disconnect();
     };
   }, [user, params.id, loadData]);
@@ -176,7 +208,38 @@ export default function TicketDetailPage() {
     if (!ticket) return;
     setBusy(true);
     setError(null);
+    const transitionPayload = {
+      status,
+      reason: extra?.reason || undefined,
+      permitReference: extra?.permitReference || undefined,
+      expectedResumeAt: extra?.expectedResumeAt
+        ? new Date(extra.expectedResumeAt).toISOString()
+        : undefined,
+      expectedVersion: ticket.version,
+      expectedUpdatedAt: ticket.updatedAt,
+    };
+    const queueTransition = async () => {
+      await enqueueMutation({
+        kind: 'TICKET_TRANSITION',
+        label: `${ticket.code}: ${ticket.status} -> ${status}`,
+        method: 'POST',
+        path: `/tickets/${ticket.id}/transition`,
+        payload: transitionPayload,
+        entityType: 'TICKET',
+        entityId: ticket.id,
+        expectedVersion: ticket.version,
+        expectedUpdatedAt: ticket.updatedAt,
+      });
+      setTransitionModal(null);
+      setTransitionReason('');
+      setPermitReference('');
+      setExpectedResumeAt('');
+    };
     try {
+      if (!isOnline) {
+        await queueTransition();
+        return;
+      }
       if (status === TicketStatus.REWORK_REQUIRED) {
         await apiFetch(`/tickets/${ticket.id}/reject`, {
           method: 'POST',
@@ -187,14 +250,7 @@ export default function TicketDetailPage() {
       } else {
         await apiFetch(`/tickets/${ticket.id}/transition`, {
           method: 'POST',
-          body: JSON.stringify({
-            status,
-            reason: extra?.reason || undefined,
-            permitReference: extra?.permitReference || undefined,
-            expectedResumeAt: extra?.expectedResumeAt
-              ? new Date(extra.expectedResumeAt).toISOString()
-              : undefined,
-          }),
+          body: JSON.stringify(transitionPayload),
         });
       }
       setTransitionModal(null);
@@ -203,7 +259,11 @@ export default function TicketDetailPage() {
       setExpectedResumeAt('');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Transition failed');
+      if (isNetworkOrOfflineError(err)) {
+        await queueTransition();
+      } else {
+        setError(err instanceof Error ? err.message : 'Transition failed');
+      }
     } finally {
       setBusy(false);
     }
@@ -364,23 +424,53 @@ export default function TicketDetailPage() {
     if (!ticket || !wdDesc.trim()) return;
     setBusy(true);
     setError(null);
-    try {
-      await apiFetch(`/tickets/${ticket.id}/work-done`, {
-        method: 'POST',
-        body: JSON.stringify({
-          description: wdDesc,
-          rootCause: wdRootCause || undefined,
-          actionTaken: wdAction || undefined,
-          testResult: wdTest || undefined,
-        }),
-      });
+    const payload = {
+      description: wdDesc,
+      rootCause: wdRootCause || undefined,
+      actionTaken: wdAction || undefined,
+      testResult: wdTest || undefined,
+    };
+    const clearWd = () => {
       setWdDesc('');
       setWdRootCause('');
       setWdAction('');
       setWdTest('');
+    };
+    try {
+      if (!isOnline) {
+        await enqueueMutation({
+          kind: 'TICKET_WORK_DONE',
+          label: `${ticket.code}: Log Work Done`,
+          method: 'POST',
+          path: `/tickets/${ticket.id}/work-done`,
+          payload,
+          entityType: 'TICKET',
+          entityId: ticket.id,
+        });
+        clearWd();
+        return;
+      }
+      await apiFetch(`/tickets/${ticket.id}/work-done`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      clearWd();
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record work done');
+      if (isNetworkOrOfflineError(err)) {
+        await enqueueMutation({
+          kind: 'TICKET_WORK_DONE',
+          label: `${ticket.code}: Log Work Done`,
+          method: 'POST',
+          path: `/tickets/${ticket.id}/work-done`,
+          payload,
+          entityType: 'TICKET',
+          entityId: ticket.id,
+        });
+        clearWd();
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to record work done');
+      }
     } finally {
       setBusy(false);
     }
@@ -416,15 +506,42 @@ export default function TicketDetailPage() {
     e.preventDefault();
     if (!ticket || !commentBody.trim()) return;
     setBusy(true);
+    const payload = { body: commentBody };
     try {
+      if (!isOnline) {
+        await enqueueMutation({
+          kind: 'TICKET_COMMENT',
+          label: `${ticket.code}: Catatan Lapangan`,
+          method: 'POST',
+          path: `/tickets/${ticket.id}/comments`,
+          payload,
+          entityType: 'TICKET',
+          entityId: ticket.id,
+        });
+        setCommentBody('');
+        return;
+      }
       await apiFetch(`/tickets/${ticket.id}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ body: commentBody }),
+        body: JSON.stringify(payload),
       });
       setCommentBody('');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not post note');
+      if (isNetworkOrOfflineError(err)) {
+        await enqueueMutation({
+          kind: 'TICKET_COMMENT',
+          label: `${ticket.code}: Catatan Lapangan`,
+          method: 'POST',
+          path: `/tickets/${ticket.id}/comments`,
+          payload,
+          entityType: 'TICKET',
+          entityId: ticket.id,
+        });
+        setCommentBody('');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not post note');
+      }
     } finally {
       setBusy(false);
     }
@@ -468,6 +585,7 @@ export default function TicketDetailPage() {
             { href: '#sec-3-manpower', label: `3. Man Power (${ticket.manpower?.length ?? 0})` },
             { href: '#sec-4-materials', label: `4. List Material (${ticket.materials?.length ?? 0})` },
             { href: '#sec-5-approval', label: '5. Authorization & Approval' },
+            { href: '#sec-6-media', label: `6. Field Media (${ticket._count?.attachments ?? 0})` },
           ].map((sec) => (
             <a
               key={sec.href}
@@ -1075,6 +1193,17 @@ export default function TicketDetailPage() {
                 </div>
               </div>
             </Panel>
+
+            {/* 6. FIELD PHOTOS & DOCUMENTS (Fase D1 Media Pipeline + Offline Outbox) */}
+            <TicketMediaSection
+              ticketId={ticket.id}
+              ticketCode={ticket.code}
+              canUpload={canUpdate}
+              isTerminalLocked={
+                ticket.status === TicketStatus.CLOSED ||
+                ticket.status === TicketStatus.CANCELLED
+              }
+            />
 
             {/* FIELD NOTES / COMMENTS */}
             <Panel className="p-5">

@@ -39,7 +39,7 @@ COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
 COPY apps/api/docker-entrypoint.sh ./apps/api/docker-entrypoint.sh
 
-RUN chmod +x ./apps/api/docker-entrypoint.sh && chown -R node:node /app
+RUN mkdir -p /app/uploads && chmod +x ./apps/api/docker-entrypoint.sh && chown -R node:node /app
 USER node
 
 WORKDIR /app/apps/api
