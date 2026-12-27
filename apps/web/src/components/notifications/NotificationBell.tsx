@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/Button';
 import { GlassModal } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { registerNativeFcmPush } from '@/lib/capacitor-bridge';
 import { useFeedback } from '@/lib/feedback-context';
 import { useI18n } from '@/lib/i18n-context';
 import { createRealtimeSocket } from '@/lib/socket';
@@ -73,6 +74,18 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
       return;
     }
     void loadInbox();
+
+    // Auto-register Android APK FCM device token when running inside Capacitor shell
+    void registerNativeFcmPush(async (deviceToken) => {
+      await apiFetch('/notifications/subscriptions', {
+        method: 'POST',
+        body: JSON.stringify({
+          channel: PushChannel.FCM_ANDROID,
+          deviceToken,
+          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'Capacitor-Android',
+        }),
+      }).catch(() => undefined);
+    });
 
     const socket = createRealtimeSocket();
     if (!socket) return;

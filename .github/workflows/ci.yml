@@ -1,0 +1,100 @@
+name: MineColabs CI/CD Quality Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shared-unit-tests:
+    name: Shared Build & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install shared dependencies
+        run: npm install --workspace=@minecolabs/shared --no-audit --no-fund
+      - name: Build @minecolabs/shared
+        run: npm run build --workspace=@minecolabs/shared
+      - name: Run @minecolabs/shared & core engine unit tests
+        run: node --test packages/shared/test/core-engines.test.mjs
+
+  api-prisma-and-build:
+    name: API Prisma Validate & NestJS Build
+    runs-on: ubuntu-latest
+    needs: shared-unit-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install shared + API dependencies
+        run: npm install --workspace=@minecolabs/shared --workspace=@minecolabs/api --no-audit --no-fund
+      - name: Build @minecolabs/shared
+        run: npm run build --workspace=@minecolabs/shared
+      - name: Validate Prisma schema
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/minecolabs?schema=public
+        run: npx --workspace=@minecolabs/api prisma validate
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/minecolabs?schema=public
+        run: npx --workspace=@minecolabs/api prisma generate
+      - name: Build @minecolabs/api (TypeScript + NestJS)
+        run: npm run build --workspace=@minecolabs/api
+
+  web-typecheck-and-build:
+    name: Web Typecheck, Lint & Next.js Build
+    runs-on: ubuntu-latest
+    needs: shared-unit-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install shared + Web dependencies
+        run: npm install --workspace=@minecolabs/shared --workspace=@minecolabs/web --no-audit --no-fund
+      - name: Build @minecolabs/shared
+        run: npm run build --workspace=@minecolabs/shared
+      - name: TypeScript typecheck (@minecolabs/web)
+        run: npx --workspace=@minecolabs/web tsc --noEmit
+      - name: Next.js production build
+        env:
+          NEXT_PUBLIC_API_URL: https://api.example.com
+          NEXT_PUBLIC_WS_URL: https://api.example.com
+        run: npm run build --workspace=@minecolabs/web
+
+  e2e-smoke:
+    name: Playwright E2E Smoke Check
+    runs-on: ubuntu-latest
+    needs: [api-prisma-and-build, web-typecheck-and-build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install web dependencies
+        run: npm install --workspace=@minecolabs/shared --workspace=@minecolabs/web --no-audit --no-fund
+      - name: Build shared & web
+        env:
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:4000
+          NEXT_PUBLIC_WS_URL: http://127.0.0.1:4000
+        run: |
+          npm run build --workspace=@minecolabs/shared
+          npm run build --workspace=@minecolabs/web
+      - name: Install Playwright Chromium
+        run: npx -y playwright@1.49.1 install --with-deps chromium
+      - name: Run Playwright E2E smoke tests
+        working-directory: apps/web
+        run: npx -y playwright@1.49.1 test --config=playwright.config.ts

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { inflateRawSync } from 'node:zlib';
 import {
   calculatePayrollTotals,
   computeDailyOvertimeBreakdown,
@@ -19,6 +20,7 @@ import {
   buildS3PresignedGetUrl,
   signS3Request,
 } from '../../../apps/api/src/media/s3-sigv4.util.ts';
+import { buildKpiExecutiveWorkbookXlsx } from '../../../apps/api/src/kpi/xlsx-builder.util.ts';
 
 function makeBaseProfile(overrides = {}) {
   return {
@@ -543,4 +545,111 @@ test('Fase E evaluateExpiryAlertTier classifies EXPIRED, H-7, H-30, H-60, and VA
   assert.equal(evaluateExpiryAlertTier(addDays(90), ref).status, 'VALID');
 
   assert.equal(evaluateExpiryAlertTier(null, ref).status, 'NONE');
+});
+
+test('Fase F buildKpiExecutiveWorkbookXlsx generates valid multi-sheet OOXML .xlsx with native chart & formula safety', () => {
+  const sampleKpi = {
+    period: { from: '2026-11-28', to: '2026-12-27', days: 30 },
+    summary: {
+      performanceRatioIndex: 88.4,
+      attendanceRatioPct: 94.5,
+      punctualityRatePct: 91.2,
+      issuedWorkOrders: 42,
+      completedWorkOrders: 38,
+      issuedCompletionPct: 90.5,
+      redoJobsCount: 2,
+      redoJobsIndexPct: 4.8,
+      firstTimeFixRatePct: 95.2,
+      slaOnTimePct: 89.0,
+      avgMttrActiveHours: 3.4,
+      avgHoldWaitHours: 1.2,
+      avgMtbfHours: 148.5,
+      fleetAvailabilityPct: 96.2,
+      wrenchTimeUtilizationPct: 78.5,
+      avgOnCallResponseMin: 18,
+      onCallCalloutsCount: 5,
+      trainingCompliancePct: 92.0,
+      expiringCertsCount: 3,
+      expiredCertsCount: 1,
+    },
+    statusBreakdown: [
+      { status: 'CLOSED', count: 30 },
+      { status: 'APPROVED', count: 8 },
+      { status: 'IN_PROGRESS', count: 4 },
+    ],
+    technicians: [
+      {
+        employeeId: 'emp-1',
+        employeeCode: 'MC-001',
+        fullName: '=HYPERLINK("http://evil")',
+        departmentName: 'Plant Maintenance',
+        positionTitle: 'Senior Mechanic',
+        workPattern: '6:1',
+        attendanceDays: 24,
+        scheduledWorkDays: 25,
+        attendanceRatioPct: 96,
+        punctualityPct: 92,
+        attendedHours: 240,
+        ticketsIssued: 10,
+        ticketsCompleted: 9,
+        completionRatePct: 90,
+        redoJobsCount: 0,
+        redoIndexPct: 0,
+        firstTimeFixRatePct: 100,
+        slaOnTimePct: 90,
+        loggedManHours: 64,
+        wrenchTimeUtilizationPct: 80,
+        trainingCompliancePct: 100,
+        performanceRatioIndex: 93.2,
+      },
+    ],
+    equipment: [
+      {
+        equipmentId: 'eq-1',
+        assetCode: 'HD-785-01',
+        name: 'Komatsu HD785-7 Haul Truck',
+        category: 'HAUL_TRUCK',
+        status: 'RUNNING',
+        totalTickets: 4,
+        breakdownCount: 1,
+        activeRepairHours: 4.5,
+        holdWaitHours: 1.0,
+        mttrHours: 4.5,
+        mtbfHours: 360,
+        availabilityPct: 99.2,
+      },
+    ],
+  };
+
+  const buf = buildKpiExecutiveWorkbookXlsx(sampleKpi);
+  assert.ok(Buffer.isBuffer(buf) && buf.length > 1000);
+  // Valid ZIP PK header
+  assert.equal(buf.readUInt32LE(0), 0x04034b50);
+
+  // Parse all local ZIP entries and inflate them to verify valid OOXML structure
+  const entries = new Map();
+  let pos = 0;
+  while (pos + 30 <= buf.length && buf.readUInt32LE(pos) === 0x04034b50) {
+    const compSize = buf.readUInt32LE(pos + 18);
+    const nameLen = buf.readUInt16LE(pos + 26);
+    const extraLen = buf.readUInt16LE(pos + 28);
+    const name = buf.subarray(pos + 30, pos + 30 + nameLen).toString('utf8');
+    const dataStart = pos + 30 + nameLen + extraLen;
+    const raw = inflateRawSync(buf.subarray(dataStart, dataStart + compSize)).toString('utf8');
+    entries.set(name, raw);
+    pos = dataStart + compSize;
+  }
+
+  assert.equal(entries.size, 13);
+  assert.ok(entries.has('[Content_Types].xml'));
+  assert.ok(entries.has('xl/workbook.xml'));
+  assert.ok(entries.has('xl/charts/chart1.xml'));
+  assert.ok(entries.has('xl/drawings/drawing1.xml'));
+  assert.match(entries.get('xl/workbook.xml'), /Executive Summary/);
+  assert.match(entries.get('xl/workbook.xml'), /Technician Scorecard/);
+  assert.match(entries.get('xl/workbook.xml'), /Equipment Reliability/);
+  assert.match(entries.get('xl/workbook.xml'), /WO Status Breakdown/);
+  assert.match(entries.get('xl/charts/chart1.xml'), /Executive Summary'!\$B\$4:\$B\$11/);
+  // Verify formula injection neutralized with leading apostrophe in Sheet 2
+  assert.match(entries.get('xl/worksheets/sheet2.xml'), /&apos;=HYPERLINK/);
 });

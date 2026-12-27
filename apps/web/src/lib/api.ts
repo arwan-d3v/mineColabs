@@ -166,3 +166,35 @@ export async function apiFetch<T>(
 
   return res.json() as Promise<T>;
 }
+
+export async function apiFetchBlob(
+  path: string,
+  options: RequestInit = {},
+  retryOnAuth = true,
+): Promise<Blob> {
+  const token = getAccessToken();
+  const headers = new Headers(options.headers);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const res = await fetch(`${API_BASE}/api${path}`, {
+    ...options,
+    headers,
+  });
+
+  if (res.status === 401 && retryOnAuth) {
+    const refreshed = await tryRefreshTokens();
+    if (refreshed) {
+      return apiFetchBlob(path, options, false);
+    }
+  }
+
+  if (!res.ok) {
+    throw new ApiError(`Export request failed (${res.status})`, {
+      status: res.status,
+    });
+  }
+
+  return res.blob();
+}

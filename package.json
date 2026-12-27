@@ -5,7 +5,8 @@
   "description": "MineColabs — Operational collaboration, ticketing, and live dashboard platform",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/api",
+    "apps/web"
   ],
   "scripts": {
     "dev:api": "npm run start:dev --workspace=@minecolabs/api",

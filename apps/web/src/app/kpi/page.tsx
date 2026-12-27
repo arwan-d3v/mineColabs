@@ -9,6 +9,7 @@ import {
   Clock,
   Cpu,
   Download,
+  FileSpreadsheet,
   Gauge,
   Printer,
   RotateCcw,
@@ -28,7 +29,7 @@ import { EquipmentStatusBadge } from '@/components/operational/StatusBadges';
 import { Button } from '@/components/ui/Button';
 import { SelectInput } from '@/components/ui/FormControls';
 import { ClayCard, Panel } from '@/components/ui/Surface';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, apiFetchBlob } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useDevice } from '@/lib/device-context';
 import { useFeedback } from '@/lib/feedback-context';
@@ -197,6 +198,47 @@ export default function KpiDashboardPage() {
     });
   };
 
+  const handleExportXlsx = async () => {
+    if (!kpi) return;
+    try {
+      const qs = new URLSearchParams({ days });
+      if (departmentId) qs.set('departmentId', departmentId);
+      const blob = await runWithProgress(
+        t('Menyusun workbook Excel (.xlsx) ber-chart…', 'Building multi-sheet Excel (.xlsx) workbook…'),
+        async (setStep) => {
+          setStep(50);
+          return apiFetchBlob(`/kpi/export/xlsx?${qs.toString()}`);
+        },
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `MineColabs-Executive-KPI-${days}d-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast({
+        tone: 'success',
+        title: t('Excel (.xlsx) Berhasil Diunduh', 'Excel (.xlsx) Exported'),
+        description: t(
+          'Berisi 4 sheet (Executive Summary + Chart, Technician Scorecard, Equipment Reliability, WO Breakdown).',
+          'Includes 4 sheets (Executive Summary + Chart, Technician Scorecard, Equipment Reliability, WO Breakdown).',
+        ),
+      });
+    } catch (err) {
+      toast({
+        tone: 'danger',
+        title: t('Gagal Ekspor Excel', 'Excel Export Failed'),
+        description: err instanceof Error ? err.message : 'Export failed',
+      });
+    }
+  };
+
+  const handleOpenExecutivePrint = () => {
+    const qs = new URLSearchParams({ days });
+    if (departmentId) qs.set('departmentId', departmentId);
+    window.open(`/kpi/print?${qs.toString()}`, '_blank', 'noopener,noreferrer');
+  };
+
   if (isLoading || !user || !canReadKpi) return null;
 
   const s = kpi?.summary;
@@ -270,14 +312,25 @@ export default function KpiDashboardPage() {
           </Button>
 
           <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleExportXlsx}
+            disabled={!kpi}
+            className={isMobileLayout ? 'w-full' : ''}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-status-success" aria-hidden="true" />
+            <span>{t('Excel (.xlsx)', 'Excel (.xlsx)')}</span>
+          </Button>
+
+          <Button
             variant="primary"
             size="sm"
-            onClick={() => window.print()}
+            onClick={handleOpenExecutivePrint}
             disabled={!kpi}
             className={isMobileLayout ? 'w-full' : ''}
           >
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t('Cetak Laporan', 'Print Report')}</span>
+            <span>{t('PDF Eksekutif & Chart', 'Executive PDF & Charts')}</span>
           </Button>
         </div>
       </div>
