@@ -1830,6 +1830,66 @@ async function main() {
     });
   }
 
+  // Seed Sample Fleet Vehicles (Sarana Operasional Tambang)
+  const fleetSeeds = [
+    {
+      hullNumber: 'LV-001',
+      plateNumber: 'KT 8101 MC',
+      vehicleType: 'LIGHT_VEHICLE',
+      brand: 'Toyota',
+      model: 'Hilux 4x4 DC',
+      year: 2024,
+      odometerKm: 32400,
+      hourMeter: 980,
+      stnkExpiresAt: new Date(Date.now() + 180 * 86_400_000),
+      kirExpiresAt: new Date(Date.now() + 25 * 86_400_000),
+      insuranceExpiresAt: new Date(Date.now() + 210 * 86_400_000),
+      commissioningExpiresAt: new Date(Date.now() + 120 * 86_400_000),
+      siteId: siteMain.id,
+      departmentId: deptFleet.id,
+    },
+    {
+      hullNumber: 'LV-002',
+      plateNumber: 'KT 8102 MC',
+      vehicleType: 'LIGHT_VEHICLE',
+      brand: 'Mitsubishi',
+      model: 'Triton 4x4 HDX',
+      year: 2023,
+      odometerKm: 58900,
+      hourMeter: 1740,
+      stnkExpiresAt: new Date(Date.now() + 90 * 86_400_000),
+      kirExpiresAt: new Date(Date.now() + 5 * 86_400_000),
+      insuranceExpiresAt: new Date(Date.now() + 140 * 86_400_000),
+      commissioningExpiresAt: new Date(Date.now() + 45 * 86_400_000),
+      siteId: siteNorth.id,
+      departmentId: deptPlant.id,
+    },
+    {
+      hullNumber: 'BUS-01',
+      plateNumber: 'KT 7001 MC',
+      vehicleType: 'MANHAUL_BUS',
+      brand: 'Mitsubishi Fuso',
+      model: 'Canter Manhaul 4WD',
+      year: 2024,
+      odometerKm: 41200,
+      hourMeter: 1520,
+      stnkExpiresAt: new Date(Date.now() + 240 * 86_400_000),
+      kirExpiresAt: new Date(Date.now() + 110 * 86_400_000),
+      insuranceExpiresAt: new Date(Date.now() + 200 * 86_400_000),
+      commissioningExpiresAt: new Date(Date.now() + 160 * 86_400_000),
+      siteId: siteMain.id,
+      departmentId: deptFleet.id,
+    },
+  ];
+
+  for (const fv of fleetSeeds) {
+    await prisma.vehicle.upsert({
+      where: { hullNumber: fv.hullNumber },
+      update: {},
+      create: fv,
+    });
+  }
+
   console.log('Seeded MineColabs RBAC (6+1), Organization, Employees, Masters & Work Orders:', {
     roles: ROLE_DEFS.length,
     permissions: PERMISSION_DEFS.length,

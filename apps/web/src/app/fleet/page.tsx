@@ -16,9 +16,11 @@ import {
   ShieldAlert,
   ShieldCheck,
   Truck,
+  Upload,
   Wrench,
 } from 'lucide-react';
 import {
+  BatchImportTarget,
   DepartmentDto,
   EmployeeDto,
   evaluateExpiryAlertTier,
@@ -38,6 +40,7 @@ import {
   VehicleDto,
   VehicleStatus,
 } from '@minecolabs/shared';
+import { BatchImportModal } from '@/components/imports/BatchImportModal';
 import { AppShell } from '@/components/navigation/AppShell';
 import { StatCard } from '@/components/data/StatCard';
 import { Button } from '@/components/ui/Button';
@@ -164,6 +167,7 @@ export default function FleetPage() {
 
   // Create Vehicle Modal
   const [showVehicleModal, setShowVehicleModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [vHull, setVHull] = useState('');
   const [vPlate, setVPlate] = useState('');
   const [vType, setVType] = useState('LIGHT_VEHICLE');
@@ -662,14 +666,24 @@ export default function FleetPage() {
             <span>{t('Isi P2H Sekarang', 'Start P2H Check')}</span>
           </Button>
           {canManageFleet && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowVehicleModal(true)}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>{t('Tambah Sarana', 'Add Vehicle')}</span>
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowImportModal(true)}
+              >
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                <span>{t('Batch Import CSV', 'Batch Import CSV')}</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowVehicleModal(true)}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{t('Tambah Sarana', 'Add Vehicle')}</span>
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -1632,6 +1646,12 @@ export default function FleetPage() {
           </div>
         </form>
       </GlassModal>
+      <BatchImportModal
+        open={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        target={BatchImportTarget.VEHICLES}
+        onImported={loadAll}
+      />
     </AppShell>
   );
 }

@@ -783,3 +783,177 @@ export function evaluateExpiryAlertTier(
   }
   return { status: 'VALID', daysRemaining, alertTier: null };
 }
+
+// --- Pure Batch Import CSV Parser, Header Normalizer & Date Parser ---
+
+export interface ParsedTabularResult {
+  delimiter: ',' | ';' | '\t';
+  headers: string[];
+  rows: Array<{ rowNumber: number; values: Record<string, string> }>;
+}
+
+/**
+ * Auto-detect delimiter (comma, semicolon for Indonesian Excel locale, or tab for clipboard paste)
+ * from the first non-empty line outside quotes.
+ */
+export function detectCsvDelimiter(text: string): ',' | ';' | '\t' {
+  const clean = text.replace(/^\uFEFF/, '');
+  const firstLine =
+    clean
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.length > 0) || '';
+
+  let commas = 0;
+  let semis = 0;
+  let tabs = 0;
+  let inQuotes = false;
+  for (let i = 0; i < firstLine.length; i++) {
+    const ch = firstLine[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (!inQuotes) {
+      if (ch === ',') commas++;
+      else if (ch === ';') semis++;
+      else if (ch === '\t') tabs++;
+    }
+  }
+  if (tabs >= commas && tabs >= semis && tabs > 0) return '\t';
+  if (semis > commas) return ';';
+  return ',';
+}
+
+/**
+ * RFC 4180-compatible delimited text parser supporting UTF-8 BOM, quoted multiline values,
+ * escaped quotes (""), and comma / semicolon / tab delimiters.
+ */
+export function parseDelimitedText(
+  rawText: string,
+  delimiterOverride?: ',' | ';' | '\t',
+): ParsedTabularResult {
+  const text = String(rawText || '').replace(/^\uFEFF/, '');
+  const delimiter = delimiterOverride ?? detectCsvDelimiter(text);
+
+  const matrix: string[][] = [];
+  let currentRow: string[] = [];
+  let currentCell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          currentCell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        currentCell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      currentRow.push(currentCell.trim());
+      currentCell = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i += 1;
+      currentRow.push(currentCell.trim());
+      matrix.push(currentRow);
+      currentRow = [];
+      currentCell = '';
+    } else if (ch === '\n') {
+      currentRow.push(currentCell.trim());
+      matrix.push(currentRow);
+      currentRow = [];
+      currentCell = '';
+    } else {
+      currentCell += ch;
+    }
+  }
+
+  if (currentCell.length > 0 || currentRow.length > 0) {
+    currentRow.push(currentCell.trim());
+    matrix.push(currentRow);
+  }
+
+  // Drop completely empty trailing/blank lines while preserving original 1-based line numbers
+  const nonEmpty: Array<{ line: number; cells: string[] }> = [];
+  for (let idx = 0; idx < matrix.length; idx++) {
+    const cells = matrix[idx];
+    if (cells.some((c) => c.length > 0)) {
+      nonEmpty.push({ line: idx + 1, cells });
+    }
+  }
+
+  if (nonEmpty.length === 0) {
+    return { delimiter, headers: [], rows: [] };
+  }
+
+  const headers = nonEmpty[0].cells.map((h) => h.trim());
+  const rows: Array<{ rowNumber: number; values: Record<string, string> }> = [];
+
+  for (let i = 1; i < nonEmpty.length; i++) {
+    const { line, cells } = nonEmpty[i];
+    const values: Record<string, string> = {};
+    for (let c = 0; c < headers.length; c++) {
+      const header = headers[c];
+      if (!header) continue;
+      values[header] = (cells[c] ?? '').trim();
+    }
+    rows.push({ rowNumber: line, values });
+  }
+
+  return { delimiter, headers, rows };
+}
+
+/**
+ * Normalize a CSV header string into a canonical alphanumeric lowercase key for alias matching.
+ */
+export function normalizeImportHeaderKey(header: string): string {
+  return String(header || '')
+    .replace(/^\uFEFF/, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Parse flexible spreadsheet date strings: YYYY-MM-DD, DD/MM/YYYY, or DD-MM-YYYY.
+ * Returns normalized YYYY-MM-DD ISO date string or null if invalid.
+ */
+export function parseFlexibleImportDate(raw: string | null | undefined): string | null {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+
+  let y: number;
+  let m: number;
+  let d: number;
+
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(s);
+  const dmyMatch = /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/.exec(s);
+
+  if (isoMatch) {
+    y = Number.parseInt(isoMatch[1], 10);
+    m = Number.parseInt(isoMatch[2], 10);
+    d = Number.parseInt(isoMatch[3], 10);
+  } else if (dmyMatch) {
+    d = Number.parseInt(dmyMatch[1], 10);
+    m = Number.parseInt(dmyMatch[2], 10);
+    y = Number.parseInt(dmyMatch[3], 10);
+  } else {
+    return null;
+  }
+
+  if (y < 1950 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}

@@ -6,6 +6,7 @@ import {
   computeDailyOvertimeBreakdown,
   computeSyncBackoffMs,
   computeWeightedCompositeIndex,
+  detectCsvDelimiter,
   detectMediaMagicBytes,
   escapeCsvCell,
   evaluateExpiryAlertTier,
@@ -14,6 +15,9 @@ import {
   getPph21TerCategory,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
+  normalizeImportHeaderKey,
+  parseDelimitedText,
+  parseFlexibleImportDate,
   sanitizeMediaFilename,
 } from '../src/engines.ts';
 import {
@@ -652,4 +656,38 @@ test('Fase F buildKpiExecutiveWorkbookXlsx generates valid multi-sheet OOXML .xl
   assert.match(entries.get('xl/charts/chart1.xml'), /Executive Summary'!\$B\$4:\$B\$11/);
   // Verify formula injection neutralized with leading apostrophe in Sheet 2
   assert.match(entries.get('xl/worksheets/sheet2.xml'), /&apos;=HYPERLINK/);
+});
+
+test('Batch Import parseDelimitedText handles UTF-8 BOM, comma, Indonesian Excel semicolon, tab paste & quotes', () => {
+  // Indonesian Excel semicolon CSV with BOM & quoted comma/quotes
+  const semiCsv = '\uFEFFhullNumber;brand;model\r\nLV-014;Toyota;"Hilux ""4x4"", DC"\r\n\r\nBUS-03;Fuso;Canter\r\n';
+  assert.equal(detectCsvDelimiter(semiCsv), ';');
+  const p1 = parseDelimitedText(semiCsv);
+  assert.equal(p1.delimiter, ';');
+  assert.deepEqual(p1.headers, ['hullNumber', 'brand', 'model']);
+  assert.equal(p1.rows.length, 2);
+  assert.equal(p1.rows[0].rowNumber, 2);
+  assert.equal(p1.rows[0].values.model, 'Hilux "4x4", DC');
+  assert.equal(p1.rows[1].rowNumber, 4);
+  assert.equal(p1.rows[1].values.hullNumber, 'BUS-03');
+
+  // Direct Excel/Sheets clipboard Tab paste
+  const tabPaste = 'NIK\tNama Lengkap\tKode Dept\nMC-301\tAgus Salim\tPLANT-MNT';
+  assert.equal(detectCsvDelimiter(tabPaste), '\t');
+  const p2 = parseDelimitedText(tabPaste);
+  assert.equal(p2.rows.length, 1);
+  assert.equal(p2.rows[0].values['Nama Lengkap'], 'Agus Salim');
+
+  // Header normalization
+  assert.equal(normalizeImportHeaderKey('\uFEFF No. Lambung '), 'nolambung');
+  assert.equal(normalizeImportHeaderKey('employee_code'), 'employeecode');
+});
+
+test('Batch Import parseFlexibleImportDate parses ISO, DD/MM/YYYY, DD-MM-YYYY and rejects invalid calendar dates', () => {
+  assert.equal(parseFlexibleImportDate('2026-12-27'), '2026-12-27');
+  assert.equal(parseFlexibleImportDate('27/12/2026'), '2026-12-27');
+  assert.equal(parseFlexibleImportDate('5-3-2027'), '2027-03-05');
+  assert.equal(parseFlexibleImportDate('31/02/2026'), null); // Feb 31 invalid
+  assert.equal(parseFlexibleImportDate('not-a-date'), null);
+  assert.equal(parseFlexibleImportDate(''), null);
 });

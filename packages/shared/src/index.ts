@@ -189,6 +189,7 @@ export enum AuditAction {
   VEHICLE_GROUNDED = 'VEHICLE_GROUNDED',
   VEHICLE_RESTORED = 'VEHICLE_RESTORED',
   DEFECT_REPORTED = 'DEFECT_REPORTED',
+  BATCH_IMPORT_EXECUTED = 'BATCH_IMPORT_EXECUTED',
 }
 
 export enum MediaCategory {
@@ -1627,6 +1628,320 @@ export interface NotificationInboxDto {
   activeSubscriptionsCount: number;
 }
 
+// =============================================================================
+// Unified Batch Import (CSV / Spreadsheet Paste) — Employees, Fleet & Masters
+// =============================================================================
+
+export enum BatchImportTarget {
+  EMPLOYEES = 'EMPLOYEES',
+  VEHICLES = 'VEHICLES',
+  EQUIPMENT = 'EQUIPMENT',
+  MATERIALS = 'MATERIALS',
+  CATEGORIES = 'CATEGORIES',
+  TRAINING_RECORDS = 'TRAINING_RECORDS',
+}
+
+export type BatchImportMode = 'UPSERT' | 'SKIP_EXISTING';
+
+export type BatchImportRowAction = 'CREATE' | 'UPDATE' | 'SKIP' | 'ERROR';
+
+export interface BatchImportColumnSpec {
+  key: string;
+  label: string;
+  required?: boolean;
+  aliases?: string[];
+  example: string;
+  hint?: string;
+}
+
+export interface BatchImportTargetSpec {
+  target: BatchImportTarget;
+  title: string;
+  description: string;
+  filename: string;
+  uniqueKeyLabel: string;
+  columns: BatchImportColumnSpec[];
+  sampleRows: Array<Record<string, string>>;
+}
+
+export interface BatchImportRowResultDto {
+  rowNumber: number;
+  keyValue: string;
+  displayLabel: string;
+  action: BatchImportRowAction;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface BatchImportResultDto {
+  target: BatchImportTarget;
+  mode: BatchImportMode;
+  dryRun: boolean;
+  committed: boolean;
+  summary: {
+    totalRows: number;
+    createCount: number;
+    updateCount: number;
+    skipCount: number;
+    errorCount: number;
+  };
+  rows: BatchImportRowResultDto[];
+}
+
+export const BATCH_IMPORT_SPECS: Record<BatchImportTarget, BatchImportTargetSpec> = {
+  [BatchImportTarget.EMPLOYEES]: {
+    target: BatchImportTarget.EMPLOYEES,
+    title: 'Batch Import Karyawan (Employees)',
+    description:
+      'Impor massal data karyawan beserta pemetaan Site, Departemen, Section, Jabatan, dan Atasan (Supervisor) berdasarkan kode.',
+    filename: 'minecolabs-template-employees.csv',
+    uniqueKeyLabel: 'employeeCode (NIK)',
+    columns: [
+      { key: 'employeeCode', label: 'NIK / Employee Code', required: true, aliases: ['nik', 'code', 'empcode', 'kodekaryawan'], example: 'MC-101' },
+      { key: 'fullName', label: 'Nama Lengkap', required: true, aliases: ['nama', 'name', 'namalengkap'], example: 'Budi Santoso' },
+      { key: 'nickname', label: 'Panggilan', aliases: ['panggilan'], example: 'Budi' },
+      { key: 'email', label: 'Email', aliases: ['mail'], example: 'budi.santoso@minecolabs.local' },
+      { key: 'phone', label: 'No. HP', aliases: ['hp', 'nohp', 'telepon', 'whatsapp'], example: '081234567890' },
+      { key: 'employmentType', label: 'Tipe Kerja', aliases: ['tipe', 'type'], example: 'PERMANENT', hint: 'PERMANENT | CONTRACT | VENDOR | INTERN' },
+      { key: 'employmentStatus', label: 'Status Kerja', aliases: ['status'], example: 'ACTIVE', hint: 'ACTIVE | ON_LEAVE | SUSPENDED | RESIGNED' },
+      { key: 'hireDate', label: 'Tanggal Masuk', aliases: ['tglmasuk', 'joindate'], example: '2024-03-15', hint: 'YYYY-MM-DD / DD/MM/YYYY' },
+      { key: 'siteCode', label: 'Kode Site', aliases: ['site'], example: 'SITE-MAIN' },
+      { key: 'departmentCode', label: 'Kode Dept', aliases: ['dept', 'department', 'kodedept'], example: 'PLANT-MNT' },
+      { key: 'sectionCode', label: 'Kode Section', aliases: ['section', 'crew'], example: '' },
+      { key: 'positionCode', label: 'Kode Jabatan', aliases: ['position', 'jabatan'], example: '' },
+      { key: 'supervisorCode', label: 'NIK Atasan', aliases: ['supervisor', 'atasan', 'nikatasan'], example: '' },
+      { key: 'workPatternLabel', label: 'Pola Kerja', aliases: ['pattern', 'polakerja'], example: '6:1' },
+      { key: 'defaultShiftLabel', label: 'Shift Default', aliases: ['shift'], example: 'SHIFT_PAGI' },
+      { key: 'isOnCallEligible', label: 'On-Call (true/false)', aliases: ['oncall'], example: 'true' },
+    ],
+    sampleRows: [
+      {
+        employeeCode: 'MC-201',
+        fullName: 'Budi Santoso',
+        nickname: 'Budi',
+        email: 'budi.santoso@minecolabs.local',
+        phone: '081234567801',
+        employmentType: 'PERMANENT',
+        employmentStatus: 'ACTIVE',
+        hireDate: '2024-03-15',
+        siteCode: 'SITE-MAIN',
+        departmentCode: 'PLANT-MNT',
+        sectionCode: '',
+        positionCode: '',
+        supervisorCode: '',
+        workPatternLabel: '6:1',
+        defaultShiftLabel: 'SHIFT_PAGI',
+        isOnCallEligible: 'true',
+      },
+      {
+        employeeCode: 'MC-202',
+        fullName: 'Randi Pratama',
+        nickname: 'Randi',
+        email: 'randi.pratama@minecolabs.local',
+        phone: '081234567802',
+        employmentType: 'CONTRACT',
+        employmentStatus: 'ACTIVE',
+        hireDate: '2025-01-10',
+        siteCode: 'SITE-MAIN',
+        departmentCode: 'FLEET-OPS',
+        sectionCode: '',
+        positionCode: '',
+        supervisorCode: 'MC-201',
+        workPatternLabel: '6:1',
+        defaultShiftLabel: 'SHIFT_PAGI',
+        isOnCallEligible: 'false',
+      },
+    ],
+  },
+  [BatchImportTarget.VEHICLES]: {
+    target: BatchImportTarget.VEHICLES,
+    title: 'Batch Import Sarana / Fleet (Vehicles)',
+    description:
+      'Impor massal unit sarana (LV 4WD, Bus Manhaul, Fuel/Water Truck) lengkap dengan nomor lambung, KM/HM, dan masa berlaku STNK/KIR/Asuransi/Commissioning.',
+    filename: 'minecolabs-template-vehicles.csv',
+    uniqueKeyLabel: 'hullNumber (No. Lambung)',
+    columns: [
+      { key: 'hullNumber', label: 'No. Lambung', required: true, aliases: ['nolambung', 'hull', 'unitcode', 'kodeunit'], example: 'LV-014' },
+      { key: 'plateNumber', label: 'No. Polisi', aliases: ['nopol', 'plate', 'plat'], example: 'KT 8821 MC' },
+      { key: 'vehicleType', label: 'Tipe Sarana', aliases: ['type', 'tipe'], example: 'LIGHT_VEHICLE', hint: 'LIGHT_VEHICLE | MANHAUL_BUS | FUEL_TRUCK | WATER_TRUCK | CRANE_TRUCK | AMBULANCE' },
+      { key: 'brand', label: 'Merek / Brand', aliases: ['merek'], example: 'Toyota' },
+      { key: 'model', label: 'Model', aliases: ['tipeunit'], example: 'Hilux 4x4 DC' },
+      { key: 'year', label: 'Tahun', aliases: ['tahun'], example: '2024' },
+      { key: 'odometerKm', label: 'Odometer (KM)', aliases: ['km', 'odometer'], example: '42500' },
+      { key: 'hourMeter', label: 'Hour Meter (HM)', aliases: ['hm'], example: '1280.5' },
+      { key: 'stnkExpiresAt', label: 'Exp. STNK', aliases: ['stnk', 'expstnk'], example: '2027-06-30' },
+      { key: 'kirExpiresAt', label: 'Exp. KIR', aliases: ['kir', 'expkir'], example: '2027-03-15' },
+      { key: 'insuranceExpiresAt', label: 'Exp. Asuransi', aliases: ['asuransi', 'insurance'], example: '2027-08-01' },
+      { key: 'commissioningExpiresAt', label: 'Exp. Commissioning', aliases: ['commissioning', 'comm'], example: '2027-04-20' },
+      { key: 'siteCode', label: 'Kode Site', aliases: ['site'], example: 'SITE-MAIN' },
+      { key: 'departmentCode', label: 'Kode Dept', aliases: ['dept', 'department'], example: 'FLEET-OPS' },
+    ],
+    sampleRows: [
+      {
+        hullNumber: 'LV-014',
+        plateNumber: 'KT 8821 MC',
+        vehicleType: 'LIGHT_VEHICLE',
+        brand: 'Toyota',
+        model: 'Hilux 4x4 DC',
+        year: '2024',
+        odometerKm: '42500',
+        hourMeter: '1280',
+        stnkExpiresAt: '2027-06-30',
+        kirExpiresAt: '2027-03-15',
+        insuranceExpiresAt: '2027-08-01',
+        commissioningExpiresAt: '2027-04-20',
+        siteCode: 'SITE-MAIN',
+        departmentCode: 'FLEET-OPS',
+      },
+      {
+        hullNumber: 'BUS-03',
+        plateNumber: 'KT 7104 MC',
+        vehicleType: 'MANHAUL_BUS',
+        brand: 'Mitsubishi Fuso',
+        model: 'Canter Manhaul 4WD',
+        year: '2023',
+        odometerKm: '68900',
+        hourMeter: '2450',
+        stnkExpiresAt: '2027-09-10',
+        kirExpiresAt: '2027-02-28',
+        insuranceExpiresAt: '2027-09-10',
+        commissioningExpiresAt: '2027-05-01',
+        siteCode: 'SITE-MAIN',
+        departmentCode: 'FLEET-OPS',
+      },
+    ],
+  },
+  [BatchImportTarget.EQUIPMENT]: {
+    target: BatchImportTarget.EQUIPMENT,
+    title: 'Batch Import Unit Alat Berat & Aset (Equipment)',
+    description:
+      'Impor massal unit alat berat, pompa, genset, dan crusher lengkap dengan Asset Code, Serial Number unik, kategori, dan status operasional.',
+    filename: 'minecolabs-template-equipment.csv',
+    uniqueKeyLabel: 'assetCode (Kode Aset)',
+    columns: [
+      { key: 'assetCode', label: 'Kode Aset / Unit', required: true, aliases: ['code', 'kodeaset', 'unit', 'kodeunit'], example: 'EX-200-05' },
+      { key: 'name', label: 'Nama Unit / Aset', required: true, aliases: ['nama', 'namaunit', 'equipmentname'], example: 'Komatsu PC200-8 Excavator #05' },
+      { key: 'category', label: 'Kategori', required: true, aliases: ['kategori', 'type'], example: 'EXCAVATOR', hint: 'EXCAVATOR | HAUL_TRUCK | DOZER | CRUSHER | PUMP | GENSET' },
+      { key: 'model', label: 'Model', aliases: ['tipe'], example: 'PC200-8MO' },
+      { key: 'serialNumber', label: 'Serial Number (Unik)', aliases: ['sn', 'serial'], example: 'KMTPC200805991' },
+      { key: 'status', label: 'Status Unit', aliases: ['equipmentstatus'], example: 'RUNNING', hint: 'RUNNING | BREAKDOWN | MAINTENANCE | STANDBY | DECOMMISSIONED' },
+      { key: 'siteCode', label: 'Kode Site', aliases: ['site'], example: 'SITE-MAIN' },
+      { key: 'departmentCode', label: 'Kode Dept', aliases: ['dept', 'department'], example: 'PLANT-MNT' },
+    ],
+    sampleRows: [
+      {
+        assetCode: 'EX-200-05',
+        name: 'Komatsu PC200-8 Excavator #05',
+        category: 'EXCAVATOR',
+        model: 'PC200-8MO',
+        serialNumber: 'KMTPC200805991',
+        status: 'RUNNING',
+        siteCode: 'SITE-MAIN',
+        departmentCode: 'PLANT-MNT',
+      },
+      {
+        assetCode: 'HD-785-04',
+        name: 'Komatsu HD785-7 Haul Truck #04',
+        category: 'HAUL_TRUCK',
+        model: 'HD785-7',
+        serialNumber: 'KMTHD785704221',
+        status: 'RUNNING',
+        siteCode: 'SITE-MAIN',
+        departmentCode: 'PLANT-MNT',
+      },
+    ],
+  },
+  [BatchImportTarget.MATERIALS]: {
+    target: BatchImportTarget.MATERIALS,
+    title: 'Batch Import Katalog Material & Sparepart',
+    description:
+      'Impor massal katalog sparepart & consumables (filter, oli, seal, bearing) berdasarkan Part Number unik.',
+    filename: 'minecolabs-template-materials.csv',
+    uniqueKeyLabel: 'partNumber',
+    columns: [
+      { key: 'partNumber', label: 'Part Number', required: true, aliases: ['partno', 'kodepart', 'sku', 'code'], example: '600-211-1340' },
+      { key: 'name', label: 'Nama Material', required: true, aliases: ['nama', 'description', 'deskripsi'], example: 'Engine Oil Filter Komatsu' },
+      { key: 'specification', label: 'Spesifikasi', aliases: ['spec', 'spesifikasi'], example: 'OEM Genuine Spin-On' },
+      { key: 'unit', label: 'Satuan', aliases: ['uom', 'satuan'], example: 'pcs' },
+      { key: 'category', label: 'Kategori', aliases: ['kategori'], example: 'FILTERS' },
+    ],
+    sampleRows: [
+      {
+        partNumber: '600-211-1340',
+        name: 'Engine Oil Filter Komatsu',
+        specification: 'OEM Genuine Spin-On',
+        unit: 'pcs',
+        category: 'FILTERS',
+      },
+      {
+        partNumber: 'HYD-OIL-AW68',
+        name: 'Hydraulic Oil ISO VG 68',
+        specification: 'Drum / Liter Bulk',
+        unit: 'liter',
+        category: 'LUBRICANTS',
+      },
+    ],
+  },
+  [BatchImportTarget.CATEGORIES]: {
+    target: BatchImportTarget.CATEGORIES,
+    title: 'Batch Import Kategori Work Order & SLA',
+    description:
+      'Impor massal kategori pekerjaan/kerusakan (Failure Mode) beserta Work Type dan target SLA default (jam).',
+    filename: 'minecolabs-template-categories.csv',
+    uniqueKeyLabel: 'code (Kode Kategori)',
+    columns: [
+      { key: 'code', label: 'Kode Kategori', required: true, aliases: ['kode', 'categorycode'], example: 'HYD-LEAK' },
+      { key: 'name', label: 'Nama Kategori', required: true, aliases: ['nama', 'label'], example: 'Hydraulic Hose & Seal Leak' },
+      { key: 'workType', label: 'Tipe Pekerjaan', aliases: ['type', 'tipe'], example: 'BREAKDOWN', hint: 'BREAKDOWN | CORRECTIVE | PREVENTIVE | SAFETY | GENERAL' },
+      { key: 'defaultSlaHours', label: 'SLA Default (Jam)', aliases: ['sla', 'slahours'], example: '6' },
+    ],
+    sampleRows: [
+      {
+        code: 'HYD-LEAK',
+        name: 'Hydraulic Hose & Seal Leak',
+        workType: 'BREAKDOWN',
+        defaultSlaHours: '6',
+      },
+      {
+        code: 'PM-250H',
+        name: 'Preventive Maintenance Service 250 HM',
+        workType: 'PREVENTIVE',
+        defaultSlaHours: '24',
+      },
+    ],
+  },
+  [BatchImportTarget.TRAINING_RECORDS]: {
+    target: BatchImportTarget.TRAINING_RECORDS,
+    title: 'Batch Import Sertifikat Training / KIMPER / SIMPER',
+    description:
+      'Impor massal riwayat sertifikasi karyawan (termasuk HSE-KIMPER / HSE-SIMPER) berdasarkan NIK dan Kode Training.',
+    filename: 'minecolabs-template-training-records.csv',
+    uniqueKeyLabel: 'employeeCode + trainingCode + completedAt',
+    columns: [
+      { key: 'employeeCode', label: 'NIK Karyawan', required: true, aliases: ['nik', 'empcode'], example: 'MC-201' },
+      { key: 'trainingCode', label: 'Kode Training', required: true, aliases: ['training', 'kodetraining', 'certcode'], example: 'HSE-KIMPER' },
+      { key: 'completedAt', label: 'Tanggal Lulus', required: true, aliases: ['date', 'tgllulus', 'issueddate'], example: '2026-06-01' },
+      { key: 'expiresAt', label: 'Tanggal Berakhir', aliases: ['expiry', 'expdate', 'tglberakhir'], example: '2027-06-01', hint: 'Kosongkan untuk auto-hitung dari masa berlaku katalog' },
+      { key: 'certificateNo', label: 'No. Sertifikat', aliases: ['certno', 'nosertifikat'], example: 'KMP-2026-0881' },
+      { key: 'provider', label: 'Lembaga / Provider', aliases: ['penyelenggara'], example: 'HSE MineColabs' },
+      { key: 'score', label: 'Nilai (0-100)', aliases: ['nilai'], example: '92' },
+      { key: 'notes', label: 'Catatan', aliases: ['catatan'], example: 'Lulus uji praktik tambang' },
+    ],
+    sampleRows: [
+      {
+        employeeCode: 'MC-201',
+        trainingCode: 'HSE-KIMPER',
+        completedAt: '2026-06-01',
+        expiresAt: '2027-06-01',
+        certificateNo: 'KMP-2026-0881',
+        provider: 'HSE MineColabs',
+        score: '92',
+        notes: 'Valid area Pit & Hauling',
+      },
+    ],
+  },
+};
+
 export type OfflineOutboxStatus = 'PENDING' | 'SYNCING' | 'CONFLICT' | 'FAILED';
 
 export interface SyncBootstrapDto {
@@ -1647,6 +1962,7 @@ export {
   computeDailyOvertimeBreakdown,
   computeSyncBackoffMs,
   computeWeightedCompositeIndex,
+  detectCsvDelimiter,
   detectMediaMagicBytes,
   escapeCsvCell,
   evaluateExpiryAlertTier,
@@ -1656,12 +1972,16 @@ export {
   getPph21TerCategory,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
+  normalizeImportHeaderKey,
+  parseDelimitedText,
+  parseFlexibleImportDate,
   sanitizeMediaFilename,
 } from './engines';
 export type {
   DetectedMediaFile,
   ExpiryAlertTier,
   ExpiryEvaluation,
+  ParsedTabularResult,
   PrestartAnswerResultInput,
   PrestartInterlockEvaluation,
   PrestartSeverityInput,

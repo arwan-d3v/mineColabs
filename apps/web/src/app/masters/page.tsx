@@ -2,8 +2,9 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Cpu, Package, Plus, Tags } from 'lucide-react';
+import { Cpu, Package, Plus, Tags, Upload } from 'lucide-react';
 import {
+  BatchImportTarget,
   DepartmentDto,
   EquipmentDto,
   EquipmentStatus,
@@ -13,6 +14,7 @@ import {
   TicketCategoryDto,
   WorkType,
 } from '@minecolabs/shared';
+import { BatchImportModal } from '@/components/imports/BatchImportModal';
 import { AppShell } from '@/components/navigation/AppShell';
 import {
   EquipmentStatusBadge,
@@ -34,6 +36,7 @@ export default function OperationalMastersPage() {
   const canWrite = hasPermission(PERMISSIONS.MASTER_WRITE);
 
   const [tab, setTab] = useState<MasterTab>('equipment');
+  const [showImportModal, setShowImportModal] = useState(false);
   const [equipment, setEquipment] = useState<EquipmentDto[]>([]);
   const [categories, setCategories] = useState<TicketCategoryDto[]>([]);
   const [materials, setMaterials] = useState<MaterialCatalogDto[]>([]);
@@ -182,13 +185,25 @@ export default function OperationalMastersPage() {
 
   return (
     <AppShell breadcrumb="Operational Masters">
-      <div className="mb-6">
-        <h1 className="text-[28px] font-bold leading-tight tracking-tight text-mc-text">
-          Operational Master Data
-        </h1>
-        <p className="mt-1 text-sm text-mc-text-secondary">
-          Unique asset registry (Equipment/Units), failure categories &amp; SLA targets, and sparepart material catalog
-        </p>
+      <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-[28px] font-bold leading-tight tracking-tight text-mc-text">
+            Operational Master Data
+          </h1>
+          <p className="mt-1 text-sm text-mc-text-secondary">
+            Unique asset registry (Equipment/Units), failure categories &amp; SLA targets, and sparepart material catalog
+          </p>
+        </div>
+        {canWrite && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setShowImportModal(true)}
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            <span>Batch Import CSV</span>
+          </Button>
+        )}
       </div>
 
       <div
@@ -540,6 +555,23 @@ export default function OperationalMastersPage() {
           </Panel>
         </div>
       )}
+      <BatchImportModal
+        open={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        target={
+          tab === 'materials'
+            ? BatchImportTarget.MATERIALS
+            : tab === 'categories'
+              ? BatchImportTarget.CATEGORIES
+              : BatchImportTarget.EQUIPMENT
+        }
+        allowTargetSwitch={[
+          BatchImportTarget.EQUIPMENT,
+          BatchImportTarget.MATERIALS,
+          BatchImportTarget.CATEGORIES,
+        ]}
+        onImported={loadAll}
+      />
     </AppShell>
   );
 }

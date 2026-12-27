@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AttendanceLogDto,
+  BatchImportTarget,
   EmployeeDto,
   LeaveRequestDto,
   OnCallCalloutDto,
@@ -19,6 +20,7 @@ import {
   TrainingMatrixResponseDto,
   WorkCyclePatternDto,
 } from '@minecolabs/shared';
+import { BatchImportModal } from '@/components/imports/BatchImportModal';
 import { AppShell } from '@/components/navigation/AppShell';
 import { CustomCycleModal } from '@/components/workforce/CustomCycleModal';
 import { PeriodPlannerModal } from '@/components/workforce/PeriodPlannerModal';
@@ -98,6 +100,7 @@ export default function WorkforcePage() {
   // Modals
   const [showCustomCycleModal, setShowCustomCycleModal] = useState(false);
   const [showShiftModal, setShowShiftModal] = useState(false);
+  const [showTrainingImportModal, setShowTrainingImportModal] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [plannerTab, setPlannerTab] = useState<'assign' | 'periods'>('assign');
   const [plannerEmpId, setPlannerEmpId] = useState<string | undefined>(undefined);
@@ -653,6 +656,17 @@ export default function WorkforcePage() {
 
   return (
     <AppShell breadcrumb="Roster, Attendance & Training">
+      {tab === 'training' && canWrite && (
+        <div className="mb-3 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={() => setShowTrainingImportModal(true)}
+            className="tactile-btn-secondary inline-flex items-center gap-1.5 rounded-ctrl px-3 py-1.5 text-xs font-semibold text-mc-text"
+          >
+            <span>Batch Import Sertifikat / KIMPER (.CSV)</span>
+          </button>
+        </div>
+      )}
       {isHydrated && isMobileLayout ? (
         <MobileWorkforceView {...viewProps} />
       ) : (
@@ -825,6 +839,12 @@ export default function WorkforcePage() {
             `Menerapkan perubahan pada ${payload.dates.length} hari…`,
           );
         }}
+      />
+      <BatchImportModal
+        open={showTrainingImportModal}
+        onClose={() => setShowTrainingImportModal(false)}
+        target={BatchImportTarget.TRAINING_RECORDS}
+        onImported={loadAll}
       />
     </AppShell>
   );

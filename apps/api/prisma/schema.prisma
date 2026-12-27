@@ -117,6 +117,7 @@ enum AuditAction {
   VEHICLE_GROUNDED
   VEHICLE_RESTORED
   DEFECT_REPORTED
+  BATCH_IMPORT_EXECUTED
 }
 
 enum VehicleStatus {

@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module';
 import { EmployeesModule } from './employees/employees.module';
 import { FleetModule } from './fleet/fleet.module';
 import { HealthModule } from './health/health.module';
+import { ImportsModule } from './imports/imports.module';
 import { KpiModule } from './kpi/kpi.module';
 import { MastersModule } from './masters/masters.module';
 import { MediaModule } from './media/media.module';
@@ -54,6 +55,7 @@ import { WorkforceModule } from './workforce/workforce.module';
     SyncModule,
     NotificationsModule,
     FleetModule,
+    ImportsModule,
   ],
   providers: [
     {

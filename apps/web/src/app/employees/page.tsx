@@ -10,10 +10,12 @@ import {
   PhoneCall,
   Plus,
   Search,
+  Upload,
   UserPlus,
   Users,
 } from 'lucide-react';
 import {
+  BatchImportTarget,
   DepartmentDto,
   EmployeeDto,
   EmploymentStatus,
@@ -26,6 +28,7 @@ import {
   SectionDto,
   SiteDto,
 } from '@minecolabs/shared';
+import { BatchImportModal } from '@/components/imports/BatchImportModal';
 import { AppShell } from '@/components/navigation/AppShell';
 import {
   EmploymentStatusBadge,
@@ -113,6 +116,7 @@ export default function EmployeesOrgPage() {
 
   // Employee modal state
   const [showEmpModal, setShowEmpModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [editingEmp, setEditingEmp] = useState<EmployeeDto | null>(null);
   const [empCode, setEmpCode] = useState('');
   const [fullName, setFullName] = useState('');
@@ -328,10 +332,19 @@ export default function EmployeesOrgPage() {
         </div>
 
         {canWriteEmployees && (
-          <Button variant="primary" onClick={openCreateModal}>
-            <UserPlus className="h-4 w-4" aria-hidden="true" />
-            <span>Add Employee</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setShowImportModal(true)}
+            >
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              <span>Batch Import CSV</span>
+            </Button>
+            <Button variant="primary" onClick={openCreateModal}>
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              <span>Add Employee</span>
+            </Button>
+          </div>
         )}
       </div>
 
@@ -1209,6 +1222,12 @@ export default function EmployeesOrgPage() {
           </div>
         </form>
       </GlassModal>
+      <BatchImportModal
+        open={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        target={BatchImportTarget.EMPLOYEES}
+        onImported={loadAll}
+      />
     </AppShell>
   );
 }
