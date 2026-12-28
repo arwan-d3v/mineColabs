@@ -120,6 +120,7 @@ enum AuditAction {
   VEHICLE_RESTORED
   DEFECT_REPORTED
   BATCH_IMPORT_EXECUTED
+  NETWORK_ASSET_UPDATED
 }
 
 enum VehicleStatus {
@@ -169,6 +170,7 @@ enum NotificationCategory {
   FLEET_GROUNDED
   FLEET_COMPLIANCE
   TRAINING_EXPIRY
+  NETWORK_MONITORING
   SYSTEM
 }
 
@@ -576,8 +578,11 @@ model Ticket {
   equipmentId  String?
   equipment    Equipment?      @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
 
-  categoryId   String?
-  category     TicketCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryId     String?
+  category       TicketCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  networkAssetId String?
+  networkAsset   NetworkAsset?   @relation(fields: [networkAssetId], references: [id], onDelete: SetNull)
 
   // Hold, Permit & Rework Tracking
   holdReason       String?
@@ -1342,4 +1347,68 @@ model UserNotification {
 
   @@unique([userId, dedupeKey])
   @@index([userId, isRead, createdAt(sort: Desc)])
+}
+
+// =============================================================================
+// Phase v2.1 — Real-Time Site Network Monitoring (Outbound Push Collector)
+// =============================================================================
+
+model MonitoringSite {
+  id            String         @id @default(cuid())
+  code          String         @unique // e.g., "site-utama"
+  name          String
+  lastHeartbeat DateTime?
+  collectorOk   Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  assets        NetworkAsset[]
+}
+
+model NetworkAsset {
+  id               String         @id @default(cuid())
+  siteId           String
+  site             MonitoringSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  librenmsDeviceId Int            @unique
+  hostname         String
+  displayName      String
+  ipAddress        String
+  deviceType       String         @default("ROUTER") // ROUTER | TOWER | REPEATER | SWITCH | AP
+  siteArea         String         @default("Main Site")
+
+  // Geographic coordinates (for Satellite & Terrain View; preserved across collector syncs)
+  latitude         Float?
+  longitude        Float?
+
+  // Latest telemetry metrics (Fast Push every 10-15s)
+  status           String         @default("UP") // UP | WARNING | DOWN
+  pingMs           Float?
+  jitterMs         Float?
+  packetLoss       Float?
+  clientCount      Int            @default(0)
+  clientsJson      Json?          // Compact client list: [{ mac, ip, name }] (Full Sync every 2-5 min)
+  lastSyncedAt     DateTime       @updatedAt
+
+  // LLDP/CDP topology relations
+  linksFrom        NetworkLink[]  @relation("LinkFrom")
+  linksTo          NetworkLink[]  @relation("LinkTo")
+
+  // Map-to-Ticket relation
+  tickets          Ticket[]
+
+  @@index([siteId, status])
+}
+
+model NetworkLink {
+  id          String       @id @default(cuid())
+  fromAssetId String
+  toAssetId   String
+  fromAsset   NetworkAsset @relation("LinkFrom", fields: [fromAssetId], references: [id], onDelete: Cascade)
+  toAsset     NetworkAsset @relation("LinkTo", fields: [toAssetId], references: [id], onDelete: Cascade)
+  localPort   String?
+  remotePort  String?
+  status      String       @default("UP") // UP | WARNING | DOWN
+  updatedAt   DateTime     @updatedAt
+
+  @@unique([fromAssetId, toAssetId])
+  @@index([toAssetId])
 }

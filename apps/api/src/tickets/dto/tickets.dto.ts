@@ -59,6 +59,10 @@ export class CreateTicketDto {
 
   @IsOptional()
   @IsString()
+  networkAssetId?: string;
+
+  @IsOptional()
+  @IsString()
   assigneeId?: string;
 
   @IsOptional()

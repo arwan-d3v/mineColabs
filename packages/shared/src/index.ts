@@ -77,6 +77,8 @@ export const PERMISSIONS = {
   FLEET_PRESTART: 'fleet:prestart',
   FLEET_DEFECT: 'fleet:defect',
   FLEET_MANAGE: 'fleet:manage',
+  MONITORING_READ: 'monitoring:read',
+  MONITORING_MANAGE: 'monitoring:manage',
   MASTER_READ: 'master:read',
   MASTER_WRITE: 'master:write',
   IMPORT_EXECUTE: 'import:execute',
@@ -205,6 +207,7 @@ export enum AuditAction {
   VEHICLE_RESTORED = 'VEHICLE_RESTORED',
   DEFECT_REPORTED = 'DEFECT_REPORTED',
   BATCH_IMPORT_EXECUTED = 'BATCH_IMPORT_EXECUTED',
+  NETWORK_ASSET_UPDATED = 'NETWORK_ASSET_UPDATED',
 }
 
 export enum MediaCategory {
@@ -257,6 +260,8 @@ export const SOCKET_EVENTS = {
   AUDIT_LOGGED: 'audit:logged',
   NOTIFICATION_CREATED: 'notification:created',
   FLEET_UPDATED: 'fleet:updated',
+  NETWORK_UPDATE: 'network:update',
+  SITE_HEARTBEAT: 'site:heartbeat',
 } as const;
 
 export const ALLOWED_TICKET_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
@@ -309,6 +314,7 @@ export interface UserSummary {
       | '/'
       | '/tickets'
       | '/fleet'
+      | '/monitoring'
       | '/workforce'
       | '/kpi'
       | '/employees'
@@ -1586,6 +1592,7 @@ export enum NotificationCategory {
   FLEET_GROUNDED = 'FLEET_GROUNDED',
   FLEET_COMPLIANCE = 'FLEET_COMPLIANCE',
   TRAINING_EXPIRY = 'TRAINING_EXPIRY',
+  NETWORK_MONITORING = 'NETWORK_MONITORING',
   SYSTEM = 'SYSTEM',
 }
 
@@ -1763,6 +1770,91 @@ export interface NotificationInboxDto {
   webPushConfigured: boolean;
   fcmConfigured: boolean;
   activeSubscriptionsCount: number;
+}
+
+// =============================================================================
+// Phase v2.1 — Real-Time Site Network Monitoring (Outbound Push Collector)
+// =============================================================================
+
+export type NetworkDeviceType = 'ROUTER' | 'TOWER' | 'REPEATER' | 'SWITCH' | 'AP';
+
+export interface NetworkClientInfoDto {
+  mac?: string | null;
+  ip?: string | null;
+  name?: string | null;
+  signalDbm?: number | null;
+}
+
+export interface MonitoringSiteDto {
+  id: string;
+  code: string;
+  name: string;
+  lastHeartbeat: string | null;
+  collectorOk: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NetworkAssetDto {
+  id: string;
+  siteId: string;
+  librenmsDeviceId: number;
+  hostname: string;
+  displayName: string;
+  ipAddress: string;
+  deviceType: NetworkDeviceType | string;
+  siteArea: string;
+  latitude: number | null;
+  longitude: number | null;
+  status: 'UP' | 'WARNING' | 'DOWN' | string;
+  pingMs: number | null;
+  jitterMs: number | null;
+  packetLoss: number | null;
+  clientCount: number;
+  clientsJson: NetworkClientInfoDto[] | null;
+  lastSyncedAt: string;
+  openTicketsCount?: number;
+}
+
+export interface NetworkLinkDto {
+  id: string;
+  fromAssetId: string;
+  toAssetId: string;
+  localPort: string | null;
+  remotePort: string | null;
+  status: 'UP' | 'WARNING' | 'DOWN' | string;
+  updatedAt: string;
+}
+
+export interface NetworkTopologyResponseDto {
+  sites: MonitoringSiteDto[];
+  site: MonitoringSiteDto | null;
+  nodes: NetworkAssetDto[];
+  links: NetworkLinkDto[];
+  summary: {
+    totalNodes: number;
+    upCount: number;
+    warningCount: number;
+    downCount: number;
+    totalClients: number;
+    unplacedCount: number;
+  };
+}
+
+export interface NetworkUpdateEventDto {
+  site: MonitoringSiteDto;
+  syncType: 'fast' | 'full';
+  nodes: NetworkAssetDto[];
+  links?: NetworkLinkDto[];
+  timestamp: string;
+}
+
+export interface SiteHeartbeatEventDto {
+  siteId: string;
+  siteCode: string;
+  siteName: string;
+  collectorOk: boolean;
+  lastHeartbeat: string | null;
 }
 
 // =============================================================================
@@ -2107,6 +2199,7 @@ export {
   detectMediaMagicBytes,
   escapeCsvCell,
   evaluateExpiryAlertTier,
+  evaluateNetworkNodeHealth,
   evaluateOptimisticConflict,
   evaluatePrestartSafetyInterlock,
   filterDashboardWidgetsForPermissions,
@@ -2114,6 +2207,7 @@ export {
   getDefaultDashboardConfigForRole,
   getPph21TerCategory,
   groupMediaAttachmentsForPrint,
+  isCollectorHeartbeatStale,
   isDashboardWidgetAllowed,
   lookupTerPph21,
   MEDIA_DELETE_ALLOWED_ROLES,
@@ -2139,6 +2233,8 @@ export type {
   NotificationQueueSortable,
   NotificationSortMode,
   NotificationSoundMode,
+  NetworkNodeStatus,
+  NetworkNodeTelemetryInput,
   ParsedTabularResult,
   PermissionOverrideInput,
   PrestartAnswerResultInput,

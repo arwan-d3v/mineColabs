@@ -1158,6 +1158,7 @@ export type DashboardWidgetId =
   | 'MY_ASSIGNED_WO'
   | 'OPS_WO_PULSE'
   | 'FLEET_SAFETY_BOARD'
+  | 'NETWORK_HEALTH_PULSE'
   | 'TEAM_ATTENDANCE_LIVE'
   | 'KPI_EXEC_MINI'
   | 'EXPIRY_COMPLIANCE_WATCH'
@@ -1167,6 +1168,7 @@ export type DashboardLandingRoute =
   | '/'
   | '/tickets'
   | '/fleet'
+  | '/monitoring'
   | '/workforce'
   | '/kpi'
   | '/employees'
@@ -1187,6 +1189,7 @@ export const ALL_DASHBOARD_WIDGET_IDS: readonly DashboardWidgetId[] = [
   'MY_ASSIGNED_WO',
   'OPS_WO_PULSE',
   'FLEET_SAFETY_BOARD',
+  'NETWORK_HEALTH_PULSE',
   'TEAM_ATTENDANCE_LIVE',
   'KPI_EXEC_MINI',
   'EXPIRY_COMPLIANCE_WATCH',
@@ -1197,6 +1200,7 @@ export const ALLOWED_DASHBOARD_LANDING_ROUTES: readonly DashboardLandingRoute[] 
   '/',
   '/tickets',
   '/fleet',
+  '/monitoring',
   '/workforce',
   '/kpi',
   '/employees',
@@ -1211,6 +1215,7 @@ export function getDefaultDashboardConfigForRole(roleCode: string): RoleDashboar
         defaultLandingRoute: '/',
         widgets: [
           'OPS_WO_PULSE',
+          'NETWORK_HEALTH_PULSE',
           'FLEET_SAFETY_BOARD',
           'KPI_EXEC_MINI',
           'TEAM_ATTENDANCE_LIVE',
@@ -1223,6 +1228,7 @@ export function getDefaultDashboardConfigForRole(roleCode: string): RoleDashboar
         defaultLandingRoute: '/',
         widgets: [
           'OPS_WO_PULSE',
+          'NETWORK_HEALTH_PULSE',
           'FLEET_SAFETY_BOARD',
           'TEAM_ATTENDANCE_LIVE',
           'KPI_EXEC_MINI',
@@ -1235,6 +1241,7 @@ export function getDefaultDashboardConfigForRole(roleCode: string): RoleDashboar
         defaultLandingRoute: '/',
         widgets: [
           'OPS_WO_PULSE',
+          'NETWORK_HEALTH_PULSE',
           'FLEET_SAFETY_BOARD',
           'TEAM_ATTENDANCE_LIVE',
           'MY_TODAY_SHIFT',
@@ -1367,6 +1374,8 @@ export function isDashboardWidgetAllowed(
       return hasPermission('ticket:read');
     case 'FLEET_SAFETY_BOARD':
       return hasPermission('fleet:read');
+    case 'NETWORK_HEALTH_PULSE':
+      return hasPermission('monitoring:read');
     case 'TEAM_ATTENDANCE_LIVE':
       return hasPermission('workforce:read');
     case 'KPI_EXEC_MINI':
@@ -1429,6 +1438,8 @@ export function resolvePostLoginRoute(
         return can('ticket:read');
       case '/fleet':
         return can('fleet:read');
+      case '/monitoring':
+        return can('monitoring:read');
       case '/workforce':
         return can('workforce:read') || can('workforce:roster_view');
       case '/kpi':
@@ -1476,4 +1487,55 @@ export function shouldPlayNotificationSound(
     return sev === 'CRITICAL' || sev === 'WARNING';
   }
   return false;
+}
+
+export type NetworkNodeStatus = 'UP' | 'WARNING' | 'DOWN';
+
+export interface NetworkNodeTelemetryInput {
+  status?: string | null;
+  pingMs?: number | null;
+  jitterMs?: number | null;
+  packetLoss?: number | null;
+}
+
+/**
+ * Classifies effective site network node status from collector status & telemetry:
+ * - Explicit DOWN or packetLoss >= 50% -> DOWN
+ * - Explicit WARNING or pingMs >= 120ms or jitterMs >= 30ms or packetLoss >= 5% -> WARNING
+ * - Otherwise -> UP
+ */
+export function evaluateNetworkNodeHealth(
+  input: NetworkNodeTelemetryInput,
+): NetworkNodeStatus {
+  const raw = String(input.status ?? '').toUpperCase();
+  if (raw === 'DOWN' || raw === 'OFFLINE' || raw === 'CRITICAL') return 'DOWN';
+  if (typeof input.packetLoss === 'number' && Number.isFinite(input.packetLoss) && input.packetLoss >= 50) {
+    return 'DOWN';
+  }
+  if (raw === 'WARNING' || raw === 'DEGRADED') return 'WARNING';
+  if (
+    (typeof input.pingMs === 'number' && Number.isFinite(input.pingMs) && input.pingMs >= 120) ||
+    (typeof input.jitterMs === 'number' && Number.isFinite(input.jitterMs) && input.jitterMs >= 30) ||
+    (typeof input.packetLoss === 'number' && Number.isFinite(input.packetLoss) && input.packetLoss >= 5)
+  ) {
+    return 'WARNING';
+  }
+  return 'UP';
+}
+
+/**
+ * Returns true if the site collector has not sent a heartbeat within `thresholdSec` (default 120s).
+ */
+export function isCollectorHeartbeatStale(
+  lastHeartbeatIsoOrDate: string | Date | null | undefined,
+  nowMs: number = Date.now(),
+  thresholdSec = 120,
+): boolean {
+  if (!lastHeartbeatIsoOrDate) return true;
+  const ts =
+    lastHeartbeatIsoOrDate instanceof Date
+      ? lastHeartbeatIsoOrDate.getTime()
+      : Date.parse(lastHeartbeatIsoOrDate);
+  if (!Number.isFinite(ts)) return true;
+  return nowMs - ts > thresholdSec * 1000;
 }

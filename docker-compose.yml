@@ -65,6 +65,7 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@minecolabs.local}
       FCM_SERVER_KEY: ${FCM_SERVER_KEY:-}
       FCM_ENDPOINT: ${FCM_ENDPOINT:-https://fcm.googleapis.com/fcm/send}
+      MONITORING_AGENT_TOKEN: ${MONITORING_AGENT_TOKEN:-}
     volumes:
       - media_uploads:/app/uploads
     expose:

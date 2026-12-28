@@ -415,6 +415,7 @@ export class TicketsService {
             departmentId: dto.departmentId || null,
             equipmentId: dto.equipmentId || null,
             categoryId: dto.categoryId || null,
+            networkAssetId: dto.networkAssetId || null,
             slaDueAt,
             breakdownStartedAt,
             reporterId: actor.id,

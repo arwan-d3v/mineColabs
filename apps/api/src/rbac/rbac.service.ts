@@ -45,6 +45,8 @@ export const CANONICAL_PERMISSION_DEFS: Array<{
   { code: PERMISSIONS.FLEET_PRESTART, module: 'Fleet', label: 'Submit Form P2H Prestart', description: 'Mengisi dan mengirim inspeksi P2H sarana lapangan' },
   { code: PERMISSIONS.FLEET_DEFECT, module: 'Fleet', label: 'Lapor Defect Sarana', description: 'Melaporkan kerusakan/defect sarana lapangan' },
   { code: PERMISSIONS.FLEET_MANAGE, module: 'Fleet', label: 'Kelola Sarana & Template P2H', description: 'Menambah/mengubah sarana, dokumen kepatuhan, dan template P2H' },
+  { code: PERMISSIONS.MONITORING_READ, module: 'Monitoring', label: 'Lihat Peta & Status Jaringan Site', description: 'Melihat peta topologi jaringan, status node/link, ping/jitter, & daftar client' },
+  { code: PERMISSIONS.MONITORING_MANAGE, module: 'Monitoring', label: 'Kelola Peta & Koordinat Node Jaringan', description: 'Mengatur posisi koordinat node di peta, nama tampilan, tipe perangkat, dan area site' },
   { code: PERMISSIONS.WORKFORCE_READ, module: 'Workforce', label: 'Akses Modul Workforce', description: 'Membuka halaman modul Workforce (Roster, Absensi, Cuti, Training)' },
   { code: PERMISSIONS.WORKFORCE_ROSTER_VIEW, module: 'Workforce', label: 'Lihat Jadwal Roster & Shift', description: 'Melihat jadwal shift/roster pribadi maupun kru' },
   { code: PERMISSIONS.WORKFORCE_ATTENDANCE_SELF, module: 'Workforce', label: 'Absensi Clock-In/Out & Cuti Pribadi', description: 'Melakukan clock-in/out lapangan dan mengajukan cuti pribadi' },
@@ -91,6 +93,8 @@ export const DEFAULT_ROLE_PERMISSION_MAP: Record<RoleCode, string[]> = {
     PERMISSIONS.FLEET_PRESTART,
     PERMISSIONS.FLEET_DEFECT,
     PERMISSIONS.FLEET_MANAGE,
+    PERMISSIONS.MONITORING_READ,
+    PERMISSIONS.MONITORING_MANAGE,
     PERMISSIONS.MASTER_READ,
     PERMISSIONS.MASTER_WRITE,
     PERMISSIONS.IMPORT_EXECUTE,
@@ -124,6 +128,8 @@ export const DEFAULT_ROLE_PERMISSION_MAP: Record<RoleCode, string[]> = {
     PERMISSIONS.FLEET_PRESTART,
     PERMISSIONS.FLEET_DEFECT,
     PERMISSIONS.FLEET_MANAGE,
+    PERMISSIONS.MONITORING_READ,
+    PERMISSIONS.MONITORING_MANAGE,
     PERMISSIONS.MASTER_READ,
     PERMISSIONS.WORKFORCE_READ,
     PERMISSIONS.WORKFORCE_ROSTER_VIEW,
@@ -148,6 +154,7 @@ export const DEFAULT_ROLE_PERMISSION_MAP: Record<RoleCode, string[]> = {
     PERMISSIONS.FLEET_READ,
     PERMISSIONS.FLEET_PRESTART,
     PERMISSIONS.FLEET_DEFECT,
+    PERMISSIONS.MONITORING_READ,
     PERMISSIONS.WORKFORCE_READ,
     PERMISSIONS.WORKFORCE_ROSTER_VIEW,
     PERMISSIONS.WORKFORCE_ATTENDANCE_SELF,
@@ -166,6 +173,7 @@ export const DEFAULT_ROLE_PERMISSION_MAP: Record<RoleCode, string[]> = {
     PERMISSIONS.FLEET_READ,
     PERMISSIONS.FLEET_PRESTART,
     PERMISSIONS.FLEET_DEFECT,
+    PERMISSIONS.MONITORING_READ,
     PERMISSIONS.WORKFORCE_READ,
     PERMISSIONS.WORKFORCE_ROSTER_VIEW,
     PERMISSIONS.WORKFORCE_ATTENDANCE_SELF,
@@ -198,10 +206,16 @@ export class RbacService implements OnModuleInit {
    * (tightening default TECHNICIAN/LEADER POV on first v2.0 boot while preserving future edits).
    */
   private async ensureGranularPermissionsSynced() {
-    const dashboardPermExisted = await this.prisma.permission.findUnique({
-      where: { code: PERMISSIONS.DASHBOARD_VIEW },
-      select: { id: true },
-    });
+    const [dashboardPermExisted, monitoringPermExisted] = await Promise.all([
+      this.prisma.permission.findUnique({
+        where: { code: PERMISSIONS.DASHBOARD_VIEW },
+        select: { id: true },
+      }),
+      this.prisma.permission.findUnique({
+        where: { code: PERMISSIONS.MONITORING_READ },
+        select: { id: true },
+      }),
+    ]);
 
     const permMap = new Map<string, string>();
     for (const def of CANONICAL_PERMISSION_DEFS) {
@@ -245,6 +259,28 @@ export class RbacService implements OnModuleInit {
       }
       this.logger.log(
         `Initialized v2.0 granular RBAC catalog (${CANONICAL_PERMISSION_DEFS.length} permissions) across ${roles.length} roles.`,
+      );
+    } else if (!monitoringPermExisted) {
+      // Non-destructive additive backfill for v2.1 Network Monitoring permissions
+      const roles = await this.prisma.role.findMany({
+        select: { id: true, code: true },
+      });
+      const v21Codes = [PERMISSIONS.MONITORING_READ, PERMISSIONS.MONITORING_MANAGE];
+      for (const role of roles) {
+        const defaults = DEFAULT_ROLE_PERMISSION_MAP[role.code] ?? [];
+        const toGrant = v21Codes
+          .filter((code) => defaults.includes(code))
+          .map((code) => permMap.get(code))
+          .filter((id): id is string => Boolean(id));
+        if (toGrant.length > 0) {
+          await this.prisma.rolePermission.createMany({
+            data: toGrant.map((permissionId) => ({ roleId: role.id, permissionId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+      this.logger.log(
+        `Synced v2.1 Network Monitoring permissions (${v21Codes.join(', ')}) non-destructively.`,
       );
     }
   }

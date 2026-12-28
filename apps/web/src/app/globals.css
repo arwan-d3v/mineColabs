@@ -544,3 +544,83 @@ html[data-layout='mobile'] main .sm\:grid-cols-6 {
     page-break-inside: avoid;
   }
 }
+
+/* ============================================================================
+ * Phase v2.1 — Site Network Map Custom Leaflet Markers & Pulse Animation
+ * ============================================================================ */
+.mc-net-marker-wrap {
+  background: transparent;
+  border: none;
+}
+
+.mc-net-marker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 36px;
+  height: 36px;
+}
+
+.mc-net-dot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: rgba(9, 18, 28, 0.92);
+  border: 2.5px solid var(--node-color, #22d3ee);
+  color: var(--node-color, #22d3ee);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--node-color, #22d3ee) 55%, transparent);
+  transition: transform 0.16s ease;
+}
+
+.mc-net-marker:hover .mc-net-dot,
+.mc-net-marker-selected .mc-net-dot {
+  transform: scale(1.16);
+  box-shadow: 0 0 20px var(--node-color, #22d3ee);
+}
+
+.mc-net-label {
+  margin-top: 3px;
+  white-space: nowrap;
+  border-radius: 6px;
+  background: rgba(9, 18, 28, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  padding: 1px 6px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #f1f5f9;
+  pointer-events: none;
+}
+
+.mc-net-pulse {
+  position: absolute;
+  top: 0;
+  left: 2px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: rgba(239, 68, 68, 0.5);
+  animation: mc-net-ping 1.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  z-index: 1;
+}
+
+@keyframes mc-net-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  80%,
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}

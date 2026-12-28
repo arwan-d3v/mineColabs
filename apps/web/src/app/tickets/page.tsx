@@ -107,6 +107,7 @@ export default function TicketsPage() {
   const [siteId, setSiteId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [siteArea, setSiteArea] = useState('');
+  const [networkAssetId, setNetworkAssetId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -278,6 +279,7 @@ export default function TicketsPage() {
       siteId: siteId || undefined,
       departmentId: departmentId || undefined,
       siteArea: siteArea || undefined,
+      networkAssetId: networkAssetId || undefined,
     };
     const resetForm = () => {
       setTitle('');
@@ -285,6 +287,7 @@ export default function TicketsPage() {
       setSiteArea('');
       setEquipmentId('');
       setCategoryId('');
+      setNetworkAssetId('');
       setWorkType(WorkType.CORRECTIVE);
       setPriority(TicketPriority.MEDIUM);
       setShowCreateModal(false);
@@ -327,11 +330,35 @@ export default function TicketsPage() {
     }
   };
 
-  // Open Create WO modal automatically if navigated via Sticky "+ Buat WO" shortcut (/tickets?newWo=1)
+  // Open Create WO modal automatically if navigated via Sticky "+ Buat WO" or Map-to-Ticket (/tickets?newWo=1&...)
   useEffect(() => {
     if (typeof window === 'undefined' || !canCreateTickets) return;
     const sp = new URLSearchParams(window.location.search);
     if (sp.get('newWo') === '1') {
+      const preTitle = sp.get('title');
+      const preDesc = sp.get('desc');
+      const preArea = sp.get('siteArea');
+      const prePriority = sp.get('priority');
+      const preWorkType = sp.get('workType');
+      const preNetAssetId = sp.get('networkAssetId');
+
+      if (preTitle) setTitle(preTitle);
+      if (preDesc) setDescription(preDesc);
+      if (preArea) setSiteArea(preArea);
+      if (preNetAssetId) setNetworkAssetId(preNetAssetId);
+      if (
+        prePriority &&
+        (Object.values(TicketPriority) as string[]).includes(prePriority)
+      ) {
+        setPriority(prePriority as TicketPriority);
+      }
+      if (
+        preWorkType &&
+        (Object.values(WorkType) as string[]).includes(preWorkType)
+      ) {
+        setWorkType(preWorkType as WorkType);
+      }
+
       setShowCreateModal(true);
       window.history.replaceState(null, '', '/tickets');
     }

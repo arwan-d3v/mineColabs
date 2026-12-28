@@ -9,6 +9,7 @@ import {
   KeyRound,
   Landmark,
   LayoutDashboard,
+  Network,
   ShieldCheck,
   Truck,
   UserCircle2,
@@ -86,6 +87,13 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
           icon: Truck,
           show: hasPermission(PERMISSIONS.FLEET_READ),
           primaryMobile: true,
+        },
+        {
+          href: '/monitoring',
+          label: 'Site Network Map',
+          shortLabel: 'Network',
+          icon: Network,
+          show: hasPermission(PERMISSIONS.MONITORING_READ),
         },
         {
           href: '/kpi',

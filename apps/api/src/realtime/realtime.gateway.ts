@@ -99,6 +99,9 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         await client.join('tickets');
         await client.join('operations');
       }
+      if (isSuperAdmin || permissions.includes(PERMISSIONS.MONITORING_READ)) {
+        await client.join('network-map');
+      }
       if (isSuperAdmin || permissions.includes(PERMISSIONS.AUDIT_READ)) {
         await client.join('audit');
       }
@@ -132,6 +135,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   emitToFleet(event: string, payload: unknown) {
     this.server?.to('tickets').emit(event, payload);
+  }
+
+  emitToNetworkMap(event: string, payload: unknown) {
+    this.server?.to('network-map').emit(event, payload);
   }
 
   disconnectUser(userId: string) {

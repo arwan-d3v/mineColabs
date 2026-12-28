@@ -12,9 +12,11 @@ import {
   detectMediaMagicBytes,
   escapeCsvCell,
   evaluateExpiryAlertTier,
+  evaluateNetworkNodeHealth,
   evaluateOptimisticConflict,
   evaluatePrestartSafetyInterlock,
   getPph21TerCategory,
+  isCollectorHeartbeatStale,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
   normalizeImportHeaderKey,
@@ -1051,4 +1053,40 @@ test('v2.0-D Sound Notifier policy, Web Audio synthesizer, Capacitor critical so
   assert.match(notifBell, /h-\[95dvh\] max-h-\[95dvh\]/);
   assert.match(notifBell, /handleCycleMobileSoundMode/);
   assert.match(notifBell, /playOperationalAlertTone/);
+});
+
+test('v2.1 Site Network Monitoring: node health classification, 120s heartbeat watchdog, RBAC widget #9 & bridge script', () => {
+  assert.equal(evaluateNetworkNodeHealth({ status: 'UP', pingMs: 12, jitterMs: 2, packetLoss: 0 }), 'UP');
+  assert.equal(evaluateNetworkNodeHealth({ status: 'UP', pingMs: 145, jitterMs: 4, packetLoss: 0 }), 'WARNING');
+  assert.equal(evaluateNetworkNodeHealth({ status: 'UP', pingMs: 20, jitterMs: 35, packetLoss: 0 }), 'WARNING');
+  assert.equal(evaluateNetworkNodeHealth({ status: 'UP', pingMs: 20, jitterMs: 2, packetLoss: 60 }), 'DOWN');
+  assert.equal(evaluateNetworkNodeHealth({ status: 'DOWN', pingMs: null, jitterMs: null }), 'DOWN');
+
+  const now = Date.parse('2026-12-28T10:00:00.000Z');
+  assert.equal(isCollectorHeartbeatStale('2026-12-28T09:58:30.000Z', now, 120), false);
+  assert.equal(isCollectorHeartbeatStale('2026-12-28T09:57:50.000Z', now, 120), true);
+  assert.equal(isCollectorHeartbeatStale(null, now, 120), true);
+
+  // Dashboard Widget #9 requires monitoring:read
+  const withNet = filterDashboardWidgetsForPermissions(
+    ['OPS_WO_PULSE', 'NETWORK_HEALTH_PULSE', 'QUICK_ACTION_TILES'],
+    (p) => p === 'ticket:read' || p === 'monitoring:read',
+  );
+  assert.deepEqual(withNet, ['OPS_WO_PULSE', 'NETWORK_HEALTH_PULSE', 'QUICK_ACTION_TILES']);
+
+  const withoutNet = filterDashboardWidgetsForPermissions(
+    ['OPS_WO_PULSE', 'NETWORK_HEALTH_PULSE', 'QUICK_ACTION_TILES'],
+    (p) => p === 'ticket:read',
+  );
+  assert.deepEqual(withoutNet, ['OPS_WO_PULSE', 'QUICK_ACTION_TILES']);
+
+  // Verify 3-mode on-premise bridge script integrity
+  const bridge = readFileSync(
+    resolve(import.meta.dirname, '../../../scripts/librenms-bridge/bridge.mjs'),
+    'utf8',
+  );
+  assert.match(bridge, /x-agent-token/);
+  assert.match(bridge, /collectFromLibreNms/);
+  assert.match(bridge, /collectFromLocalProbe/);
+  assert.match(bridge, /collectSimulatedSite/);
 });

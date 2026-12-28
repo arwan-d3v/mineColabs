@@ -11,6 +11,7 @@ import { ImportsModule } from './imports/imports.module';
 import { KpiModule } from './kpi/kpi.module';
 import { MastersModule } from './masters/masters.module';
 import { MediaModule } from './media/media.module';
+import { MonitoringModule } from './monitoring/monitoring.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrganizationModule } from './organization/organization.module';
 import { PayrollModule } from './payroll/payroll.module';
@@ -55,6 +56,7 @@ import { WorkforceModule } from './workforce/workforce.module';
     SyncModule,
     NotificationsModule,
     FleetModule,
+    MonitoringModule,
     ImportsModule,
   ],
   providers: [

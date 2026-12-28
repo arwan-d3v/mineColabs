@@ -8,6 +8,7 @@ import {
   Eye,
   KeyRound,
   LayoutDashboard,
+  Network,
   Plus,
   RefreshCw,
   SlidersHorizontal,
@@ -19,6 +20,7 @@ import {
   FleetOverviewDto,
   KpiDashboardDto,
   LeaveRequestDto,
+  NetworkTopologyResponseDto,
   PERMISSIONS,
   ROLE_META,
   RosterCalendarResponseDto,
@@ -76,6 +78,7 @@ export default function MainDashboardPage() {
   const [tickets, setTickets] = useState<TicketDto[]>([]);
   const [fleetOverview, setFleetOverview] = useState<FleetOverviewDto | null>(null);
   const [vehicles, setVehicles] = useState<VehicleDto[]>([]);
+  const [networkTopology, setNetworkTopology] = useState<NetworkTopologyResponseDto | null>(null);
   const [roster, setRoster] = useState<RosterCalendarResponseDto | null>(null);
   const [attendance, setAttendance] = useState<AttendanceLogDto[]>([]);
   const [leaves, setLeaves] = useState<LeaveRequestDto[]>([]);
@@ -124,6 +127,9 @@ export default function MainDashboardPage() {
     hasPermission(PERMISSIONS.FLEET_READ) &&
     (activeWidgets.includes('FLEET_SAFETY_BOARD') ||
       activeWidgets.includes('EXPIRY_COMPLIANCE_WATCH'));
+  const needNetwork =
+    hasPermission(PERMISSIONS.MONITORING_READ) &&
+    activeWidgets.includes('NETWORK_HEALTH_PULSE');
   const needRoster =
     (hasPermission(PERMISSIONS.WORKFORCE_READ) ||
       hasPermission(PERMISSIONS.WORKFORCE_ROSTER_VIEW)) &&
@@ -189,6 +195,14 @@ export default function MainDashboardPage() {
         );
       }
 
+      if (needNetwork) {
+        jobs.push(
+          apiFetch<NetworkTopologyResponseDto>('/monitoring/topology')
+            .then((res) => setNetworkTopology(res))
+            .catch(() => undefined),
+        );
+      }
+
       if (needRoster) {
         jobs.push(
           apiFetch<RosterCalendarResponseDto>(
@@ -242,6 +256,7 @@ export default function MainDashboardPage() {
     canAccessMainDashboard,
     needTickets,
     needFleet,
+    needNetwork,
     needRoster,
     needAttendance,
     needLeaves,
@@ -269,6 +284,8 @@ export default function MainDashboardPage() {
     socket.on(SOCKET_EVENTS.TICKET_UPDATED, () => void loadDashboardData());
     socket.on(SOCKET_EVENTS.TICKET_APPROVED, () => void loadDashboardData());
     socket.on(SOCKET_EVENTS.FLEET_UPDATED, () => void loadDashboardData());
+    socket.on(SOCKET_EVENTS.NETWORK_UPDATE, () => void loadDashboardData());
+    socket.on(SOCKET_EVENTS.SITE_HEARTBEAT, () => void loadDashboardData());
 
     return () => {
       window.removeEventListener(SYNC_COMPLETED_EVENT, onSync);
@@ -347,13 +364,25 @@ export default function MainDashboardPage() {
       tickets,
       fleetOverview,
       vehicles,
+      networkTopology,
       roster,
       attendance,
       leaves,
       kpi,
       training,
     }),
-    [todayIso, tickets, fleetOverview, vehicles, roster, attendance, leaves, kpi, training],
+    [
+      todayIso,
+      tickets,
+      fleetOverview,
+      vehicles,
+      networkTopology,
+      roster,
+      attendance,
+      leaves,
+      kpi,
+      training,
+    ],
   );
 
   const greetingText = useMemo(() => {
@@ -406,6 +435,14 @@ export default function MainDashboardPage() {
           variant: 'secondary',
           hidden: !hasPermission(PERMISSIONS.FLEET_READ),
           href: '/fleet',
+        },
+        {
+          id: 'dash-network',
+          label: t('Network Map', 'Network Map'),
+          icon: Network,
+          variant: 'secondary',
+          hidden: !hasPermission(PERMISSIONS.MONITORING_READ),
+          href: '/monitoring',
         },
         {
           id: 'dash-rbac',

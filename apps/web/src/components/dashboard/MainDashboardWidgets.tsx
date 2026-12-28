@@ -15,14 +15,17 @@ import {
   KeyRound,
   LogIn,
   LogOut,
+  Network,
   Plus,
   Printer,
+  Radio,
   ShieldAlert,
   ShieldCheck,
   Truck,
   UserCircle2,
   Users,
   Wallet,
+  WifiOff,
   Wrench,
 } from 'lucide-react';
 import {
@@ -33,6 +36,7 @@ import {
   KpiDashboardDto,
   LeaveRequestDto,
   LeaveStatus,
+  NetworkTopologyResponseDto,
   PERMISSIONS,
   RosterCalendarResponseDto,
   TicketDto,
@@ -65,6 +69,7 @@ export interface MainDashboardData {
   tickets: TicketDto[];
   fleetOverview: FleetOverviewDto | null;
   vehicles: VehicleDto[];
+  networkTopology: NetworkTopologyResponseDto | null;
   roster: RosterCalendarResponseDto | null;
   attendance: AttendanceLogDto[];
   leaves: LeaveRequestDto[];
@@ -96,6 +101,7 @@ export function getWidgetColSpan(widgetId: DashboardWidgetId): string {
     case 'MY_TODAY_SHIFT':
     case 'MY_ASSIGNED_WO':
     case 'FLEET_SAFETY_BOARD':
+    case 'NETWORK_HEALTH_PULSE':
     case 'TEAM_ATTENDANCE_LIVE':
     case 'KPI_EXEC_MINI':
     case 'EXPIRY_COMPLIANCE_WATCH':
@@ -202,6 +208,8 @@ export function MainDashboardWidget({
           t={t}
         />
       );
+    case 'NETWORK_HEALTH_PULSE':
+      return <NetworkHealthPulseWidget data={data} loading={loading} t={t} />;
     case 'TEAM_ATTENDANCE_LIVE':
       return (
         <TeamAttendanceLiveWidget
@@ -752,6 +760,121 @@ function FleetSafetyBoardWidget({
 }
 
 /* -------------------------------------------------------------------------- */
+/* 4B. NETWORK_HEALTH_PULSE                                                   */
+/* -------------------------------------------------------------------------- */
+function NetworkHealthPulseWidget({
+  data,
+  loading,
+  t,
+}: Pick<WidgetRendererProps, 'data' | 'loading' | 't'>) {
+  const topo = data.networkTopology;
+  const site = topo?.site ?? null;
+  const summary = topo?.summary ?? null;
+  const downNodes = (topo?.nodes ?? []).filter((n) => n.status === 'DOWN');
+
+  return (
+    <ClayCard className="flex h-full flex-col p-4">
+      <WidgetHeader
+        title={t('Site Network Infrastructure', 'Site Network Infrastructure')}
+        subtitle={
+          site
+            ? `${site.name} (${site.code})`
+            : t('Status topologi jaringan site & collector', 'Site network topology & collector health')
+        }
+        icon={Network}
+        href="/monitoring"
+        linkLabel={t('Buka Peta', 'Open Map')}
+        badge={
+          site ? (
+            <span
+              className={`inline-flex items-center gap-1 rounded-ctrl border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                site.collectorOk
+                  ? 'border-status-success-border bg-status-success-bg text-status-success'
+                  : 'border-status-critical-border bg-status-critical-bg text-status-critical'
+              }`}
+            >
+              {site.collectorOk ? (
+                <Radio className="h-3 w-3" />
+              ) : (
+                <WifiOff className="h-3 w-3" />
+              )}
+              <span>{site.collectorOk ? 'ONLINE' : 'DISCONNECTED'}</span>
+            </span>
+          ) : null
+        }
+      />
+
+      {loading && !topo ? (
+        <div className="py-6 text-center text-xs text-mc-text-secondary">
+          {t('Memuat status jaringan site...', 'Loading site network status...')}
+        </div>
+      ) : !summary || summary.totalNodes === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-ctrl border border-dashed border-mc-border py-5 text-center text-xs text-mc-text-secondary">
+          <Network className="h-5 w-5 text-mc-accent" />
+          <span>
+            {t(
+              'Belum ada telemetri collector site. Buka Peta Jaringan untuk panduan koneksi.',
+              'No site collector telemetry yet. Open Network Map for setup guide.',
+            )}
+          </span>
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col justify-between gap-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <MiniMetric label="UP" value={summary.upCount} tone="success" />
+            <MiniMetric
+              label="WARNING"
+              value={summary.warningCount}
+              tone={summary.warningCount > 0 ? 'warning' : 'neutral'}
+            />
+            <MiniMetric
+              label="DOWN"
+              value={summary.downCount}
+              tone={summary.downCount > 0 ? 'critical' : 'neutral'}
+            />
+            <MiniMetric label="Clients" value={summary.totalClients} tone="info" />
+          </div>
+
+          {downNodes.length > 0 ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-status-critical">
+                <AlertOctagon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t('Node Jaringan DOWN:', 'Network Nodes DOWN:')}</span>
+              </div>
+              {downNodes.slice(0, 3).map((n) => (
+                <Link
+                  key={n.id}
+                  href={`/monitoring?assetId=${encodeURIComponent(n.id)}`}
+                  className="flex items-center justify-between gap-2 rounded-ctrl border border-status-critical-border bg-status-critical-bg/60 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-bold text-status-critical">{n.displayName}</span>
+                    <span className="ml-2 font-mono text-[11px] text-mc-text-secondary">
+                      {n.ipAddress} · {n.siteArea}
+                    </span>
+                  </div>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-status-critical" />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-ctrl border border-status-success-border bg-status-success-bg/50 px-3 py-2 text-xs text-status-success">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {t(
+                  `Seluruh ${summary.totalNodes} perangkat jaringan terpantau aktif (0 DOWN).`,
+                  `All ${summary.totalNodes} network nodes reachable (0 DOWN).`,
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+    </ClayCard>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 5. TEAM_ATTENDANCE_LIVE                                                    */
 /* -------------------------------------------------------------------------- */
 function TeamAttendanceLiveWidget({
@@ -1109,6 +1232,14 @@ function QuickActionTilesWidget({
       sub: t('Inspeksi harian & defect', 'Daily P2H & defects'),
       icon: Truck,
       show: hasPermission(PERMISSIONS.FLEET_READ),
+    },
+    {
+      id: 'tile-monitoring',
+      href: '/monitoring',
+      label: t('Site Network Map', 'Site Network Map'),
+      sub: t('Topologi, ping & clients', 'Topology, ping & clients'),
+      icon: Network,
+      show: hasPermission(PERMISSIONS.MONITORING_READ),
     },
     {
       id: 'tile-workforce',

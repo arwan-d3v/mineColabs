@@ -1,0 +1,19 @@
+# ==============================================================================
+# Optional Local Site Mini-Server Stack: LibreNMS + MineColabs Outbound Bridge
+# Run on a site Mini-PC or your local Laptop (Docker) — NO inbound ports needed!
+#
+# Usage:
+#   cp .env.example .env
+#   docker compose -f docker-compose.collector.yml up -d
+# ==============================================================================
+
+services:
+  bridge:
+    image: node:20-alpine
+    container_name: minecolabs-site-bridge
+    restart: unless-stopped
+    network_mode: host
+    working_dir: /bridge
+    volumes:
+      - ./:/bridge:ro
+    command: ["node", "bridge.mjs"]
