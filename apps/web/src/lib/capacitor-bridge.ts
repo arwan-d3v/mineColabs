@@ -374,6 +374,33 @@ export async function registerNativeFcmPush(
   }
 }
 
+function sanitizeGeoCoords(coords: {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+}): { lat: number; lng: number; accuracy: number } | null {
+  const { latitude, longitude, accuracy } = coords;
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return null;
+  }
+  const safeAccuracy =
+    Number.isFinite(accuracy) && accuracy >= 0
+      ? Math.min(5_000_000, Math.round(accuracy))
+      : 0;
+  return {
+    lat: latitude,
+    lng: longitude,
+    accuracy: safeAccuracy,
+  };
+}
+
 /**
  * Unified GPS helper that prefers Capacitor native Geolocation inside APK
  * and falls back cleanly to browser navigator.geolocation.
@@ -388,11 +415,7 @@ export async function getCurrentPositionNativeAware(
         enableHighAccuracy: true,
         timeout: timeoutMs,
       });
-      return {
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        accuracy: Math.round(pos.coords.accuracy),
-      };
+      return sanitizeGeoCoords(pos.coords);
     } catch {
       return null;
     }
@@ -406,11 +429,7 @@ export async function getCurrentPositionNativeAware(
         timeout: timeoutMs,
       }),
     );
-    return {
-      lat: pos.coords.latitude,
-      lng: pos.coords.longitude,
-      accuracy: Math.round(pos.coords.accuracy),
-    };
+    return sanitizeGeoCoords(pos.coords);
   } catch {
     return null;
   }

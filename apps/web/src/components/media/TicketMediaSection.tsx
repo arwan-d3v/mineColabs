@@ -1173,7 +1173,7 @@ export function TicketMediaSection({
                       onChange={(e) =>
                         applyCategoryToChecked(e.target.value as MediaCategory)
                       }
-                      className="h-7 py-0.5 text-[11px]"
+                      className="min-w-[165px] !py-1 text-xs leading-normal"
                     >
                       <option value={MediaCategory.BEFORE}>BEFORE (Sebelum)</option>
                       <option value={MediaCategory.PROGRESS}>PROGRESS (Proses)</option>
@@ -1626,7 +1626,9 @@ export function TicketMediaSection({
                   <div className="font-mono text-[11px] text-mc-accent tabular-nums">
                     {previewItem.gpsLat.toFixed(6)}, {previewItem.gpsLng.toFixed(6)}
                     {previewItem.gpsAccuracyM !== null
-                      ? ` (±${previewItem.gpsAccuracyM}m)`
+                      ? previewItem.gpsAccuracyM >= 1000
+                        ? ` (±${(previewItem.gpsAccuracyM / 1000).toFixed(1)} km)`
+                        : ` (±${previewItem.gpsAccuracyM}m)`
                       : ''}
                   </div>
                 </div>

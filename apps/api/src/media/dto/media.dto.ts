@@ -50,7 +50,7 @@ export class UploadMediaDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
-  @Max(100_000)
+  @Max(5_000_000)
   gpsAccuracyM?: number;
 
   @IsOptional()
