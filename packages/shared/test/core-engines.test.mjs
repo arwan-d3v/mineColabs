@@ -27,6 +27,8 @@ import {
   resolveEffectivePermissions,
   resolveEffectiveDashboardConfig,
   getDefaultDashboardConfigForRole,
+  filterDashboardWidgetsForPermissions,
+  resolvePostLoginRoute,
 } from '../src/engines.ts';
 import {
   buildS3PresignedGetUrl,
@@ -951,4 +953,64 @@ test('v2.0-B collapsible sidebar navConfig, Desktop sticky contextual bar & Mobi
   );
   assert.match(mobileShell, /mc_nav_groups_open/);
   assert.match(mobileShell, /aria-label="Mobile module quick actions"/);
+});
+
+test('v2.0-C Main Dashboard widget RBAC filtering, post-login landing route resolution & /tickets separation', () => {
+  // Technician permissions: should NOT see KPI_EXEC_MINI or TEAM_ATTENDANCE_LIVE even if configured
+  const techPerms = new Set([
+    'dashboard:view',
+    'ticket:read',
+    'workforce:roster_view',
+    'workforce:attendance_self',
+  ]);
+  const filtered = filterDashboardWidgetsForPermissions(
+    [
+      'MY_TODAY_SHIFT',
+      'MY_ASSIGNED_WO',
+      'KPI_EXEC_MINI',
+      'FLEET_SAFETY_BOARD',
+      'TEAM_ATTENDANCE_LIVE',
+      'QUICK_ACTION_TILES',
+    ],
+    (p) => techPerms.has(p),
+  );
+  assert.deepEqual(filtered, ['MY_TODAY_SHIFT', 'MY_ASSIGNED_WO', 'QUICK_ACTION_TILES']);
+
+  // Post-login landing route honors custom configured route when permitted, else falls back safely
+  assert.equal(
+    resolvePostLoginRoute('TECHNICIAN', [...techPerms], {
+      defaultLandingRoute: '/workforce',
+      widgets: ['MY_TODAY_SHIFT'],
+    }),
+    '/workforce',
+  );
+  assert.equal(
+    resolvePostLoginRoute('TECHNICIAN', [...techPerms], {
+      defaultLandingRoute: '/kpi',
+      widgets: ['MY_TODAY_SHIFT'],
+    }),
+    '/',
+  );
+  assert.equal(resolvePostLoginRoute('GUEST', ['public:read'], null), '/public');
+  assert.equal(
+    resolvePostLoginRoute('SUPER_ADMIN', [], {
+      defaultLandingRoute: '/tickets',
+      widgets: ['OPS_WO_PULSE'],
+    }),
+    '/tickets',
+  );
+
+  // Verify / (Main Dashboard) and /tickets (Work Orders Board) are cleanly separated
+  const mainPage = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/app/page.tsx'),
+    'utf8',
+  );
+  assert.match(mainPage, /filterDashboardWidgetsForPermissions/);
+  assert.match(mainPage, /MainDashboardWidget/);
+
+  const ticketsPage = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/app/tickets/page.tsx'),
+    'utf8',
+  );
+  assert.match(ticketsPage, /Work Order &amp; Job Queue Control/);
 });

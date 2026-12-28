@@ -41,7 +41,7 @@
     {
       "name": "FMS Work Orders",
       "short_name": "Work Orders",
-      "url": "/?shell=pwa",
+      "url": "/tickets?shell=pwa",
       "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {

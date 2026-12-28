@@ -1346,3 +1346,108 @@ export function resolveEffectivePermissions(
   }
   return Array.from(effective).sort();
 }
+
+/**
+ * Checks whether a Main Dashboard widget can be displayed for the active RBAC permission set.
+ * Keeps dashboard POV strictly compliant with Super Admin permission assignments.
+ */
+export function isDashboardWidgetAllowed(
+  widgetId: DashboardWidgetId,
+  hasPermission: (permission: string) => boolean,
+): boolean {
+  switch (widgetId) {
+    case 'MY_TODAY_SHIFT':
+      return (
+        hasPermission('workforce:read') ||
+        hasPermission('workforce:roster_view') ||
+        hasPermission('workforce:attendance_self')
+      );
+    case 'MY_ASSIGNED_WO':
+    case 'OPS_WO_PULSE':
+      return hasPermission('ticket:read');
+    case 'FLEET_SAFETY_BOARD':
+      return hasPermission('fleet:read');
+    case 'TEAM_ATTENDANCE_LIVE':
+      return hasPermission('workforce:read');
+    case 'KPI_EXEC_MINI':
+      return hasPermission('kpi:read');
+    case 'EXPIRY_COMPLIANCE_WATCH':
+      return (
+        hasPermission('fleet:read') ||
+        hasPermission('workforce:training_view') ||
+        hasPermission('workforce:read')
+      );
+    case 'QUICK_ACTION_TILES':
+    default:
+      return true;
+  }
+}
+
+/**
+ * Preserves the Super Admin's custom widget order while filtering out widgets
+ * whose required RBAC permissions are not granted to the current user/POV.
+ */
+export function filterDashboardWidgetsForPermissions(
+  widgets: readonly DashboardWidgetId[],
+  hasPermission: (permission: string) => boolean,
+): DashboardWidgetId[] {
+  const seen = new Set<DashboardWidgetId>();
+  const out: DashboardWidgetId[] = [];
+  for (const w of widgets) {
+    if (seen.has(w)) continue;
+    if (isDashboardWidgetAllowed(w, hasPermission)) {
+      seen.add(w);
+      out.push(w);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolves the safe post-login landing route for a user by honoring their effective
+ * `dashboardConfig.defaultLandingRoute` only when they hold the required permission.
+ */
+export function resolvePostLoginRoute(
+  roleCode: string,
+  permissions: readonly string[],
+  dashboardConfig?: Partial<RoleDashboardConfig> | null,
+): DashboardLandingRoute {
+  const permSet = new Set(permissions);
+  const can = (p: string) => roleCode === 'SUPER_ADMIN' || permSet.has(p);
+
+  const canAccessRoute = (route: DashboardLandingRoute): boolean => {
+    switch (route) {
+      case '/':
+        return (
+          can('dashboard:view') ||
+          can('ticket:read') ||
+          can('fleet:read') ||
+          can('workforce:read') ||
+          can('workforce:roster_view')
+        );
+      case '/tickets':
+        return can('ticket:read');
+      case '/fleet':
+        return can('fleet:read');
+      case '/workforce':
+        return can('workforce:read') || can('workforce:roster_view');
+      case '/kpi':
+        return can('kpi:read');
+      case '/employees':
+        return can('employee:read') || can('org:read');
+      case '/public':
+      default:
+        return true;
+    }
+  };
+
+  const effective = resolveEffectiveDashboardConfig(roleCode, dashboardConfig, null);
+  if (canAccessRoute(effective.defaultLandingRoute)) {
+    return effective.defaultLandingRoute;
+  }
+  if (canAccessRoute('/')) return '/';
+  if (canAccessRoute('/tickets')) return '/tickets';
+  if (canAccessRoute('/workforce')) return '/workforce';
+  if (canAccessRoute('/fleet')) return '/fleet';
+  return '/public';
+}

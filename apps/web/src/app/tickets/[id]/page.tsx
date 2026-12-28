@@ -619,7 +619,7 @@ export default function TicketDetailPage() {
                 label: t('Daftar WO', 'All WOs'),
                 icon: ArrowLeft,
                 variant: 'secondary',
-                href: '/',
+                href: '/tickets',
               },
             ]
           : undefined
@@ -627,7 +627,7 @@ export default function TicketDetailPage() {
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link
-          href="/"
+          href="/tickets"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-mc-text-secondary transition hover:text-mc-accent"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />

@@ -8,6 +8,7 @@ import {
   Globe,
   KeyRound,
   Landmark,
+  LayoutDashboard,
   ShieldCheck,
   Truck,
   UserCircle2,
@@ -60,6 +61,18 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
       items: [
         {
           href: '/',
+          label: 'Main Dashboard',
+          shortLabel: 'Home',
+          icon: LayoutDashboard,
+          show:
+            hasPermission(PERMISSIONS.DASHBOARD_VIEW) ||
+            hasPermission(PERMISSIONS.TICKET_READ) ||
+            hasPermission(PERMISSIONS.FLEET_READ) ||
+            hasPermission(PERMISSIONS.WORKFORCE_ROSTER_VIEW),
+          primaryMobile: true,
+        },
+        {
+          href: '/tickets',
           label: 'FMS Work Orders',
           shortLabel: 'Orders',
           icon: ClipboardList,
@@ -107,7 +120,6 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
           show:
             hasPermission(PERMISSIONS.EMPLOYEE_READ) ||
             hasPermission(PERMISSIONS.ORG_READ),
-          primaryMobile: true,
         },
         {
           href: '/compensation',

@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Globe, Shield } from 'lucide-react';
-import { PERMISSIONS, RoleCode } from '@minecolabs/shared';
+import { resolvePostLoginRoute } from '@minecolabs/shared';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/Button';
 import { FieldLabel, TextInput } from '@/components/ui/FormControls';
@@ -34,10 +34,12 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (user) {
-      const canSeeTickets =
-        user.role === RoleCode.SUPER_ADMIN ||
-        (user.permissions ?? []).includes(PERMISSIONS.TICKET_READ);
-      router.replace(canSeeTickets ? '/' : '/public');
+      const target = resolvePostLoginRoute(
+        user.role,
+        user.permissions ?? [],
+        user.dashboardConfig ?? null,
+      );
+      router.replace(target);
     }
   }, [user, router]);
 
@@ -47,10 +49,12 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const loggedIn = await login(email, password);
-      const canSeeTickets =
-        loggedIn.role === RoleCode.SUPER_ADMIN ||
-        (loggedIn.permissions ?? []).includes(PERMISSIONS.TICKET_READ);
-      router.replace(canSeeTickets ? '/' : '/public');
+      const target = resolvePostLoginRoute(
+        loggedIn.role,
+        loggedIn.permissions ?? [],
+        loggedIn.dashboardConfig ?? null,
+      );
+      router.replace(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in');
     } finally {

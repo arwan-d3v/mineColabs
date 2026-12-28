@@ -177,18 +177,35 @@ export default function MobileShell({
               <Eye className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">POV: {povPreview.label}</span>
             </span>
-            <button
-              type="button"
-              onClick={clearPovPreview}
-              className="shrink-0 rounded-ctrl border border-status-warning-border bg-mc-surface px-2 py-0.5 text-[10.5px] font-bold text-mc-text"
-            >
-              {t('Keluar', 'Exit')}
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {pathname !== '/' && (
+                <Link
+                  href="/"
+                  className="rounded-ctrl border border-status-warning-border bg-mc-accent px-2 py-0.5 text-[10.5px] font-bold text-white"
+                >
+                  Home
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={clearPovPreview}
+                className="shrink-0 rounded-ctrl border border-status-warning-border bg-mc-surface px-2 py-0.5 text-[10.5px] font-bold text-mc-text"
+              >
+                {t('Keluar', 'Exit')}
+              </button>
+            </div>
           </div>
         )}
         <div className="glass-surface mx-auto flex w-full max-w-xl items-center justify-between gap-2 overflow-hidden rounded-panel px-2.5 py-2">
           <Link
-            href={hasPermission(PERMISSIONS.TICKET_READ) ? '/' : '/public'}
+            href={
+              hasPermission(PERMISSIONS.DASHBOARD_VIEW) ||
+              hasPermission(PERMISSIONS.TICKET_READ) ||
+              hasPermission(PERMISSIONS.FLEET_READ) ||
+              hasPermission(PERMISSIONS.WORKFORCE_ROSTER_VIEW)
+                ? '/'
+                : '/public'
+            }
             className="flex min-w-0 flex-1 items-center gap-2"
           >
             <div className="tactile-btn-primary flex h-8 w-8 shrink-0 items-center justify-center rounded-ctrl text-xs font-bold">

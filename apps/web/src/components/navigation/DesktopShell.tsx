@@ -135,8 +135,16 @@ export default function DesktopShell({
   const showGlobalQuickWo =
     Boolean(user) &&
     hasPermission(PERMISSIONS.TICKET_CREATE) &&
-    pathname !== '/' &&
-    !visibleActions.some((a) => a.id === 'create-wo');
+    pathname !== '/tickets' &&
+    !visibleActions.some((a) => a.id === 'create-wo' || a.id === 'dash-new-wo');
+
+  const homeHref =
+    hasPermission(PERMISSIONS.DASHBOARD_VIEW) ||
+    hasPermission(PERMISSIONS.TICKET_READ) ||
+    hasPermission(PERMISSIONS.FLEET_READ) ||
+    hasPermission(PERMISSIONS.WORKFORCE_ROSTER_VIEW)
+      ? '/'
+      : '/public';
 
   const renderSidebarContent = (onNavigate?: () => void, compactRail = false) => (
     <div className="flex h-full flex-col">
@@ -147,7 +155,7 @@ export default function DesktopShell({
         }`}
       >
         <Link
-          href={hasPermission(PERMISSIONS.TICKET_READ) ? '/' : '/public'}
+          href={homeHref}
           onClick={onNavigate}
           className="flex items-center gap-3"
           title="MineColabs — Mining FMS Platform"
@@ -398,14 +406,24 @@ export default function DesktopShell({
                   )}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={clearPovPreview}
-                className="tactile-btn-secondary inline-flex items-center gap-1 rounded-ctrl px-2.5 py-1 text-[11px] font-bold text-mc-text"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{t('Kembali ke Super Admin', 'Exit POV Preview')}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {pathname !== '/' && (
+                  <Link
+                    href="/"
+                    className="tactile-btn-primary inline-flex items-center gap-1 rounded-ctrl px-2.5 py-1 text-[11px] font-bold"
+                  >
+                    <span>{t('Lihat Main Dashboard', 'View Main Dashboard')}</span>
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={clearPovPreview}
+                  className="tactile-btn-secondary inline-flex items-center gap-1 rounded-ctrl px-2.5 py-1 text-[11px] font-bold text-mc-text"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t('Kembali ke Super Admin', 'Exit POV Preview')}</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -439,7 +457,7 @@ export default function DesktopShell({
               <div className="flex items-center gap-2">
                 {showGlobalQuickWo && (
                   <Link
-                    href="/?newWo=1"
+                    href="/tickets?newWo=1"
                     className="tactile-btn-primary hidden h-8 items-center gap-1 rounded-ctrl px-2.5 text-xs font-semibold xl:inline-flex"
                     title={t('Buat Work Order baru dengan cepat', 'Quick create new Work Order')}
                   >
