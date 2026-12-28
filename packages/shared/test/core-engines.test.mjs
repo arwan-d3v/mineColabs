@@ -24,6 +24,9 @@ import {
   sortNotificationsQueue,
   groupMediaAttachmentsForPrint,
   canRoleDeleteMedia,
+  resolveEffectivePermissions,
+  resolveEffectiveDashboardConfig,
+  getDefaultDashboardConfigForRole,
 } from '../src/engines.ts';
 import {
   buildS3PresignedGetUrl,
@@ -876,4 +879,51 @@ test('canRoleDeleteMedia enforces Foreman and above RBAC policy for deleting att
   assert.equal(canRoleDeleteMedia('GUEST'), false);
   assert.equal(canRoleDeleteMedia(null), false);
   assert.equal(canRoleDeleteMedia(undefined), false);
+});
+
+test('v2.0-A resolveEffectivePermissions applies per-user GRANT/REVOKE overrides while keeping SUPER_ADMIN unrestricted', () => {
+  const techRolePerms = ['ticket:read', 'ticket:create', 'workforce:roster_view'];
+  const effective = resolveEffectivePermissions(
+    techRolePerms,
+    [
+      { code: 'media:delete', effect: 'GRANT' },
+      { code: 'ticket:create', effect: 'REVOKE' },
+    ],
+    'TECHNICIAN',
+  );
+  assert.deepEqual(effective, ['media:delete', 'ticket:read', 'workforce:roster_view']);
+
+  const superAdminPerms = resolveEffectivePermissions(
+    techRolePerms,
+    [{ code: 'ticket:read', effect: 'REVOKE' }],
+    'SUPER_ADMIN',
+    ['ticket:read', 'rbac:write', 'media:delete'],
+  );
+  assert.deepEqual(superAdminPerms, ['media:delete', 'rbac:write', 'ticket:read']);
+});
+
+test('v2.0-A resolveEffectiveDashboardConfig cascades User override > Role config > Built-in Role default', () => {
+  const techDefault = getDefaultDashboardConfigForRole('TECHNICIAN');
+  assert.equal(techDefault.defaultLandingRoute, '/');
+  assert.deepEqual(techDefault.widgets, [
+    'MY_TODAY_SHIFT',
+    'MY_ASSIGNED_WO',
+    'QUICK_ACTION_TILES',
+  ]);
+
+  const withRoleConfig = resolveEffectiveDashboardConfig(
+    'TECHNICIAN',
+    { defaultLandingRoute: '/workforce', widgets: ['MY_TODAY_SHIFT', 'FLEET_SAFETY_BOARD'] },
+    null,
+  );
+  assert.equal(withRoleConfig.defaultLandingRoute, '/workforce');
+  assert.deepEqual(withRoleConfig.widgets, ['MY_TODAY_SHIFT', 'FLEET_SAFETY_BOARD']);
+
+  const withUserOverride = resolveEffectiveDashboardConfig(
+    'TECHNICIAN',
+    { defaultLandingRoute: '/workforce', widgets: ['MY_TODAY_SHIFT'] },
+    { defaultLandingRoute: '/fleet', widgets: ['FLEET_SAFETY_BOARD', 'MY_ASSIGNED_WO'] },
+  );
+  assert.equal(withUserOverride.defaultLandingRoute, '/fleet');
+  assert.deepEqual(withUserOverride.widgets, ['FLEET_SAFETY_BOARD', 'MY_ASSIGNED_WO']);
 });

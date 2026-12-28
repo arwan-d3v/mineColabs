@@ -82,6 +82,8 @@ enum AuditAction {
   USER_PROFILE_UPDATED
   USER_PASSWORD_CHANGED
   ROLE_PERMISSIONS_UPDATED
+  USER_PERMISSIONS_UPDATED
+  DASHBOARD_CONFIG_UPDATED
   ORG_ENTITY_CREATED
   ORG_ENTITY_UPDATED
   MASTER_ENTITY_CREATED
@@ -233,34 +235,41 @@ enum RosterPositionGroup {
   OFFICE
 }
 
+enum PermissionOverrideEffect {
+  GRANT
+  REVOKE
+}
+
 // =============================================================================
-// RBAC 6 + 1 Public (Dynamic Role-Permission Matrix)
+// RBAC 6 + 1 Public (Dynamic Role-Permission Matrix + Per-User Overrides & Dashboard POV)
 // =============================================================================
 
 model Role {
-  id          String           @id @default(cuid())
-  code        RoleCode         @unique
-  name        String
-  description String?
-  level       Int              @default(10)
-  isSystem    Boolean          @default(true)
-  isPublic    Boolean          @default(false)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id              String           @id @default(cuid())
+  code            RoleCode         @unique
+  name            String
+  description     String?
+  level           Int              @default(10)
+  isSystem        Boolean          @default(true)
+  isPublic        Boolean          @default(false)
+  dashboardConfig Json?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   permissions RolePermission[]
   users       User[]
 }
 
 model Permission {
-  id          String           @id @default(cuid())
-  code        String           @unique
+  id          String                   @id @default(cuid())
+  code        String                   @unique
   module      String
   label       String
   description String?
-  createdAt   DateTime         @default(now())
+  createdAt   DateTime                 @default(now())
 
-  roles       RolePermission[]
+  roles         RolePermission[]
+  userOverrides UserPermissionOverride[]
 
   @@index([module])
 }
@@ -273,6 +282,19 @@ model RolePermission {
   assignedAt   DateTime   @default(now())
 
   @@id([roleId, permissionId])
+}
+
+model UserPermissionOverride {
+  userId       String
+  permissionId String
+  effect       PermissionOverrideEffect
+  assignedAt   DateTime                 @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permissionId])
+  @@index([userId])
 }
 
 // =============================================================================
@@ -484,19 +506,21 @@ model Employee {
 // =============================================================================
 
 model User {
-  id           String         @id @default(cuid())
-  email        String         @unique
-  fullName     String
-  avatarUrl    String?
-  passwordHash String
-  role         RoleCode       @default(TECHNICIAN)
-  roleId       String?
-  roleRef      Role?          @relation(fields: [roleId], references: [id], onDelete: SetNull)
-  isActive     Boolean        @default(true)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id              String         @id @default(cuid())
+  email           String         @unique
+  fullName        String
+  avatarUrl       String?
+  passwordHash    String
+  role            RoleCode       @default(TECHNICIAN)
+  roleId          String?
+  roleRef         Role?          @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  isActive        Boolean        @default(true)
+  dashboardConfig Json?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
   employee              Employee?
+  permissionOverrides   UserPermissionOverride[]
   refreshTokens         RefreshToken[]
   reportedTickets       Ticket[]              @relation("TicketReporter")
   assignedTickets       Ticket[]              @relation("TicketAssignee")

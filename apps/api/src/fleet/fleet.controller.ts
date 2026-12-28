@@ -28,13 +28,21 @@ import {
 import { FleetService } from './fleet.service';
 
 function resolveApiBaseUrl(req: Request): string {
+  const host = req.get('host') || '';
+  const isLocalRequest =
+    host.startsWith('localhost') ||
+    host.startsWith('127.0.0.1') ||
+    host.startsWith('[::1]');
   const configured = process.env.PUBLIC_API_URL?.trim();
-  if (configured) return configured.replace(/\/$/, '');
+  const isPlaceholder = Boolean(configured && /\.example\.com(?:\/|$)/i.test(configured));
+
+  if (configured && !(isLocalRequest && isPlaceholder)) {
+    return configured.replace(/\/$/, '');
+  }
   const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)
     ?.split(',')[0]
     ?.trim();
   const proto = forwardedProto || req.protocol || 'http';
-  const host = req.get('host');
   return host ? `${proto}://${host}` : '';
 }
 
@@ -44,19 +52,19 @@ export class FleetController {
   constructor(private readonly fleetService: FleetService) {}
 
   @Get('overview')
-  @Permissions(PERMISSIONS.TICKET_READ)
+  @Permissions(PERMISSIONS.FLEET_READ)
   getOverview() {
     return this.fleetService.getOverview();
   }
 
   @Get('vehicles')
-  @Permissions(PERMISSIONS.TICKET_READ)
+  @Permissions(PERMISSIONS.FLEET_READ)
   listVehicles(@Query('includeInactive') includeInactive?: string) {
     return this.fleetService.listVehicles(includeInactive === 'true');
   }
 
   @Post('vehicles')
-  @Permissions(PERMISSIONS.MASTER_WRITE)
+  @Permissions(PERMISSIONS.FLEET_MANAGE)
   createVehicle(
     @Body() dto: CreateVehicleDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -67,7 +75,7 @@ export class FleetController {
   }
 
   @Patch('vehicles/:id')
-  @Permissions(PERMISSIONS.MASTER_WRITE)
+  @Permissions(PERMISSIONS.FLEET_MANAGE)
   updateVehicle(
     @Param('id') id: string,
     @Body() dto: UpdateVehicleDto,
@@ -91,13 +99,13 @@ export class FleetController {
   }
 
   @Get('templates')
-  @Permissions(PERMISSIONS.TICKET_READ)
+  @Permissions(PERMISSIONS.FLEET_READ)
   listTemplates() {
     return this.fleetService.listTemplates();
   }
 
   @Post('templates')
-  @Permissions(PERMISSIONS.MASTER_WRITE)
+  @Permissions(PERMISSIONS.FLEET_MANAGE)
   createTemplate(
     @Body() dto: CreatePrestartTemplateDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -108,13 +116,13 @@ export class FleetController {
   }
 
   @Delete('templates/:id')
-  @Permissions(PERMISSIONS.MASTER_WRITE)
+  @Permissions(PERMISSIONS.FLEET_MANAGE)
   deactivateTemplate(@Param('id') id: string) {
     return this.fleetService.deactivateTemplate(id);
   }
 
   @Get('prestarts')
-  @Permissions(PERMISSIONS.TICKET_READ)
+  @Permissions(PERMISSIONS.FLEET_READ)
   listPrestarts(
     @Query('vehicleId') vehicleId?: string,
     @Query('limit') limitRaw?: string,
@@ -127,7 +135,7 @@ export class FleetController {
   }
 
   @Get('prestarts/:id')
-  @Permissions(PERMISSIONS.TICKET_READ)
+  @Permissions(PERMISSIONS.FLEET_READ)
   getPrestartDetail(
     @Param('id') id: string,
     @CurrentUser() actor: AuthenticatedUser,
@@ -137,7 +145,7 @@ export class FleetController {
   }
 
   @Post('prestarts')
-  @Permissions(PERMISSIONS.TICKET_READ)
+  @Permissions(PERMISSIONS.FLEET_PRESTART)
   submitPrestart(
     @Body() dto: SubmitPrestartDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -150,13 +158,13 @@ export class FleetController {
   }
 
   @Get('defects')
-  @Permissions(PERMISSIONS.TICKET_READ)
+  @Permissions(PERMISSIONS.FLEET_READ)
   listDefects(@Query('status') status?: DefectReportStatus) {
     return this.fleetService.listDefects(status);
   }
 
   @Post('defects')
-  @Permissions(PERMISSIONS.TICKET_CREATE)
+  @Permissions(PERMISSIONS.FLEET_DEFECT)
   createManualDefect(
     @Body() dto: CreateManualDefectDto,
     @CurrentUser() actor: AuthenticatedUser,

@@ -26,13 +26,13 @@ import {
 } from 'lucide-react';
 import {
   ALLOWED_TICKET_TRANSITIONS,
-  canRoleDeleteMedia,
   EmployeeDto,
   MaterialCatalogDto,
   MaterialRequestStatus,
   PERMISSIONS,
   SOCKET_EVENTS,
   TicketDto,
+  TicketLookupsDto,
   TicketStatus,
   UserSummary,
 } from '@minecolabs/shared';
@@ -122,22 +122,41 @@ export default function TicketDetailPage() {
   const loadData = useCallback(async () => {
     if (!params.id) return;
     try {
-      const [t, u, emps, mats] = await Promise.all([
+      const [t, lookups] = await Promise.all([
         apiFetch<TicketDto>(`/tickets/${params.id}`),
-        apiFetch<UserSummary[]>('/users').catch(() => [] as UserSummary[]),
-        apiFetch<EmployeeDto[]>('/employees').catch(() => [] as EmployeeDto[]),
-        apiFetch<MaterialCatalogDto[]>('/masters/materials').catch(
-          () => [] as MaterialCatalogDto[],
-        ),
+        apiFetch<TicketLookupsDto>('/tickets/lookups').catch(() => null),
       ]);
       setTicket(t);
-      setUsers(u);
-      setEmployees(emps);
-      setMaterialCatalog(mats);
-      void Promise.all([
-        writeCache(`ticket:${params.id}`, t),
-        writeCache('masters:materials', mats),
-      ]);
+      if (lookups) {
+        setUsers(
+          lookups.assignees.map((a) => ({
+            id: a.id,
+            email: '',
+            fullName: a.fullName,
+            role: a.role,
+            employee: a.employeeCode
+              ? { id: '', employeeCode: a.employeeCode }
+              : null,
+          })),
+        );
+        setEmployees(
+          lookups.employees.map((e) => ({
+            id: e.id,
+            employeeCode: e.employeeCode,
+            fullName: e.fullName,
+            position: e.positionTitle ? { id: '', code: '', title: e.positionTitle, gradeLevel: 0, defaultRoleCode: t.reporter.role } : null,
+            department: e.departmentName ? { id: '', code: '', name: e.departmentName } : null,
+          })) as unknown as EmployeeDto[],
+        );
+        const mats = lookups.materials.map((m) => ({
+          ...m,
+          specification: null,
+          isActive: true,
+        })) as MaterialCatalogDto[];
+        setMaterialCatalog(mats);
+        void writeCache('masters:materials', mats);
+      }
+      void writeCache(`ticket:${params.id}`, t);
     } catch (err) {
       if (isNetworkOrOfflineError(err)) {
         const [cachedTicket, cachedList, cachedMats] = await Promise.all([
@@ -1322,8 +1341,8 @@ export default function TicketDetailPage() {
             <TicketMediaSection
               ticketId={ticket.id}
               ticketCode={ticket.code}
-              canUpload={canUpdate}
-              canDelete={Boolean(canUpdate && user && canRoleDeleteMedia(user.role))}
+              canUpload={canUpdate && hasPermission(PERMISSIONS.MEDIA_UPLOAD)}
+              canDelete={hasPermission(PERMISSIONS.MEDIA_DELETE)}
               isTerminalLocked={
                 ticket.status === TicketStatus.CLOSED ||
                 ticket.status === TicketStatus.CANCELLED

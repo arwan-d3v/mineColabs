@@ -24,6 +24,7 @@ import {
   SiteDto,
   TicketCategoryDto,
   TicketDto,
+  TicketLookupsDto,
   TicketPriority,
   TicketStatus,
   WorkType,
@@ -121,24 +122,31 @@ export default function DashboardPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [t, eq, cat, s, d] = await Promise.all([
+      const [t, lookups] = await Promise.all([
         apiFetch<TicketDto[]>('/tickets'),
-        apiFetch<EquipmentDto[]>('/masters/equipment').catch(() => [] as EquipmentDto[]),
-        apiFetch<TicketCategoryDto[]>('/masters/categories').catch(() => [] as TicketCategoryDto[]),
-        apiFetch<SiteDto[]>('/org/sites').catch(() => [] as SiteDto[]),
-        apiFetch<DepartmentDto[]>('/org/departments').catch(() => [] as DepartmentDto[]),
+        apiFetch<TicketLookupsDto>('/tickets/lookups').catch(() => null),
       ]);
+      const eq = (lookups?.equipment ?? []) as unknown as EquipmentDto[];
+      const cat = (lookups?.categories ?? []) as unknown as TicketCategoryDto[];
+      const s = (lookups?.sites ?? []) as unknown as SiteDto[];
+      const d = (lookups?.departments ?? []) as unknown as DepartmentDto[];
       setTickets(t);
-      setEquipment(eq);
-      setCategories(cat);
-      setSites(s);
-      setDepartments(d);
+      if (lookups) {
+        setEquipment(eq);
+        setCategories(cat);
+        setSites(s);
+        setDepartments(d);
+      }
       void Promise.all([
         writeCache('tickets:list', t),
-        writeCache('masters:equipment', eq),
-        writeCache('masters:categories', cat),
-        writeCache('org:sites', s),
-        writeCache('org:departments', d),
+        ...(lookups
+          ? [
+              writeCache('masters:equipment', eq),
+              writeCache('masters:categories', cat),
+              writeCache('org:sites', s),
+              writeCache('org:departments', d),
+            ]
+          : []),
       ]);
     } catch (err) {
       if (isNetworkOrOfflineError(err)) {

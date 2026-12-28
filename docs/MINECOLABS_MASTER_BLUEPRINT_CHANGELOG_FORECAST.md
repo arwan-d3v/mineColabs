@@ -1,13 +1,13 @@
 # MineColabs — Master Blueprint, Changelog, Typing History & Forecast Plan
 
 **Single Source of Truth (`/docs`)**  
-**Versi Dokumen:** `2.8.4` (Konsolidasi Penuh — **11/11 Segmen Fungsional, Fase A–F, Batch Import v1.4, PWA/APK v1.5, Notification Center v1.5.2 & Field Media Multi-Upload/Print/RBAC v1.5.4 Tuntas 100%**)  
+**Versi Dokumen:** `2.9.0` (Konsolidasi Penuh — **v1.5.4 + v2.0-A Granular RBAC Control Center, Per-User Overrides, Dashboard POV Config & Ticket Lookups Tuntas 100% · Roadmap v2.0-B/C/D Terjadwal**)  
 **Tanggal Pembaruan:** `2026-12-28`  
 **Repository:** `colabs-tools` (`MineColabs — Mining FMS Collaboration Platform`)  
 **Menggabungkan & Menggantikan:** `BLUEPRINT_EXISTING.md`, `FEATURE_BLUEPRINT.md`, `UI_GUIDELINES.md`, `DEPLOYMENT.md`, `AUDIT_END_TO_END_AND_BENCHMARK.md`
 
 > **Status Eksekusi Saat Ini:**  
-> - **Git `origin/main`:** P0 Security (`14adc24`) + Fase A (`c7cc358`) + Fase B (`57bfbbc`) + Fase C1 & C2 (`32a56f0`) + Fase D1 & D2 (`f6c2f85`) + Fase E (`f871e69`) + Fase F (`967b193`) + v1.4 Batch Import (`002d461`) + v1.5 PWA & APK Optimization (`3e19cc4`) + v1.5.1–v1.5.2 Notification Monitoring Console (`420a99c`, `9acb5d0`) + v1.5.3 Field Media Multi-Upload & A4 Print Appendix (`a3d68d8`, `f3e0261`) + **v1.5.4 Media Delete RBAC (Foreman+) & Select/Deselect All Checklist** (`canRoleDeleteMedia` guard pada `DELETE /api/media/:id` & endpoint baru `POST /api/media/bulk-delete` khusus **Foreman, Supervisor, Admin, Super Admin**, tombol eksplisit **Tandai Semua** & **Deselect All** pada Checklist Galeri & Antrean Unggah, & **20/20 Unit Test Lokal LULUS** + verifikasi live RBAC lintas role `Technician`/`Leader` → `403`, `Foreman` → `201`).  
+> - **Git `origin/main`:** P0–Fase F + v1.4 + v1.5–v1.5.4 (`e2183ef`, `93619e3`) + **v2.0-A Super Admin RBAC Control Center (Role + Users Inside Role + Dashboard POV & Lookups)** (38 granular permissions, `UserPermissionOverride` GRANT/REVOKE per user, `Role.dashboardConfig` & `User.dashboardConfig`, auto-sync permission on startup, `GET /api/tickets/lookups`, `PUT /api/rbac/roles/:code/dashboard`, `PUT /api/rbac/users/:userId/overrides`, UI 3-tab `/admin/rbac` dengan daftar user di dalam tiap role, preset 1-klik, & live **Preview POV**, & **22/22 Unit Test Lokal LULUS** + verifikasi live E2E).  
 > - **Siap Pull & Rebuild di VPS Debian 12** kapan pun Anda siap deploy (`git pull && docker compose up -d --build`).
 
 ---
@@ -363,7 +363,9 @@ Service `db-backup` menjalankan `pg_dump` harian pukul `02:00 UTC` via `infra/ba
 | **`9acb5d0`** | 2026-12-28 10:15 | **v1.5.2 — Desktop Monitoring Console, Per-Tab Day/Date/Priority Sort & Unified Native Pop-Up Permission** | **Shared Queue Engine (`packages/shared/src/engines.ts` & `index.ts`):** tambah `NotificationSortMode` (`'priority' \| 'date' \| 'day'`) pada `sortNotificationsQueue()` dengan dukungan custom `dayKeyFn` lokal; tab `ALL`, `UNREAD`, dan `READ` masing-masing memiliki sort independen (`Priority`, `Date`, `Day`); notifikasi pertama masuk selalu di bagian bawah, item yang ditandai dibaca di `ALL`/`UNREAD` otomatis turun ke bawah divider **"Sudah Dibaca / Read"** di tab `ALL` dan naik ke posisi `#1` paling atas di tab `READ` (default `date` = `readAt DESC`). **Backend (`notifications.service.ts`):** ubah `getInbox()` memakai `orderBy: [{ isRead: 'asc' }, { createdAt: 'desc' }]` dan naikkan batas `limit` ke `200` (fetch `120`) agar notifikasi `UNREAD` tidak pernah terpotong riwayat lama. **Desktop Monitoring UI & Color Highlights (`NotificationBell.tsx`, `Surface.tsx`):** perluas modal ke `max-w-6xl` + `h-[min(88vh,860px)]` dengan pinned header & scroll list penuh (`dialogClassName` & `bodyClassName` pada `GlassModal`), tambah **Severity Monitor Strip** (`CRITICAL`/`WARNING`/`INFO` clickable filter), kolom pencarian cepat, Day Group Headers untuk sort `Day`, serta highlight warna kontras terpisah untuk **Priority** (merah + pulse dot / amber / biru), **Day** (hijau *Hari Ini*, amber *Kemarin*, slate), **Date** (info/biru), dan **Time** (merah/amber untuk alert baru `<15m` / `CRITICAL`). **Unified Native Pop-Up Permission (Desktop Web / PWA / Capacitor APK):** tambah **Proactive Pre-Permission Pop-Up** (frosted portal `z-[85]` dengan snooze 24 jam & *"Jangan tanya lagi"*) yang mendeteksi otomatis Desktop Browser, Mobile/Desktop PWA, iOS Safari (panduan *Share → Add to Home Screen*), serta Android APK Capacitor; perluas `capacitor-bridge.ts` (`getNativePushPermissionState()`, `createChannel('minecolabs_alerts', importance: 5)`, `pushNotificationReceived`, `pushNotificationActionPerformed`, `requestIfPrompt`) dan bump `sw.js` ke `minecolabs-shell-v7` + sinkronisasi `smoke.spec.ts`. **Verification:** **18/18 unit test PASS**, Docker build `api` + `web` clean (zero TS/Next errors), dan verifikasi live endpoint `localhost:3000/fleet`, `sw.js` v7, serta `localhost:4000/api/notifications` LULUS. |
 | **`a3d68d8`** | 2026-12-28 11:00 | **v1.5.3 — Field Media Multi-Photo Upload, Checklist, Auto-Hide Progress/Error Pop-Up & A4 Print Appendix** | **Dev Signed URL Fix (`docker-compose.dev.yml`, `media.controller.ts`):** set `PUBLIC_API_URL: http://localhost:4000` untuk `api` lokal + fallback cerdas `resolveApiBaseUrl()` yang mengabaikan placeholder `*.example.com` saat diakses dari `localhost`/`127.0.0.1` sehingga thumbnail & foto cetak tampil 100% di lokal maupun produksi Cloudflare Tunnel. **Real-Time XHR Upload Engine (`apps/web/src/lib/api.ts`):** tambah `apiUploadWithProgress()` berbasis `XMLHttpRequest` (`xhr.upload.onprogress` `0% → 100%`, timeout & network error detection, single-flight 401 refresh retry). **Multi-Photo Staging, Checklist & Auto-Hide Pop-Up (`TicketMediaSection.tsx`):** aktifkan `multiple` picker + area *drag-and-drop* + append kamera lapangan, **Staging Checklist** (centang/lepas per file, *Pilih Semua*, *Bulk Stage Selector*, validasi ukuran/format instan, & caption per file), **Gallery Checklist** (hapus massal & tombol **Cetak X Terpilih** via `?mediaIds=...`), GPS non-blocking 2 detik via `getCurrentPositionNativeAware`, serta **Floating Progress & Error Pop-Up** (frosted portal `z-[92]` dengan progress bar total & per file, countdown **auto-hide 3,6 detik** saat sukses, dan tetap terbuka + tombol **Coba Lagi Gagal** bila ada error). **Structured A4 Print Appendix (`packages/shared/src/engines.ts`, `/tickets/[id]/print/page.tsx`, `globals.css`):** tambah `groupMediaAttachmentsForPrint()` yang mengelompokkan semua foto tanpa batas 6 item (`BEFORE → PROGRESS → AFTER` kronologis) & memisahkan PDF ke tabel dokumen terstruktur; pisahkan Section 6 menjadi **Dedicated Photo & Document Evidence Appendix** dengan smart A4 page-break preview divider, kontrol toolbar (*Lampiran*, *2-Kolom Besar / 3-Kolom Ringkas*, *Checklist Filter*), `loading="eager"` resolusi penuh `att.url` + re-measure `onLoad`, dan CSS `.wo-print-photo-card` (`break-inside: avoid`) + `.wo-print-stage-heading` (`break-after: avoid`) agar foto tidak terpotong di kertas A4. **Verification:** **19/19 unit test PASS**, Docker build `api` + `web` clean, dan E2E live test upload PNG/PDF + signed download HTTP 200 + penolakan spoofed file HTTP 400 + `/tickets/[id]/print` HTTP 200 LULUS. |
 | **`f3e0261`** | 2026-12-28 11:13 | **v1.5.3.1 — Desktop IP Geolocation Accuracy Tolerance & Bulk Stage Select Fix** | Naikkan `@Max(5_000_000)` pada `UploadMediaDto.gpsAccuracyM` (`media.dto.ts`) + sanitasi & clamp koordinat di `getCurrentPositionNativeAware()` (`capacitor-bridge.ts`) agar geolocation berbasis IP/Wi-Fi pada desktop (`accuracy > 100 km`) tetap berhasil terunggah tanpa HTTP 400; perbaiki tinggi dropdown `Tahap Massal` & format akurasi `km` pada lightbox di `TicketMediaSection.tsx`. |
-| **v1.5.4** | 2026-12-28 11:25 | **v1.5.4 — Media Delete RBAC (Foreman+) & Explicit Select All / Deselect All Checklist** | **Shared & Backend RBAC (`packages/shared/src/engines.ts`, `media.service.ts`, `media.controller.ts`, `media.dto.ts`):** tambah `MEDIA_DELETE_ALLOWED_ROLES` & `canRoleDeleteMedia()` (`FOREMAN`, `SUPERVISOR`, `ADMIN`, `SUPER_ADMIN`); kunci `DELETE /api/media/:id` dan endpoint baru **`POST /api/media/bulk-delete`** (`BulkDeleteMediaDto`, audit trail per file + realtime `TICKET_UPDATED`) hanya untuk **Foreman ke atas** (Technician & Leader Technician tetap dapat unggah foto lapangan & cetak selektif, namun ditolak `403 Forbidden` saat mencoba hapus). **Frontend Checklist & RBAC UI (`/tickets/[id]/page.tsx`, `TicketMediaSection.tsx`):** teruskan prop `canDelete` berbasis `canRoleDeleteMedia(user.role)`, sembunyikan aksi hapus tunggal & massal untuk role di bawah Foreman (dengan badge info *Hapus file khusus Foreman ke atas*), serta tampilkan tombol eksplisit **`Tandai Semua`** (`Select All`) & **`Deselect All`** lengkap dengan counter terpilih pada Checklist Galeri (hapus massal / cetak selektif) maupun Antrean Unggah. **Verification:** **20/20 unit test PASS**, Docker build `api` + `web` clean, dan live RBAC E2E test (`Technician` upload `201` / delete `403` / bulk-delete `403`; `Leader Technician` delete `403` / bulk-delete `403`; `Foreman` bulk-delete `201`) LULUS. |
+| **`e2183ef`** | 2026-12-28 11:25 | **v1.5.4 — Media Delete RBAC (Foreman+) & Explicit Select All / Deselect All Checklist** | **Shared & Backend RBAC (`packages/shared/src/engines.ts`, `media.service.ts`, `media.controller.ts`, `media.dto.ts`):** tambah `MEDIA_DELETE_ALLOWED_ROLES` & `canRoleDeleteMedia()` (`FOREMAN`, `SUPERVISOR`, `ADMIN`, `SUPER_ADMIN`); kunci `DELETE /api/media/:id` dan endpoint baru **`POST /api/media/bulk-delete`** (`BulkDeleteMediaDto`, audit trail per file + realtime `TICKET_UPDATED`) hanya untuk **Foreman ke atas** (Technician & Leader Technician tetap dapat unggah foto lapangan & cetak selektif, namun ditolak `403 Forbidden` saat mencoba hapus). **Frontend Checklist & RBAC UI (`/tickets/[id]/page.tsx`, `TicketMediaSection.tsx`):** teruskan prop `canDelete` berbasis `canRoleDeleteMedia(user.role)`, sembunyikan aksi hapus tunggal & massal untuk role di bawah Foreman (dengan badge info *Hapus file khusus Foreman ke atas*), serta tampilkan tombol eksplisit **`Tandai Semua`** (`Select All`) & **`Deselect All`** lengkap dengan counter terpilih pada Checklist Galeri (hapus massal / cetak selektif) maupun Antrean Unggah. **Verification:** **20/20 unit test PASS**, Docker build `api` + `web` clean, dan live RBAC E2E test (`Technician` upload `201` / delete `403` / bulk-delete `403`; `Leader Technician` delete `403` / bulk-delete `403`; `Foreman` bulk-delete `201`) LULUS. |
+| **`93619e3`** | 2026-12-28 11:36 | **v1.5.4.1 — Profile Avatar Cropper Original Aspect Ratio Fix** | Perbaiki race condition `onLoad` pada `data:` URL di `AvatarCropModal.tsx` dengan `Image` probe deterministik sehingga foto profil tampil 100% pada rasio asli (tanpa stretch 1:1) dan tombol Simpan langsung aktif; tambah tombol cepat **Utuh (Fit)** & **Isi Lingkaran**, wheel zoom non-passive, serta badge dimensi asli. |
+| **v2.0-A** | 2026-12-28 12:12 | **v2.0-A — Super Admin RBAC Control Center (38 Granular Permissions, Per-User Overrides, Dashboard POV & Lookups)** | **Schema & Shared (`schema.prisma`, `packages/shared`):** tambah enum `PermissionOverrideEffect` (`GRANT`/`REVOKE`), model `UserPermissionOverride`, kolom `Role.dashboardConfig` & `User.dashboardConfig`, `AuditAction.USER_PERMISSIONS_UPDATED` & `DASHBOARD_CONFIG_UPDATED`, 13 permission granular baru (total **38 permissions**: `dashboard:view`, `ticket:print`, `media:upload/delete`, `fleet:read/prestart/defect/manage`, `workforce:roster_view/attendance_self/training_view`, `import:execute`, `kpi:export`), serta engine `resolveEffectivePermissions()` & `resolveEffectiveDashboardConfig()`. **Backend (`rbac.service.ts`, `rbac.controller.ts`, `auth.service.ts`, `jwt.strategy.ts`, `realtime.gateway.ts`, `fleet.controller.ts`, `media.service.ts`, `tickets.service.ts`):** auto-sync 38 permission & pengetatan default POV `TECHNICIAN` (15 izin: tanpa `employee:read`/`org:read`/`master:read`/`kpi:read`/`media:delete`) & `LEADER_TECHNICIAN` (16 izin) saat startup; `getEffectiveUserAccess()` aktif serentak di Login, JWT Guard, & WebSocket; endpoint `PUT /api/rbac/roles/:code/dashboard`, `PUT /api/rbac/users/:userId/overrides`, & `GET /api/tickets/lookups` agar form WO teknisi tetap berfungsi penuh tanpa izin HR/Master. **Frontend (`/admin/rbac`, `auth-context.tsx`, `DesktopShell.tsx`, `MobileShell.tsx`, `navConfig.ts`, `page.tsx`, `/tickets/[id]/page.tsx`):** Control Center 3 tab (**Role POV, Users & Dashboard**, **Matriks Modul + Preset 1-Klik**, **Akun & Sesi**), daftar user di dalam tiap role lengkap dengan modal **Customize User** (`Inherit` / `+ Grant` / `- Revoke` + Custom Dashboard override per user), serta **Live Preview POV Banner** untuk Super Admin. **Verification:** **22/22 unit test PASS**, Docker build `api` + `web` clean, dan live E2E test (38 perms, Technician/Leader `403` di `/employees` & `200` di `/tickets/lookups` + `/fleet/overview`, per-user GRANT/REVOKE + Custom Dashboard override & reset) LULUS. |
 
 ## 2.2 Log Detail File Perubahan P0 (`14adc24`)
 
@@ -414,8 +416,8 @@ Service `db-backup` menjalankan `pg_dump` harian pukul `02:00 UTC` via `infra/ba
 ### Segmen 4 — Master Data sebagai Entitas Unik *(✅ Aktif 100%)*
 - **4.1–4.2:** `Site`, `Department`, `Section`, `Position`, `Equipment` (`serialNumber @unique`), `TicketCategory`, `MaterialCatalog` dengan soft-archive `isActive` yang dilindungi cek referensi WO aktif, dilengkapi **Batch Import CSV/Excel Paste** (`EQUIPMENT`, `MATERIALS`, `CATEGORIES`) dengan Dry-Run Preview & Error CSV.
 
-### Segmen 5 — Admin Panel & RBAC Granular *(✅ Aktif 98%)*
-- **5.1–5.2:** 6+1 Role (`SUPER_ADMIN` s/d `GUEST`), 25 `PERMISSIONS`, `PermissionsGuard`, `/admin/rbac`, `ROLE_RANK` guard, guard `Position.defaultRoleCode = SUPER_ADMIN`, revoke token/WS otomatis, serta manajemen & **Revoke Sessions** per akun.
+### Segmen 5 — Admin Panel & RBAC Granular *(✅ Aktif 100% — v2.0-A)*
+- **5.1–5.3:** 6+1 Role (`SUPER_ADMIN` s/d `GUEST`), **38 `PERMISSIONS` granular lintas 13 modul**, `UserPermissionOverride` (`GRANT`/`REVOKE` per akun), `Role.dashboardConfig` & `User.dashboardConfig` (Landing Page + Widget Main Dashboard per Role & per User), `/admin/rbac` 3-tab Control Center (Role POV + Users Inside Role + Module Matrix + Preset + Live Preview POV), `ROLE_RANK` guard, guard `Position.defaultRoleCode = SUPER_ADMIN`, revoke token/WS otomatis, serta manajemen & **Revoke Sessions** per akun.
 
 ### Segmen 6 — Notifikasi Multi-Platform *(✅ Aktif 100% — Fase E & v1.5.2)*
 - **6.1–6.2:** `NotificationsModule` dengan kotak masuk `UserNotification` persisten (`orderBy: [{ isRead: 'asc' }, { createdAt: 'desc' }]`, `limit` s/d `200`) + In-App Socket.IO (`notification:created` pada room `user:<ID>`) + Web Push API (VAPID via `sw.js` v7 `push`/`notificationclick`) + FCM Android push adapter (Capacitor `checkPermissions`, channel high-importance `minecolabs_alerts`, `pushNotificationReceived`, & `pushNotificationActionPerformed`); Notification Monitoring Center luas (`max-w-6xl`, 3 tab `ALL`/`UNREAD`/`READ`, sort independen `Priority`/`Date`/`Day`, highlight warna Priority/Day/Date/Time, dan proactive Pre-Permission Pop-Up untuk Desktop Web, PWA/Mobile PWA, & Capacitor APK); trigger real-time WO `CRITICAL`/Assign/Approval/Rework & Unit Grounded, serta scanner SLA & expiry sertifikat/dokumen sarana H-60/H-30/H-7 (`dedupeKey` harian anti-spam).
@@ -444,17 +446,16 @@ Service `db-backup` menjalankan `pg_dump` harian pukul `02:00 UTC` via `infra/ba
 
 ---
 
-# Bagian 4 — Status Penyelesaian Roadmap, Rollout & Plan Optimasi PWA/APK (v1.5)
+# Bagian 4 — Status Penyelesaian Roadmap, Rollout & Forecast v2.0
 
 ```mermaid
 flowchart LR
-    D["Fase D (Selesai)\nField Media · S3/Local Signed URL · IndexedDB Outbox"]
-    --> E["Fase E (Selesai)\nFleet/P2H Safety Interlock · Auto-WO · Web Push & FCM"]
-    --> F["Fase F + v1.4 (Selesai)\nExcel/PDF Charts · Capacitor APK · CI/CD · Batch Import"]
-    --> G["v1.5 — PWA & APK UI/UX Polish (Selesai)\nMobile Ergonomics · Native Back/StatusBar · PNG Manifest · Mobile Cards"]
+    D["Fase D–F + v1.4 (Selesai)\nMedia · Offline · Fleet/P2H · BI Export · APK · Import"]
+    --> G["v1.5–v1.5.4 (Selesai)\nPWA/APK Polish · Notification Center · Multi-Upload & Media RBAC"]
+    --> H["v2.0 — Planned (Diskusi)\nRBAC POV Control All Module · Collapsible Sidebar · Sticky Action Bar · Sound Notifier · Custom Main Dashboard"]
 ```
 
-Seluruh **11 Segmen Fungsional**, **Fase A hingga Fase F**, **Unified Batch Import Engine (v1.4)**, dan **PWA & Android Native APK UI/UX Optimization (v1.5)** telah 100% tuntas di repository `origin/main` (17/17 unit test lokal lulus + CI/CD GitHub Actions aktif).
+Seluruh **11 Segmen Fungsional**, **Fase A–F**, **Batch Import (v1.4)**, **PWA/APK Optimization (v1.5)**, **Notification Monitoring Center (v1.5.2)**, dan **Field Media Multi-Upload / Print Appendix / Foreman+ Delete RBAC (v1.5.4)** telah 100% tuntas di `origin/main` (**20/20 unit test lokal PASS**). Rencana fase berikutnya (**v2.0**) dicatat pada **Sub-bagian 4.3** di bawah.
 
 ## 4.1 Checklist Rollout Produksi di VPS Debian 12 / Ubuntu 24.04
 1. **Pull & Rebuild Stack:**
@@ -486,6 +487,85 @@ Seluruh **11 Segmen Fungsional**, **Fase A hingga Fase F**, **Unified Batch Impo
 ### Prioritas P2 — Ergonomi Lapangan Tambang (Touch-First & Mobile Cards)
 - [x] **Touch Target Minimal `44×44px`:** Perbesar tombol P2H (`PASS` / `FAIL` / `NA`) di `/fleet`, tombol transisi Work Order di `/tickets/[id]`, dan kontrol aksi di `BatchImportModal` saat `isMobileLayout` aktif agar mudah dioperasikan satu tangan atau dengan sarung tangan kerja.
 - [x] **Mobile Clay Card Views untuk Tabel Padat:** Konversi tampilan tabel **Defect Reports** (`/fleet`), **Equipment/Materials/Categories** (`/masters`), serta **Manpower/Material** (`/tickets/[id]`) menjadi kartu vertikal (*ClayCard*) pada `isMobileLayout` untuk menghilangkan scroll horizontal berlebih di layar kecil.
+
+## 4.3 Blueprint Diskusi & Rencana Implementasi v2.0 — RBAC POV Control Center, Collapsible Navigation, Sticky Action Bar, Sound Notifier & Customizable Main Dashboard *(📝 Tahap Diskusi & Finalisasi Desain)*
+
+### Latar Belakang & Audit Kondisi Aktual
+1. **Over-Exposure Role Lapangan (`seed.ts`):** Saat ini role `TECHNICIAN` dan `LEADER_TECHNICIAN` masih membawa izin `employee:read`, `org:read`, `user:read`, `master:read`, dan `kpi:read`. Akibatnya, teknisi masih melihat menu *Employees & Org*, *Operational Masters*, dan *KPI* padahal kebutuhan operasional lapangan cukup fokus pada **Work Order, Fleet/P2H, Jadwal Roster & Absensi pribadi, Kompensasi Pribadi, dan Profil**.
+2. **Modul Baru Belum Terpisah di Matriks RBAC:** Modul `Fleet & P2H` masih menumpang `ticket:read`; `media:delete`, `import:execute`, `kpi:export`, dan sub-tab `Workforce` (Roster vs Training vs Manage) belum memiliki saklar independen di `/admin/rbac`.
+3. **Navigasi & Aksi Belum Sticky-Contextual:** Sidebar desktop selalu terbuka statis (belum *collapsible dropdown*), dan tombol aksi spesifik modul (*+ Buat WO*, *Print A4*, *Export*, *Scan SLA*, *P2H Baru*) ikut ter-scroll di dalam halaman.
+4. **Belum Ada Main Dashboard First View & Sound Alert:** Rute `/` langsung masuk ke daftar tiket (belum menjadi dashboard modular sesuai POV role yang dapat diatur Super Admin), dan notifikasi belum memiliki izin/suara alarm operasional lintas Desktop Web, Mobile PWA, & APK.
+
+### Arsitektur 5 Pilar v2.0
+
+#### Pilar 1 — Super Admin RBAC POV Control All Module (`/admin/rbac`)
+- **Pemisahan Akses Modul vs Lookup Operasional:** Sediakan endpoint lookup ringan (mis. `/tickets/lookups` untuk daftar Equipment/Material/Teknisi saat buat WO) sehingga teknisi **tidak perlu** diberi `employee:read`, `org:read`, `user:read`, atau `master:read` hanya untuk mengisi form Work Order.
+- **Granular Module & Sub-Tab Permissions (Dikelola Penuh oleh Super Admin):**
+  | Modul | Permission Granular | Default `TECHNICIAN` | Default `LEADER` | Default `FOREMAN` | Default `SPV` | Default `ADMIN` |
+  | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+  | **Main Dashboard** | `dashboard:view`, `dashboard:ops_widget`, `dashboard:fleet_widget`, `dashboard:kpi_widget`, `dashboard:hr_widget` | `view` + personal | `view` + personal/ops | `view` + ops/fleet | All kecuali HR | All |
+  | **Work Orders & Media** | `ticket:read/create/update/assign/approve/close/print`, `media:upload`, `media:delete` | `read/create/update/comment/print`, `media:upload` | + `assign` opsional | + `assign`, `media:delete` | + `approve`, `close`, `media:delete` | Full |
+  | **Fleet & P2H** | `fleet:read`, `fleet:prestart_submit`, `fleet:defect_report`, `fleet:manage`, `fleet:print` | `read`, `prestart_submit`, `defect_report` | `read`, `prestart`, `defect`, `print` | + `manage` | Full | Full |
+  | **Workforce (Sub-Tab)** | `workforce:roster_view`, `workforce:attendance_self`, `workforce:manage`, `workforce:training_view`, `workforce:training_manage`, `workforce:approve_leave` | `roster_view`, `attendance_self` *(cukup lihat jadwal roster & absen pribadi)* | `roster_view`, `attendance_self`, `training_view` | + `manage`, `training_view` | + `approve_leave`, `training_manage` | Full |
+  | **Employees & Org** | `employee:read/write`, `org:read/write` | **OFF** | **OFF** | `read` (opsional) | `read` | Full |
+  | **Masters & Import** | `master:read/write`, `import:execute` | **OFF** | **OFF** | `master:read` | `read/write` | Full |
+  | **KPI & BI** | `kpi:read`, `kpi:export` | **OFF** | `kpi:read` (opsional) | `kpi:read` | `read/export` | Full |
+  | **Payroll, RBAC & Audit** | `payroll:self`, `payroll:admin`, `user:read/write`, `rbac:read/write`, `audit:read` | `payroll:self` | `payroll:self` | `payroll:self`, `audit:read` | `payroll:self`, `audit:read`, `rbac:read` | + `payroll:admin`, `user:write` |
+- **Fitur Super Admin Control Center di `/admin/rbac`:**
+  1. **Module-Grouped Matrix + 1-Klik Preset Role** (*Teknisi Minimalis*, *Leader Shift*, *Foreman Lapangan*, *Supervisor*, *HR/Ops Admin*).
+  2. **Per-User Permission Override (Opsional):** Tambahan grant/revoke khusus per akun tanpa harus membuat role baru (misal 1 teknisi senior diberi akses sementara `master:read`).
+  3. **POV Preview ("Simulasikan Tampilan Role"):** Mode preview read-only khusus Super Admin untuk melihat sidebar, dashboard utama, dan tombol aksi persis seperti yang dilihat role target tanpa perlu logout/login ulang.
+
+#### Pilar 2 — Collapsible Dropdown Grouping di Side Menu Bar (Desktop, PWA & APK)
+- **Struktur Grup Collapsible (Accordion):**
+  - `Overview`: **Main Dashboard** (`/`)
+  - `Operations` *(collapsible)*: FMS Work Orders (`/tickets`), Fleet & P2H (`/fleet`), KPI & Performance (`/kpi`)
+  - `Workforce & Personal` *(collapsible)*: Roster & Attendance (`/workforce`), Employees & Org (`/employees`), My Compensation (`/compensation`), My Profile (`/profile`)
+  - `Master & Governance` *(collapsible)*: Operational Masters (`/masters`), HR Payroll Summary (`/compensation/hr`), RBAC Control Center (`/admin/rbac`), Audit Trail (`/audit`), Public Board (`/public`)
+- **Perilaku Cerdas & Sinkron Multi-Platform:**
+  - Grup yang tidak memiliki 1 pun item berizin RBAC **otomatis disembunyikan total**.
+  - Grup yang memuat halaman aktif **otomatis expand**; preferensi buka/tutup tiap grup disimpan di `localStorage` (`mc_nav_groups_open`), plus opsi **Compact Rail Toggle** di desktop untuk memperluas area tabel/roster.
+  - Pada **Mobile PWA & Android APK** (`MobileShell`), bottom navigation dock tetap maksimal 4 tab utama paling relevan sesuai RBAC role, dan slide-up sheet **Menu** menggunakan struktur *collapsible dropdown* yang sama agar konsisten lintas perangkat.
+
+#### Pilar 3 — Sticky Desktop Header & Module-Specific Contextual Action Bar (Desktop + Mobile PWA/APK)
+- **Desktop (`DesktopShell` + `PageActionContext`):**
+  - Top bar tetap menempel (`sticky top-0 z-30`) dan diperkaya dengan **Contextual Module Action Slot** yang otomatis menyesuaikan halaman aktif:
+    - **Work Orders (`/tickets`):** `+ Buat Work Order`, `Filter Outstanding`, `Scan SLA`
+    - **Work Order Detail (`/tickets/[id]`):** `Print WO (A4)`, `Transisi Status`, `Upload Foto`
+    - **Fleet & P2H (`/fleet`):** `+ Form P2H`, `Lapor Defect`, `Import Sarana`
+    - **Workforce (`/workforce`):** `Clock-In / Out`, `Export Roster PNG/PDF`, `Ajukan Cuti`
+    - **KPI (`/kpi`):** `Export Excel (.xlsx)`, `PDF Eksekutif & Chart`
+  - Setiap tombol aksi di Sticky Bar tetap patuh 100% terhadap izin RBAC aktif.
+- **Mobile PWA & Capacitor APK (`MobileShell`):**
+  - Menjaga Top App Bar tetap lega di layar `360px` sambil menampilkan **Sticky Contextual Action Pill / Primary FAB** tepat di atas Bottom Navigation Dock (`mobile-safe-offset`, touch target `≥44×44px` + haptic) untuk aksi utama modul aktif, dan memindahkan aksi sekunder ke *Contextual Action Sheet*.
+
+#### Pilar 4 — Sound Notifier & Izin Audio (Desktop Web, Mobile PWA & Capacitor APK)
+- **Pre-Permission Pop-Up Terpadu (Pop-Up + Suara):** Memperluas pop-up izin notifikasi di `NotificationBell.tsx` untuk menyertakan saklar **"Aktifkan Suara Alert"** (meng-unlock `AudioContext` dalam user gesture agar tidak terblokir *Browser Autoplay Policy*).
+- **Kontrol Suara & Nada Berdasar Prioritas:**
+  - Mode pilihan user di Notification Center: `Semua Alert`, `Hanya CRITICAL & WARNING`, atau `Senyap (Mute)` + tombol **Test Suara** (`localStorage`: `mc_notif_sound_mode`).
+  - Synthesizer Web Audio ringan zero-dependency (tanpa gagal muat file MP3 saat offline): `CRITICAL` = 2-pulse alarm industrial tegas, `WARNING` = chime 1-pulse sedang, `INFO` = soft ping.
+  - **Capacitor Android APK:** Channel notifikasi terpisah `minecolabs_critical` (`importance: 5`, `sound: 'default'`, `vibration: true`) agar suara tetap berbunyi di background/lock-screen, sinkron dengan Web Audio saat foreground.
+
+#### Pilar 5 — Customizable Main Dashboard (First View) yang Di-Assign ke RBAC oleh Super Admin
+- **First View Modular (`/` sebagai Main Dashboard, daftar WO di `/tickets` dengan alias kompatibel):**
+  - Model konfigurasi per role (`Role.dashboardConfig` JSON di Prisma — 1 kolom baru tanpa breaking schema) yang dikelola Super Admin di tab **"Dashboard & First View"** pada `/admin/rbac`:
+    1. **Default Landing Route per Role:** (misal `TECHNICIAN` → `/` Personal/Field Dashboard atau `/workforce`, `FOREMAN`/`SPV`/`ADMIN` → `/` Operational Command Dashboard, `GUEST` → `/public`).
+    2. **Modular Widget Assignment & Ordering per Role:**
+       - `MY_TODAY_SHIFT`: Jadwal shift hari ini, tombol cepat Clock-In/Out, & status Pre-RR/cuti.
+       - `MY_ASSIGNED_WO`: Daftar Work Order aktif yang ditugaskan ke user + aksi cepat.
+       - `OPS_WO_PULSE`: Live KPI Queue, Breakdown Aktif, SLA Breach, & Pending Approval.
+       - `FLEET_SAFETY_BOARD`: Status sarana (`READY`/`GROUNDED`/`MAINTENANCE`), P2H hari ini, & alert dokumen H-7/H-30.
+       - `TEAM_ATTENDANCE_LIVE`: Rekap kehadiran shift aktif & persetujuan cuti tertunda.
+       - `KPI_EXEC_MINI`: Ringkasan MTTR, Operational Availability, & FTFR bulan berjalan.
+       - `EXPIRY_COMPLIANCE_WATCH`: Daftar expiry sertifikat KIMPER/SIMPER & dokumen sarana terdekat.
+       - `QUICK_ACTION_TILES`: Pintasan modul & aksi cepat yang otomatis terfilter RBAC.
+  - **Sinkronisasi Desktop, PWA & APK:** Grid adaptif (`12-col` di Desktop monitoring, vertical stack `ClayCard` touch-first di Mobile PWA & Capacitor APK).
+
+### Tahapan Eksekusi v2.0
+1. **[x] Tahap 2.0-A (Selesai — Database & Granular RBAC Core):** 38 permission modular + `UserPermissionOverride` (`GRANT`/`REVOKE`) + `Role/User.dashboardConfig` + endpoint `/tickets/lookups` + pengetatan default `TECHNICIAN`/`LEADER` + Super Admin RBAC Control Center 3-tab di `/admin/rbac` (Role + Users Inside Role + Custom Dashboard + Live POV Preview) + **22/22 unit test & live E2E PASS**.
+2. **[ ] Tahap 2.0-B (Berikutnya — Collapsible Sidebar & Sticky Contextual Action Bar):** Upgrade `navConfig.ts`, `DesktopShell.tsx`, `MobileShell.tsx`, dan `PageActionContext` agar seluruh modul memiliki grup dropdown collapsible di sidebar & tombol aksi sticky di Desktop + Contextual Action Bar/FAB di PWA/APK.
+3. **[ ] Tahap 2.0-C (Customizable Main Dashboard First View):** Pindahkan list penuh WO ke `/tickets` dan bangun `/` sebagai Main Dashboard berbasis widget yang dirender dinamis sesuai `dashboardConfig` (Role & Per-User override) & RBAC.
+4. **[ ] Tahap 2.0-D (Sound Notifier Multi-Platform):** Integrasi Web Audio synthesizer + toggle izin suara di Pre-Permission Pop-Up & Notification Center + channel suara Android Capacitor APK + unit & E2E tests.
 
 ---
 

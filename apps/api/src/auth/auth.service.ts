@@ -61,7 +61,7 @@ export class AuthService {
   ) {
     const payload = { sub: user.id, email: user.email, role: user.role };
 
-    const [accessToken, refreshToken, permissions] = await Promise.all([
+    const [accessToken, refreshToken, access] = await Promise.all([
       this.jwtService.signAsync(payload, {
         secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
         expiresIn: this.config.get<string>('JWT_ACCESS_EXPIRES_IN', '15m'),
@@ -70,7 +70,7 @@ export class AuthService {
         secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
         expiresIn: this.config.get<string>('JWT_REFRESH_EXPIRES_IN', '7d'),
       }),
-      this.rbac.getPermissionsForRole(user.role),
+      this.rbac.getEffectiveUserAccess(user.id, user.role),
     ]);
 
     const expiresAt = this.getRefreshExpiry(refreshToken);
@@ -91,7 +91,9 @@ export class AuthService {
         fullName: user.fullName,
         avatarUrl: user.avatarUrl ?? null,
         role: user.role,
-        permissions,
+        permissions: access.permissions,
+        dashboardConfig: access.dashboardConfig,
+        permissionOverrides: access.permissionOverrides,
         employee: user.employee
           ? {
               id: user.employee.id,

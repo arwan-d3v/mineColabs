@@ -81,7 +81,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         return;
       }
 
-      const permissions = await this.rbac.getPermissionsForRole(user.role);
+      const access = await this.rbac.getEffectiveUserAccess(user.id, user.role);
+      const permissions = access.permissions;
       const isSuperAdmin = user.role === RoleCode.SUPER_ADMIN;
 
       client.data.user = {

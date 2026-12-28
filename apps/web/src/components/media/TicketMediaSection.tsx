@@ -25,10 +25,10 @@ import {
   X,
 } from 'lucide-react';
 import {
-  canRoleDeleteMedia,
   MediaAttachmentDto,
   MediaCategory,
   MediaEntityType,
+  PERMISSIONS,
 } from '@minecolabs/shared';
 import { Button } from '@/components/ui/Button';
 import { FieldLabel, SelectInput, TextInput } from '@/components/ui/FormControls';
@@ -153,17 +153,15 @@ export function TicketMediaSection({
   canDelete,
   isTerminalLocked,
 }: TicketMediaSectionProps) {
-  const { user } = useAuth();
+  const { hasPermission } = useAuth();
   const { locale, t } = useI18n();
   const { isMobileLayout } = useDevice();
   const { confirm, toast, startProgress, updateProgress, finishProgress } = useFeedback();
   const { isOnline, outbox, enqueueMutation, readCache, writeCache } = useOfflineSync();
 
-  // RBAC: Delete document/photo attachments is strictly restricted to Foreman and above
+  // RBAC: Delete document/photo attachments respects media:delete permission (default Foreman+ or per-user override)
   const effectiveCanDelete =
-    canDelete !== undefined
-      ? canDelete && canRoleDeleteMedia(user?.role)
-      : canUpload && canRoleDeleteMedia(user?.role);
+    canDelete !== undefined ? canDelete : hasPermission(PERMISSIONS.MEDIA_DELETE);
 
   const [mounted, setMounted] = useState(false);
   const [attachments, setAttachments] = useState<MediaAttachmentDto[]>([]);

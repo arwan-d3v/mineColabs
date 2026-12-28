@@ -62,6 +62,7 @@ export const ROLE_META: Record<
 
 export const PERMISSIONS = {
   PUBLIC_READ: 'public:read',
+  DASHBOARD_VIEW: 'dashboard:view',
   TICKET_READ: 'ticket:read',
   TICKET_CREATE: 'ticket:create',
   TICKET_UPDATE: 'ticket:update',
@@ -69,14 +70,26 @@ export const PERMISSIONS = {
   TICKET_APPROVE: 'ticket:approve',
   TICKET_CLOSE: 'ticket:close',
   TICKET_COMMENT: 'ticket:comment',
+  TICKET_PRINT: 'ticket:print',
+  MEDIA_UPLOAD: 'media:upload',
+  MEDIA_DELETE: 'media:delete',
+  FLEET_READ: 'fleet:read',
+  FLEET_PRESTART: 'fleet:prestart',
+  FLEET_DEFECT: 'fleet:defect',
+  FLEET_MANAGE: 'fleet:manage',
   MASTER_READ: 'master:read',
   MASTER_WRITE: 'master:write',
+  IMPORT_EXECUTE: 'import:execute',
   WORKFORCE_READ: 'workforce:read',
+  WORKFORCE_ROSTER_VIEW: 'workforce:roster_view',
+  WORKFORCE_ATTENDANCE_SELF: 'workforce:attendance_self',
+  WORKFORCE_TRAINING_VIEW: 'workforce:training_view',
   WORKFORCE_WRITE: 'workforce:write',
   WORKFORCE_APPROVE: 'workforce:approve',
   PAYROLL_SELF: 'payroll:self',
   PAYROLL_ADMIN: 'payroll:admin',
   KPI_READ: 'kpi:read',
+  KPI_EXPORT: 'kpi:export',
   EMPLOYEE_READ: 'employee:read',
   EMPLOYEE_WRITE: 'employee:write',
   ORG_READ: 'org:read',
@@ -154,6 +167,8 @@ export enum AuditAction {
   USER_PROFILE_UPDATED = 'USER_PROFILE_UPDATED',
   USER_PASSWORD_CHANGED = 'USER_PASSWORD_CHANGED',
   ROLE_PERMISSIONS_UPDATED = 'ROLE_PERMISSIONS_UPDATED',
+  USER_PERMISSIONS_UPDATED = 'USER_PERMISSIONS_UPDATED',
+  DASHBOARD_CONFIG_UPDATED = 'DASHBOARD_CONFIG_UPDATED',
   ORG_ENTITY_CREATED = 'ORG_ENTITY_CREATED',
   ORG_ENTITY_UPDATED = 'ORG_ENTITY_UPDATED',
   MASTER_ENTITY_CREATED = 'MASTER_ENTITY_CREATED',
@@ -289,6 +304,30 @@ export interface UserSummary {
   role: RoleCode;
   isActive?: boolean;
   permissions?: string[];
+  dashboardConfig?: {
+    defaultLandingRoute:
+      | '/'
+      | '/tickets'
+      | '/fleet'
+      | '/workforce'
+      | '/kpi'
+      | '/employees'
+      | '/public';
+    widgets: Array<
+      | 'MY_TODAY_SHIFT'
+      | 'MY_ASSIGNED_WO'
+      | 'OPS_WO_PULSE'
+      | 'FLEET_SAFETY_BOARD'
+      | 'TEAM_ATTENDANCE_LIVE'
+      | 'KPI_EXEC_MINI'
+      | 'EXPIRY_COMPLIANCE_WATCH'
+      | 'QUICK_ACTION_TILES'
+    >;
+  };
+  permissionOverrides?: {
+    granted: string[];
+    revoked: string[];
+  };
   employee?: {
     id: string;
     employeeCode: string;
@@ -483,6 +522,41 @@ export interface PermissionDto {
   description: string | null;
 }
 
+export interface RbacRoleUserOverrideDto {
+  id: string;
+  email: string;
+  fullName: string;
+  avatarUrl?: string | null;
+  isActive: boolean;
+  role: RoleCode;
+  employeeCode: string | null;
+  positionTitle: string | null;
+  departmentName: string | null;
+  grantedPermissions: string[];
+  revokedPermissions: string[];
+  customDashboardConfig: {
+    defaultLandingRoute:
+      | '/'
+      | '/tickets'
+      | '/fleet'
+      | '/workforce'
+      | '/kpi'
+      | '/employees'
+      | '/public';
+    widgets: Array<
+      | 'MY_TODAY_SHIFT'
+      | 'MY_ASSIGNED_WO'
+      | 'OPS_WO_PULSE'
+      | 'FLEET_SAFETY_BOARD'
+      | 'TEAM_ATTENDANCE_LIVE'
+      | 'KPI_EXEC_MINI'
+      | 'EXPIRY_COMPLIANCE_WATCH'
+      | 'QUICK_ACTION_TILES'
+    >;
+  } | null;
+  effectivePermissionsCount: number;
+}
+
 export interface RoleWithPermissionsDto {
   id: string;
   code: RoleCode;
@@ -492,12 +566,75 @@ export interface RoleWithPermissionsDto {
   isSystem: boolean;
   isPublic: boolean;
   permissions: string[];
+  dashboardConfig: {
+    defaultLandingRoute:
+      | '/'
+      | '/tickets'
+      | '/fleet'
+      | '/workforce'
+      | '/kpi'
+      | '/employees'
+      | '/public';
+    widgets: Array<
+      | 'MY_TODAY_SHIFT'
+      | 'MY_ASSIGNED_WO'
+      | 'OPS_WO_PULSE'
+      | 'FLEET_SAFETY_BOARD'
+      | 'TEAM_ATTENDANCE_LIVE'
+      | 'KPI_EXEC_MINI'
+      | 'EXPIRY_COMPLIANCE_WATCH'
+      | 'QUICK_ACTION_TILES'
+    >;
+  };
   userCount: number;
+  users?: RbacRoleUserOverrideDto[];
 }
 
 export interface RbacMatrixDto {
   roles: RoleWithPermissionsDto[];
   permissions: PermissionDto[];
+}
+
+export interface TicketLookupsDto {
+  sites: Array<{ id: string; code: string; name: string }>;
+  departments: Array<{ id: string; code: string; name: string; siteId: string | null }>;
+  equipment: Array<{
+    id: string;
+    assetCode: string;
+    name: string;
+    category: string;
+    model: string | null;
+    status: EquipmentStatus;
+    siteId: string | null;
+    departmentId: string | null;
+  }>;
+  categories: Array<{
+    id: string;
+    code: string;
+    name: string;
+    workType: WorkType;
+    defaultSlaHours: number;
+  }>;
+  materials: Array<{
+    id: string;
+    partNumber: string;
+    name: string;
+    unit: string;
+    category: string | null;
+  }>;
+  assignees: Array<{
+    id: string;
+    fullName: string;
+    role: RoleCode;
+    employeeCode: string | null;
+  }>;
+  employees: Array<{
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    positionTitle: string | null;
+    departmentName: string | null;
+  }>;
 }
 
 export interface PublicOverviewDto {
@@ -1958,6 +2095,8 @@ export interface SyncBootstrapDto {
 }
 
 export {
+  ALL_DASHBOARD_WIDGET_IDS,
+  ALLOWED_DASHBOARD_LANDING_ROUTES,
   calculatePayrollTotals,
   canRoleDeleteMedia,
   computeDailyOvertimeBreakdown,
@@ -1970,6 +2109,7 @@ export {
   evaluateOptimisticConflict,
   evaluatePrestartSafetyInterlock,
   formatIdr,
+  getDefaultDashboardConfigForRole,
   getPph21TerCategory,
   groupMediaAttachmentsForPrint,
   lookupTerPph21,
@@ -1978,10 +2118,14 @@ export {
   normalizeImportHeaderKey,
   parseDelimitedText,
   parseFlexibleImportDate,
+  resolveEffectiveDashboardConfig,
+  resolveEffectivePermissions,
   sanitizeMediaFilename,
   sortNotificationsQueue,
 } from './engines';
 export type {
+  DashboardLandingRoute,
+  DashboardWidgetId,
   DetectedMediaFile,
   ExpiryAlertTier,
   ExpiryEvaluation,
@@ -1990,8 +2134,10 @@ export type {
   NotificationQueueSortable,
   NotificationSortMode,
   ParsedTabularResult,
+  PermissionOverrideInput,
   PrestartAnswerResultInput,
   PrestartInterlockEvaluation,
   PrestartSeverityInput,
   PrintableMediaLike,
+  RoleDashboardConfig,
 } from './engines';

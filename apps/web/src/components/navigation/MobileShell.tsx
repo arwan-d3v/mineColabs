@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Download,
+  Eye,
   Grid2x2,
   LogOut,
   Monitor,
@@ -33,7 +34,7 @@ export default function MobileShell({
   liveConnected = false,
   breadcrumb,
 }: ShellViewProps) {
-  const { user, hasPermission, logout } = useAuth();
+  const { user, hasPermission, logout, povPreview, clearPovPreview } = useAuth();
   const { runtime, viewport, viewOverride, setViewOverride } = useDevice();
   const { t } = useI18n();
   const { canInstall, isIosSafari, promptInstall } = usePwa();
@@ -88,6 +89,21 @@ export default function MobileShell({
     <div className="flex min-h-[100dvh] w-full max-w-full flex-col overflow-x-clip bg-mc-bg text-mc-text">
       {/* Native-Feel Safe-Area Liquid Glass Top App Bar (Clean 3-action rail for 360px phones) */}
       <header className="safe-pt sticky top-0 z-30 w-full max-w-full px-2.5 pb-1.5">
+        {povPreview && (
+          <div className="mx-auto mb-1.5 flex w-full max-w-xl items-center justify-between gap-2 rounded-panel border border-status-warning-border bg-status-warning-bg px-3 py-1.5 text-[11px] font-semibold text-status-warning">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <Eye className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">POV: {povPreview.label}</span>
+            </span>
+            <button
+              type="button"
+              onClick={clearPovPreview}
+              className="shrink-0 rounded-ctrl border border-status-warning-border bg-mc-surface px-2 py-0.5 text-[10.5px] font-bold text-mc-text"
+            >
+              {t('Keluar', 'Exit')}
+            </button>
+          </div>
+        )}
         <div className="glass-surface mx-auto flex w-full max-w-xl items-center justify-between gap-2 overflow-hidden rounded-panel px-2.5 py-2">
           <Link
             href={hasPermission(PERMISSIONS.TICKET_READ) ? '/' : '/public'}

@@ -1,5 +1,6 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { RoleCode } from '@prisma/client';
+import type { RoleDashboardConfig } from '@minecolabs/shared';
 
 export interface AuthenticatedUser {
   id: string;
@@ -8,6 +9,11 @@ export interface AuthenticatedUser {
   avatarUrl?: string | null;
   role: RoleCode;
   permissions: string[];
+  dashboardConfig?: RoleDashboardConfig;
+  permissionOverrides?: {
+    granted: string[];
+    revoked: string[];
+  };
   employee?: {
     id: string;
     employeeCode: string;

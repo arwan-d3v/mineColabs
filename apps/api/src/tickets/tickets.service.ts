@@ -156,6 +156,100 @@ export class TicketsService {
     return (actor.permissions ?? []).includes(perm);
   }
 
+  async getLookups() {
+    const [sites, departments, equipment, categories, materials, assignees, employees] =
+      await Promise.all([
+        this.prisma.site.findMany({
+          where: { isActive: true },
+          orderBy: { name: 'asc' },
+          select: { id: true, code: true, name: true },
+        }),
+        this.prisma.department.findMany({
+          where: { isActive: true },
+          orderBy: { name: 'asc' },
+          select: { id: true, code: true, name: true, siteId: true },
+        }),
+        this.prisma.equipment.findMany({
+          where: { isActive: true },
+          orderBy: { assetCode: 'asc' },
+          select: {
+            id: true,
+            assetCode: true,
+            name: true,
+            category: true,
+            model: true,
+            status: true,
+            siteId: true,
+            departmentId: true,
+          },
+        }),
+        this.prisma.ticketCategory.findMany({
+          where: { isActive: true },
+          orderBy: { name: 'asc' },
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            workType: true,
+            defaultSlaHours: true,
+          },
+        }),
+        this.prisma.materialCatalog.findMany({
+          where: { isActive: true },
+          orderBy: { partNumber: 'asc' },
+          select: {
+            id: true,
+            partNumber: true,
+            name: true,
+            unit: true,
+            category: true,
+          },
+        }),
+        this.prisma.user.findMany({
+          where: { isActive: true, role: { not: RoleCode.GUEST } },
+          orderBy: { fullName: 'asc' },
+          select: {
+            id: true,
+            fullName: true,
+            role: true,
+            employee: { select: { employeeCode: true } },
+          },
+        }),
+        this.prisma.employee.findMany({
+          where: { employmentStatus: 'ACTIVE' },
+          orderBy: { fullName: 'asc' },
+          select: {
+            id: true,
+            employeeCode: true,
+            fullName: true,
+            position: { select: { title: true } },
+            department: { select: { name: true } },
+          },
+        }),
+      ]);
+
+    return {
+      sites,
+      departments,
+      equipment,
+      categories,
+      materials,
+      assignees: assignees.map((u) => ({
+        id: u.id,
+        fullName: u.fullName,
+        role: u.role,
+        employeeCode: u.employee?.employeeCode ?? null,
+      })),
+      employees: employees.map((e) => ({
+        id: e.id,
+        employeeCode: e.employeeCode,
+        fullName: e.fullName,
+        positionTitle: e.position?.title ?? null,
+        departmentName: e.department?.name ?? null,
+      })),
+    };
+  }
+
   private async generateCode(attempt = 0): Promise<string> {
     const count = await this.prisma.ticket.count();
     const rand = randomBytes(2).toString('hex').toUpperCase();

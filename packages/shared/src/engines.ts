@@ -1146,9 +1146,203 @@ export const MEDIA_DELETE_ALLOWED_ROLES = [
 
 /**
  * RBAC policy: only Foreman and above (Foreman, Supervisor, Admin, Super Admin)
- * may permanently delete uploaded field photos or documents.
+ * may permanently delete uploaded field photos or documents by default.
  */
 export function canRoleDeleteMedia(role: string | null | undefined): boolean {
   if (!role) return false;
   return (MEDIA_DELETE_ALLOWED_ROLES as readonly string[]).includes(role);
+}
+
+export type DashboardWidgetId =
+  | 'MY_TODAY_SHIFT'
+  | 'MY_ASSIGNED_WO'
+  | 'OPS_WO_PULSE'
+  | 'FLEET_SAFETY_BOARD'
+  | 'TEAM_ATTENDANCE_LIVE'
+  | 'KPI_EXEC_MINI'
+  | 'EXPIRY_COMPLIANCE_WATCH'
+  | 'QUICK_ACTION_TILES';
+
+export type DashboardLandingRoute =
+  | '/'
+  | '/tickets'
+  | '/fleet'
+  | '/workforce'
+  | '/kpi'
+  | '/employees'
+  | '/public';
+
+export interface RoleDashboardConfig {
+  defaultLandingRoute: DashboardLandingRoute;
+  widgets: DashboardWidgetId[];
+}
+
+export interface PermissionOverrideInput {
+  code: string;
+  effect: 'GRANT' | 'REVOKE';
+}
+
+export const ALL_DASHBOARD_WIDGET_IDS: readonly DashboardWidgetId[] = [
+  'MY_TODAY_SHIFT',
+  'MY_ASSIGNED_WO',
+  'OPS_WO_PULSE',
+  'FLEET_SAFETY_BOARD',
+  'TEAM_ATTENDANCE_LIVE',
+  'KPI_EXEC_MINI',
+  'EXPIRY_COMPLIANCE_WATCH',
+  'QUICK_ACTION_TILES',
+] as const;
+
+export const ALLOWED_DASHBOARD_LANDING_ROUTES: readonly DashboardLandingRoute[] = [
+  '/',
+  '/tickets',
+  '/fleet',
+  '/workforce',
+  '/kpi',
+  '/employees',
+  '/public',
+] as const;
+
+export function getDefaultDashboardConfigForRole(roleCode: string): RoleDashboardConfig {
+  switch (roleCode) {
+    case 'SUPER_ADMIN':
+    case 'ADMIN':
+      return {
+        defaultLandingRoute: '/',
+        widgets: [
+          'OPS_WO_PULSE',
+          'FLEET_SAFETY_BOARD',
+          'KPI_EXEC_MINI',
+          'TEAM_ATTENDANCE_LIVE',
+          'EXPIRY_COMPLIANCE_WATCH',
+          'QUICK_ACTION_TILES',
+        ],
+      };
+    case 'SUPERVISOR':
+      return {
+        defaultLandingRoute: '/',
+        widgets: [
+          'OPS_WO_PULSE',
+          'FLEET_SAFETY_BOARD',
+          'TEAM_ATTENDANCE_LIVE',
+          'KPI_EXEC_MINI',
+          'EXPIRY_COMPLIANCE_WATCH',
+          'QUICK_ACTION_TILES',
+        ],
+      };
+    case 'FOREMAN':
+      return {
+        defaultLandingRoute: '/',
+        widgets: [
+          'OPS_WO_PULSE',
+          'FLEET_SAFETY_BOARD',
+          'TEAM_ATTENDANCE_LIVE',
+          'MY_TODAY_SHIFT',
+          'QUICK_ACTION_TILES',
+        ],
+      };
+    case 'LEADER_TECHNICIAN':
+      return {
+        defaultLandingRoute: '/',
+        widgets: [
+          'MY_TODAY_SHIFT',
+          'MY_ASSIGNED_WO',
+          'FLEET_SAFETY_BOARD',
+          'QUICK_ACTION_TILES',
+        ],
+      };
+    case 'TECHNICIAN':
+      return {
+        defaultLandingRoute: '/',
+        widgets: ['MY_TODAY_SHIFT', 'MY_ASSIGNED_WO', 'QUICK_ACTION_TILES'],
+      };
+    case 'GUEST':
+    default:
+      return {
+        defaultLandingRoute: '/public',
+        widgets: ['OPS_WO_PULSE'],
+      };
+  }
+}
+
+function sanitizeDashboardConfigPartial(
+  raw: unknown,
+): Partial<RoleDashboardConfig> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const out: Partial<RoleDashboardConfig> = {};
+
+  if (
+    typeof obj.defaultLandingRoute === 'string' &&
+    (ALLOWED_DASHBOARD_LANDING_ROUTES as readonly string[]).includes(
+      obj.defaultLandingRoute,
+    )
+  ) {
+    out.defaultLandingRoute = obj.defaultLandingRoute as DashboardLandingRoute;
+  }
+
+  if (Array.isArray(obj.widgets)) {
+    const validWidgets = Array.from(
+      new Set(
+        obj.widgets.filter(
+          (w): w is DashboardWidgetId =>
+            typeof w === 'string' &&
+            (ALL_DASHBOARD_WIDGET_IDS as readonly string[]).includes(w),
+        ),
+      ),
+    );
+    out.widgets = validWidgets;
+  }
+
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
+ * Resolves the active Main Dashboard & Landing Page config for a user:
+ * User custom override > Role custom config > Built-in Role default.
+ */
+export function resolveEffectiveDashboardConfig(
+  roleCode: string,
+  roleConfig?: unknown,
+  userOverride?: unknown,
+): RoleDashboardConfig {
+  const base = getDefaultDashboardConfigForRole(roleCode);
+  const parsedRole = sanitizeDashboardConfigPartial(roleConfig);
+  const parsedUser = sanitizeDashboardConfigPartial(userOverride);
+
+  return {
+    defaultLandingRoute:
+      parsedUser?.defaultLandingRoute ??
+      parsedRole?.defaultLandingRoute ??
+      base.defaultLandingRoute,
+    widgets: parsedUser?.widgets ?? parsedRole?.widgets ?? base.widgets,
+  };
+}
+
+/**
+ * Computes effective permissions for a user by applying per-user GRANT/REVOKE overrides
+ * on top of their Role permissions. SUPER_ADMIN always retains full permissions.
+ */
+export function resolveEffectivePermissions(
+  rolePermissions: readonly string[],
+  overrides: readonly PermissionOverrideInput[],
+  roleCode: string,
+  allPermissionCodes?: readonly string[],
+): string[] {
+  if (roleCode === 'SUPER_ADMIN') {
+    if (allPermissionCodes && allPermissionCodes.length > 0) {
+      return Array.from(new Set(allPermissionCodes)).sort();
+    }
+    return Array.from(new Set(rolePermissions)).sort();
+  }
+
+  const effective = new Set(rolePermissions);
+  for (const ov of overrides) {
+    if (ov.effect === 'GRANT') {
+      effective.add(ov.code);
+    } else if (ov.effect === 'REVOKE') {
+      effective.delete(ov.code);
+    }
+  }
+  return Array.from(effective).sort();
 }

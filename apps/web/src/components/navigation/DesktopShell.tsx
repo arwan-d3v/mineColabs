@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
   ChevronRight,
+  Eye,
   LogOut,
   Menu,
   Radio,
@@ -36,7 +37,7 @@ export default function DesktopShell({
   liveConnected = false,
   breadcrumb,
 }: ShellViewProps) {
-  const { user, hasPermission, logout } = useAuth();
+  const { user, hasPermission, logout, povPreview, clearPovPreview } = useAuth();
   const { setViewOverride } = useDevice();
   const { t } = useI18n();
   const pathname = usePathname();
@@ -197,6 +198,27 @@ export default function DesktopShell({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Selective Liquid Glass Floating Header */}
         <header className="sticky top-0 z-30 px-3 pt-3 sm:px-6">
+          {povPreview && (
+            <div className="mx-auto mb-2 flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-panel border border-status-warning-border bg-status-warning-bg px-4 py-2 text-xs text-status-warning shadow-sm">
+              <div className="flex items-center gap-2 font-semibold">
+                <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {t(
+                    `Mode Preview POV Aktif: ${povPreview.label} (${povPreview.permissions.length} izin · Landing: ${povPreview.dashboardConfig.defaultLandingRoute})`,
+                    `POV Preview Active: ${povPreview.label} (${povPreview.permissions.length} permissions · Landing: ${povPreview.dashboardConfig.defaultLandingRoute})`,
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={clearPovPreview}
+                className="tactile-btn-secondary inline-flex items-center gap-1 rounded-ctrl px-2.5 py-1 text-[11px] font-bold text-mc-text"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t('Kembali ke Super Admin', 'Exit POV Preview')}</span>
+              </button>
+            </div>
+          )}
           <div className="glass-surface mx-auto flex max-w-7xl items-center justify-between gap-3 rounded-panel px-4 py-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <button

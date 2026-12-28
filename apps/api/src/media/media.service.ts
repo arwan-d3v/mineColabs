@@ -15,7 +15,6 @@ import {
 } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import {
-  canRoleDeleteMedia,
   MediaAttachmentDto,
   MediaCategory as SharedMediaCategory,
   MediaEntityType as SharedMediaEntityType,
@@ -365,9 +364,11 @@ export class MediaService {
   }
 
   private assertCanDeleteMedia(actor: AuthenticatedUser) {
-    if (!canRoleDeleteMedia(actor.role)) {
+    if (actor.role === RoleCode.SUPER_ADMIN) return;
+    const hasExplicitPerm = (actor.permissions ?? []).includes(PERMISSIONS.MEDIA_DELETE);
+    if (!hasExplicitPerm) {
       throw new ForbiddenException(
-        'Penghapusan lampiran foto/dokumen hanya diizinkan untuk Foreman ke atas (Foreman, Supervisor, Admin, Super Admin).',
+        'Penghapusan lampiran foto/dokumen memerlukan izin media:delete (default Foreman ke atas atau override khusus dari Super Admin).',
       );
     }
   }

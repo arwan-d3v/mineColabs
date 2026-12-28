@@ -59,6 +59,12 @@ export class TicketsController {
     });
   }
 
+  @Get('lookups')
+  @Permissions(PERMISSIONS.TICKET_READ)
+  getLookups() {
+    return this.ticketsService.getLookups();
+  }
+
   @Get(':id')
   @Permissions(PERMISSIONS.TICKET_READ)
   findOne(@Param('id') id: string) {

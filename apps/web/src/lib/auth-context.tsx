@@ -1,7 +1,12 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { RoleCode, UserSummary } from '@minecolabs/shared';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  getDefaultDashboardConfigForRole,
+  RoleCode,
+  RoleDashboardConfig,
+  UserSummary,
+} from '@minecolabs/shared';
 import {
   apiFetch,
   AUTH_EXPIRED_EVENT,
@@ -11,10 +16,23 @@ import {
   setTokens,
 } from './api';
 
+export interface PovPreviewState {
+  label: string;
+  role: RoleCode;
+  permissions: string[];
+  dashboardConfig: RoleDashboardConfig;
+  userId?: string;
+}
+
 interface AuthContextValue {
   user: UserSummary | null;
   isLoading: boolean;
   hasPermission: (permission: string) => boolean;
+  effectiveRole: RoleCode | null;
+  effectiveDashboardConfig: RoleDashboardConfig | null;
+  povPreview: PovPreviewState | null;
+  setPovPreview: (preview: PovPreviewState | null) => void;
+  clearPovPreview: () => void;
   login: (email: string, password: string) => Promise<UserSummary>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<UserSummary | null>;
@@ -25,20 +43,38 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [povPreview, setPovPreviewState] = useState<PovPreviewState | null>(null);
+
+  const setPovPreview = useCallback(
+    (preview: PovPreviewState | null) => {
+      if (preview && user?.role !== RoleCode.SUPER_ADMIN) return;
+      setPovPreviewState(preview);
+    },
+    [user?.role],
+  );
+
+  const clearPovPreview = useCallback(() => {
+    setPovPreviewState(null);
+  }, []);
 
   const refreshMe = useCallback(async (): Promise<UserSummary | null> => {
     const token = getAccessToken();
     if (!token) {
       setUser(null);
+      setPovPreviewState(null);
       return null;
     }
     try {
       const me = await apiFetch<UserSummary>('/auth/me');
       setUser(me);
+      if (me.role !== RoleCode.SUPER_ADMIN) {
+        setPovPreviewState(null);
+      }
       return me;
     } catch {
       clearTokens();
       setUser(null);
+      setPovPreviewState(null);
       return null;
     }
   }, []);
@@ -58,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === 'undefined') return;
     const onExpired = () => {
       setUser(null);
+      setPovPreviewState(null);
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
@@ -66,11 +103,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const hasPermission = useCallback(
     (permission: string) => {
       if (!user) return false;
+      if (user.role === RoleCode.SUPER_ADMIN && povPreview) {
+        return povPreview.permissions.includes(permission);
+      }
       if (user.role === RoleCode.SUPER_ADMIN) return true;
       return (user.permissions ?? []).includes(permission);
     },
-    [user],
+    [user, povPreview],
   );
+
+  const effectiveRole = useMemo<RoleCode | null>(() => {
+    if (!user) return null;
+    if (user.role === RoleCode.SUPER_ADMIN && povPreview) {
+      return povPreview.role;
+    }
+    return user.role;
+  }, [user, povPreview]);
+
+  const effectiveDashboardConfig = useMemo<RoleDashboardConfig | null>(() => {
+    if (!user) return null;
+    if (user.role === RoleCode.SUPER_ADMIN && povPreview) {
+      return povPreview.dashboardConfig;
+    }
+    if (user.dashboardConfig) return user.dashboardConfig;
+    return getDefaultDashboardConfigForRole(user.role);
+  }, [user, povPreview]);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await apiFetch<{
@@ -86,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       false,
     );
     setTokens(res.accessToken, res.refreshToken);
+    setPovPreviewState(null);
     setUser(res.user);
     return res.user;
   }, []);
@@ -103,12 +161,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // always clear local session even if server unreachable
     } finally {
       clearTokens();
+      setPovPreviewState(null);
       setUser(null);
     }
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, hasPermission, login, logout, refreshMe }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isLoading,
+        hasPermission,
+        effectiveRole,
+        effectiveDashboardConfig,
+        povPreview,
+        setPovPreview,
+        clearPovPreview,
+        login,
+        logout,
+        refreshMe,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -50,7 +50,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Account is inactive or not found');
     }
 
-    const permissions = await this.rbac.getPermissionsForRole(user.role);
+    const access = await this.rbac.getEffectiveUserAccess(user.id, user.role);
 
     return {
       id: user.id,
@@ -58,7 +58,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       fullName: user.fullName,
       avatarUrl: user.avatarUrl ?? null,
       role: user.role,
-      permissions,
+      permissions: access.permissions,
+      dashboardConfig: access.dashboardConfig,
+      permissionOverrides: access.permissionOverrides,
       employee: user.employee
         ? {
             id: user.employee.id,

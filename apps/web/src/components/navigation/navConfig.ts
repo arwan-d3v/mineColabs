@@ -46,7 +46,7 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
           label: 'Fleet & P2H Prestart',
           shortLabel: 'Fleet',
           icon: Truck,
-          show: hasPermission(PERMISSIONS.TICKET_READ),
+          show: hasPermission(PERMISSIONS.FLEET_READ),
           primaryMobile: true,
         },
         {
@@ -80,7 +80,9 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
           label: 'Roster, Attendance & Training',
           shortLabel: 'Workforce',
           icon: CalendarClock,
-          show: hasPermission(PERMISSIONS.WORKFORCE_READ),
+          show:
+            hasPermission(PERMISSIONS.WORKFORCE_READ) ||
+            hasPermission(PERMISSIONS.WORKFORCE_ROSTER_VIEW),
           primaryMobile: true,
         },
         {
