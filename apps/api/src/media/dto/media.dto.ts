@@ -1,5 +1,8 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsDateString,
   IsEnum,
   IsNumber,
@@ -70,4 +73,12 @@ export class ListMediaQueryDto {
   @IsOptional()
   @IsEnum(MediaCategory)
   category?: MediaCategory;
+}
+
+export class BulkDeleteMediaDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  ids!: string[];
 }

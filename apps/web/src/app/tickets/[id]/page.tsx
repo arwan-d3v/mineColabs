@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import {
   ALLOWED_TICKET_TRANSITIONS,
+  canRoleDeleteMedia,
   EmployeeDto,
   MaterialCatalogDto,
   MaterialRequestStatus,
@@ -1322,6 +1323,7 @@ export default function TicketDetailPage() {
               ticketId={ticket.id}
               ticketCode={ticket.code}
               canUpload={canUpdate}
+              canDelete={Boolean(canUpdate && user && canRoleDeleteMedia(user.role))}
               isTerminalLocked={
                 ticket.status === TicketStatus.CLOSED ||
                 ticket.status === TicketStatus.CANCELLED

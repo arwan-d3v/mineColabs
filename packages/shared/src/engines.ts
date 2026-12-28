@@ -1136,3 +1136,19 @@ export function groupMediaAttachmentsForPrint<T extends PrintableMediaLike>(
     totalCount: photos.length + documents.length,
   };
 }
+
+export const MEDIA_DELETE_ALLOWED_ROLES = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'SUPERVISOR',
+  'FOREMAN',
+] as const;
+
+/**
+ * RBAC policy: only Foreman and above (Foreman, Supervisor, Admin, Super Admin)
+ * may permanently delete uploaded field photos or documents.
+ */
+export function canRoleDeleteMedia(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return (MEDIA_DELETE_ALLOWED_ROLES as readonly string[]).includes(role);
+}

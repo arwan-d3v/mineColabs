@@ -1959,6 +1959,7 @@ export interface SyncBootstrapDto {
 
 export {
   calculatePayrollTotals,
+  canRoleDeleteMedia,
   computeDailyOvertimeBreakdown,
   computeSyncBackoffMs,
   computeWeightedCompositeIndex,
@@ -1972,6 +1973,7 @@ export {
   getPph21TerCategory,
   groupMediaAttachmentsForPrint,
   lookupTerPph21,
+  MEDIA_DELETE_ALLOWED_ROLES,
   mergeDowntimeIntervalsHours,
   normalizeImportHeaderKey,
   parseDelimitedText,

@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import {
+  canRoleDeleteMedia,
   MediaAttachmentDto,
   MediaCategory as SharedMediaCategory,
   MediaEntityType as SharedMediaEntityType,
@@ -363,11 +364,21 @@ export class MediaService {
     return this.toDto(record, apiBaseUrl);
   }
 
+  private assertCanDeleteMedia(actor: AuthenticatedUser) {
+    if (!canRoleDeleteMedia(actor.role)) {
+      throw new ForbiddenException(
+        'Penghapusan lampiran foto/dokumen hanya diizinkan untuk Foreman ke atas (Foreman, Supervisor, Admin, Super Admin).',
+      );
+    }
+  }
+
   async remove(
     id: string,
     actor: AuthenticatedUser,
     ipAddress?: string,
   ): Promise<{ deleted: true; id: string }> {
+    this.assertCanDeleteMedia(actor);
+
     const record = await this.prisma.mediaAttachment.findUnique({
       where: { id },
       include: { ticket: { select: { id: true, status: true } } },
@@ -414,6 +425,87 @@ export class MediaService {
     }
 
     return { deleted: true, id };
+  }
+
+  async removeMany(
+    ids: string[],
+    actor: AuthenticatedUser,
+    ipAddress?: string,
+  ): Promise<{ deletedIds: string[]; failed: Array<{ id: string; reason: string }> }> {
+    this.assertCanDeleteMedia(actor);
+
+    const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      throw new BadRequestException('Daftar ID lampiran yang akan dihapus tidak boleh kosong.');
+    }
+
+    const records = await this.prisma.mediaAttachment.findMany({
+      where: { id: { in: uniqueIds } },
+      include: { ticket: { select: { id: true, status: true } } },
+    });
+    const recordById = new Map(records.map((r) => [r.id, r]));
+
+    const deletedIds: string[] = [];
+    const failed: Array<{ id: string; reason: string }> = [];
+    const affectedTicketIds = new Set<string>();
+
+    for (const id of uniqueIds) {
+      const record = recordById.get(id);
+      if (!record) {
+        failed.push({ id, reason: 'Lampiran tidak ditemukan' });
+        continue;
+      }
+
+      try {
+        this.assertEntityPermission(actor, record.entityType, 'write');
+        if (
+          record.ticket &&
+          (record.ticket.status === TicketStatus.CLOSED ||
+            record.ticket.status === TicketStatus.CANCELLED)
+        ) {
+          throw new BadRequestException(
+            `Work Order berstatus ${record.ticket.status} terkunci`,
+          );
+        }
+
+        await this.prisma.mediaAttachment.delete({ where: { id: record.id } });
+        await this.storage.deleteObject(record.storageKey, record.storageDriver);
+        if (record.thumbStorageKey) {
+          await this.storage.deleteObject(record.thumbStorageKey, record.storageDriver);
+        }
+
+        await this.audit.record({
+          action: AuditAction.MEDIA_DELETED,
+          entityType: record.entityType,
+          entityId: record.entityId,
+          actorId: actor.id,
+          metadata: {
+            attachmentId: record.id,
+            originalFilename: record.originalFilename,
+            category: record.category,
+            bulkDelete: true,
+          },
+          ipAddress,
+        });
+
+        deletedIds.push(record.id);
+        if (record.ticketId) affectedTicketIds.add(record.ticketId);
+      } catch (err) {
+        failed.push({
+          id,
+          reason: err instanceof Error ? err.message : 'Gagal menghapus lampiran',
+        });
+      }
+    }
+
+    for (const ticketId of affectedTicketIds) {
+      this.realtime.emitToOperations(SOCKET_EVENTS.TICKET_UPDATED, {
+        id: ticketId,
+        ticketId,
+      });
+    }
+
+    return { deletedIds, failed };
   }
 
   async resolveSignedLocalDownload(params: {

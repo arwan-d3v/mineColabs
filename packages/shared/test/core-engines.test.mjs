@@ -23,6 +23,7 @@ import {
   sanitizeMediaFilename,
   sortNotificationsQueue,
   groupMediaAttachmentsForPrint,
+  canRoleDeleteMedia,
 } from '../src/engines.ts';
 import {
   buildS3PresignedGetUrl,
@@ -863,4 +864,16 @@ test('groupMediaAttachmentsForPrint orders photos BEFORE -> PROGRESS -> AFTER ch
     grouped.documents.map((d) => d.id),
     ['doc1', 'doc2'],
   );
+});
+
+test('canRoleDeleteMedia enforces Foreman and above RBAC policy for deleting attachments', () => {
+  assert.equal(canRoleDeleteMedia('SUPER_ADMIN'), true);
+  assert.equal(canRoleDeleteMedia('ADMIN'), true);
+  assert.equal(canRoleDeleteMedia('SUPERVISOR'), true);
+  assert.equal(canRoleDeleteMedia('FOREMAN'), true);
+  assert.equal(canRoleDeleteMedia('LEADER_TECHNICIAN'), false);
+  assert.equal(canRoleDeleteMedia('TECHNICIAN'), false);
+  assert.equal(canRoleDeleteMedia('GUEST'), false);
+  assert.equal(canRoleDeleteMedia(null), false);
+  assert.equal(canRoleDeleteMedia(undefined), false);
 });

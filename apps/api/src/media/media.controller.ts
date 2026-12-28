@@ -18,7 +18,7 @@ import { Request, Response } from 'express';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
-import { ListMediaQueryDto, UploadMediaDto } from './dto/media.dto';
+import { BulkDeleteMediaDto, ListMediaQueryDto, UploadMediaDto } from './dto/media.dto';
 import { MediaService, UploadedFilePayload } from './media.service';
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -95,6 +95,17 @@ export class MediaController {
     @Req() req: Request,
   ) {
     return this.mediaService.getFreshSignedAttachment(id, actor, resolveApiBaseUrl(req));
+  }
+
+  @Post('bulk-delete')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  bulkRemove(
+    @Body() dto: BulkDeleteMediaDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['cf-connecting-ip'] as string) || req.ip;
+    return this.mediaService.removeMany(dto.ids, actor, ip);
   }
 
   @Delete(':id')

@@ -17,6 +17,7 @@ import {
   MapPin,
   Printer,
   RefreshCw,
+  ShieldAlert,
   Square,
   Trash2,
   Upload,
@@ -24,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  canRoleDeleteMedia,
   MediaAttachmentDto,
   MediaCategory,
   MediaEntityType,
@@ -36,6 +38,7 @@ import {
   apiUploadWithProgress,
   isNetworkOrOfflineError,
 } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import { getCurrentPositionNativeAware, triggerHaptic } from '@/lib/capacitor-bridge';
 import { useDevice } from '@/lib/device-context';
 import { useFeedback } from '@/lib/feedback-context';
@@ -49,6 +52,7 @@ interface TicketMediaSectionProps {
   ticketId: string;
   ticketCode: string;
   canUpload: boolean;
+  canDelete?: boolean;
   isTerminalLocked: boolean;
 }
 
@@ -146,12 +150,20 @@ export function TicketMediaSection({
   ticketId,
   ticketCode,
   canUpload,
+  canDelete,
   isTerminalLocked,
 }: TicketMediaSectionProps) {
+  const { user } = useAuth();
   const { locale, t } = useI18n();
   const { isMobileLayout } = useDevice();
   const { confirm, toast, startProgress, updateProgress, finishProgress } = useFeedback();
   const { isOnline, outbox, enqueueMutation, readCache, writeCache } = useOfflineSync();
+
+  // RBAC: Delete document/photo attachments is strictly restricted to Foreman and above
+  const effectiveCanDelete =
+    canDelete !== undefined
+      ? canDelete && canRoleDeleteMedia(user?.role)
+      : canUpload && canRoleDeleteMedia(user?.role);
 
   const [mounted, setMounted] = useState(false);
   const [attachments, setAttachments] = useState<MediaAttachmentDto[]>([]);
@@ -385,15 +397,6 @@ export function TicketMediaSection({
   );
   const allValidChecked =
     validStagedItems.length > 0 && checkedStagedItems.length === validStagedItems.length;
-
-  const toggleCheckAllStaged = () => {
-    const nextVal = !allValidChecked;
-    setStagedItems((prev) =>
-      prev.map((item) =>
-        item.validationError ? item : { ...item, checked: nextVal },
-      ),
-    );
-  };
 
   const executeBatchUpload = async (targetItems: StagedMediaFile[]) => {
     if (targetItems.length === 0 || uploading) return;
@@ -696,7 +699,7 @@ export function TicketMediaSection({
   };
 
   const handleBulkDeleteSelected = async () => {
-    if (selectedGalleryIds.length === 0) return;
+    if (!effectiveCanDelete || selectedGalleryIds.length === 0) return;
     const ok = await confirm({
       tone: 'danger',
       title: t(
@@ -704,45 +707,60 @@ export function TicketMediaSection({
         `Delete ${selectedGalleryIds.length} Selected Attachments?`,
       ),
       description: t(
-        'Seluruh foto/dokumen yang dicentang akan dihapus permanen dari Work Order ini.',
-        'All checked photos/documents will be permanently removed from this Work Order.',
+        'Seluruh foto/dokumen yang ditandai akan dihapus permanen dari Work Order ini (khusus Foreman ke atas).',
+        'All checked photos/documents will be permanently removed from this Work Order (Foreman+ only).',
       ),
       confirmLabel: t('Ya, Hapus Semua Terpilih', 'Yes, Delete Selected'),
     });
     if (!ok) return;
 
     setBulkDeleting(true);
-    let deleted = 0;
-    let failed = 0;
-    const removedSet = new Set<string>();
-
-    for (const id of selectedGalleryIds) {
-      try {
-        await apiFetch(`/media/${id}`, { method: 'DELETE' });
-        deleted += 1;
-        removedSet.add(id);
-      } catch {
-        failed += 1;
-      }
-    }
-
-    if (removedSet.size > 0) {
-      setAttachments((prev) => {
-        const next = prev.filter((item) => !removedSet.has(item.id));
-        void writeCache(cacheKey, next);
-        return next;
+    try {
+      const res = await apiFetch<{
+        deletedIds: string[];
+        failed: Array<{ id: string; reason: string }>;
+      }>('/media/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedGalleryIds }),
       });
-      setSelectedGalleryIds([]);
-    }
 
-    setBulkDeleting(false);
-    toast({
-      tone: failed > 0 ? 'warning' : 'success',
-      title:
-        failed > 0
-          ? t(`${deleted} dihapus · ${failed} gagal`, `${deleted} deleted · ${failed} failed`)
-          : t(`${deleted} lampiran berhasil dihapus`, `${deleted} attachment(s) deleted`),
-    });
+      const removedSet = new Set(res.deletedIds);
+      if (removedSet.size > 0) {
+        setAttachments((prev) => {
+          const next = prev.filter((item) => !removedSet.has(item.id));
+          void writeCache(cacheKey, next);
+          return next;
+        });
+        setSelectedGalleryIds((prev) => prev.filter((id) => !removedSet.has(id)));
+        if (previewItem && removedSet.has(previewItem.id)) {
+          setPreviewItem(null);
+        }
+      }
+
+      toast({
+        tone: res.failed.length > 0 ? 'warning' : 'success',
+        title:
+          res.failed.length > 0
+            ? t(
+                `${res.deletedIds.length} dihapus · ${res.failed.length} gagal`,
+                `${res.deletedIds.length} deleted · ${res.failed.length} failed`,
+              )
+            : t(
+                `${res.deletedIds.length} lampiran berhasil dihapus`,
+                `${res.deletedIds.length} attachment(s) deleted`,
+              ),
+        description:
+          res.failed.length > 0 ? res.failed[0]?.reason : undefined,
+      });
+    } catch (err) {
+      toast({
+        tone: 'danger',
+        title: t('Gagal Menghapus Lampiran', 'Bulk Delete Failed'),
+        description: err instanceof Error ? err.message : 'Delete error',
+      });
+    } finally {
+      setBulkDeleting(false);
+    }
   };
 
   const toggleGallerySelection = (id: string) => {
@@ -751,21 +769,20 @@ export function TicketMediaSection({
     );
   };
 
-  const allFilteredGallerySelected =
-    filteredAttachments.length > 0 &&
-    filteredAttachments.every((a) => selectedGalleryIds.includes(a.id));
+  const selectAllFilteredGallery = () => {
+    setSelectedGalleryIds((prev) => {
+      const set = new Set(prev);
+      for (const a of filteredAttachments) set.add(a.id);
+      return Array.from(set);
+    });
+  };
 
-  const toggleSelectAllGallery = () => {
-    if (allFilteredGallerySelected) {
-      const visibleSet = new Set(filteredAttachments.map((a) => a.id));
-      setSelectedGalleryIds((prev) => prev.filter((id) => !visibleSet.has(id)));
-    } else {
-      setSelectedGalleryIds((prev) => {
-        const set = new Set(prev);
-        for (const a of filteredAttachments) set.add(a.id);
-        return Array.from(set);
-      });
-    }
+  const selectAllGalleryAttachments = () => {
+    setSelectedGalleryIds(attachments.map((a) => a.id));
+  };
+
+  const deselectAllGallery = () => {
+    setSelectedGalleryIds([]);
   };
 
   const failedStagedCount = stagedItems.filter(
@@ -816,45 +833,88 @@ export function TicketMediaSection({
                   return !prev;
                 });
               }}
-              className={`ml-1 inline-flex items-center gap-1 rounded-ctrl border px-2 py-0.5 text-[11px] font-bold transition ${
+              className={`ml-1 inline-flex items-center gap-1 rounded-ctrl border px-2.5 py-0.5 text-[11px] font-bold transition ${
                 gallerySelectMode
                   ? 'border-mc-accent bg-mc-accent-soft text-mc-accent'
-                  : 'border-mc-border bg-mc-surface text-mc-text-secondary hover:text-mc-text'
+                  : 'border-mc-border-strong bg-mc-surface text-mc-text hover:border-mc-accent hover:text-mc-accent'
               }`}
             >
               <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Checklist', 'Checklist')}</span>
+              <span>
+                {gallerySelectMode
+                  ? t('Tutup Checklist', 'Close Checklist')
+                  : effectiveCanDelete && !isTerminalLocked
+                    ? t('Checklist / Hapus', 'Checklist / Delete')
+                    : t('Checklist Cetak', 'Print Checklist')}
+              </span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Gallery Checklist Bulk Action Bar */}
+      {/* Gallery Checklist Bulk Action Bar (Select All, Deselect All, Print Selected, Foreman+ Bulk Delete) */}
       {gallerySelectMode && attachments.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-mc-border bg-mc-accent-soft/60 px-5 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-mc-border bg-mc-accent-soft/60 px-5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={toggleSelectAllGallery}
-              className="inline-flex items-center gap-1.5 font-bold text-mc-text hover:text-mc-accent"
+              onClick={
+                filterCat === 'ALL' ? selectAllGalleryAttachments : selectAllFilteredGallery
+              }
+              disabled={filteredAttachments.length === 0}
+              className="tactile-btn-secondary inline-flex items-center gap-1.5 rounded-ctrl px-2.5 py-1 text-[11px] font-bold text-mc-text disabled:opacity-50"
             >
-              {allFilteredGallerySelected ? (
-                <CheckSquare className="h-4 w-4 text-mc-accent" />
-              ) : (
-                <Square className="h-4 w-4 text-mc-text-secondary" />
-              )}
+              <CheckSquare className="h-3.5 w-3.5 text-mc-accent" aria-hidden="true" />
               <span>
-                {allFilteredGallerySelected
-                  ? t('Lepas Semua', 'Uncheck All')
-                  : t('Pilih Semua di Tab Ini', 'Select All in Tab')}
+                {filterCat === 'ALL'
+                  ? t(`Tandai Semua (${attachments.length})`, `Select All (${attachments.length})`)
+                  : t(
+                      `Tandai Tab Ini (${filteredAttachments.length})`,
+                      `Select Tab (${filteredAttachments.length})`,
+                    )}
               </span>
             </button>
-            <span className="font-mono text-[11px] font-bold text-mc-accent tabular-nums">
-              {selectedGalleryIds.length} {t('dipilih', 'selected')}
+
+            {filterCat !== 'ALL' && (
+              <button
+                type="button"
+                onClick={selectAllGalleryAttachments}
+                className="tactile-btn-secondary inline-flex items-center gap-1.5 rounded-ctrl px-2.5 py-1 text-[11px] font-bold text-mc-text"
+              >
+                <span>
+                  {t(`Tandai Semua (${attachments.length})`, `Select All (${attachments.length})`)}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={deselectAllGallery}
+              disabled={selectedGalleryIds.length === 0}
+              className="tactile-btn-secondary inline-flex items-center gap-1.5 rounded-ctrl px-2.5 py-1 text-[11px] font-bold text-mc-text-secondary hover:text-mc-text disabled:opacity-45"
+            >
+              <Square className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t('Deselect All', 'Deselect All')}</span>
+            </button>
+
+            <span className="rounded-ctrl border border-mc-accent/35 bg-mc-surface px-2 py-0.5 font-mono text-[11px] font-bold text-mc-accent tabular-nums">
+              {selectedGalleryIds.length}/{attachments.length} {t('ditandai', 'selected')}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {!effectiveCanDelete && !isTerminalLocked && (
+              <span className="inline-flex items-center gap-1 rounded-ctrl border border-mc-border-strong bg-mc-surface px-2 py-1 text-[10.5px] font-semibold text-mc-text-secondary">
+                <ShieldAlert className="h-3.5 w-3.5 text-status-warning" aria-hidden="true" />
+                <span>
+                  {t(
+                    'Hapus file khusus Foreman ke atas',
+                    'Delete restricted to Foreman & above',
+                  )}
+                </span>
+              </span>
+            )}
+
             {selectedGalleryIds.length > 0 && (
               <Link
                 href={`/tickets/${ticketId}/print?mediaIds=${encodeURIComponent(
@@ -872,7 +932,7 @@ export function TicketMediaSection({
               </Link>
             )}
 
-            {canUpload && !isTerminalLocked && selectedGalleryIds.length > 0 && (
+            {effectiveCanDelete && !isTerminalLocked && selectedGalleryIds.length > 0 && (
               <Button
                 type="button"
                 variant="danger"
@@ -887,8 +947,8 @@ export function TicketMediaSection({
                 )}
                 <span>
                   {t(
-                    `Hapus (${selectedGalleryIds.length})`,
-                    `Delete (${selectedGalleryIds.length})`,
+                    `Hapus Terpilih (${selectedGalleryIds.length})`,
+                    `Delete Selected (${selectedGalleryIds.length})`,
                   )}
                 </span>
               </Button>
@@ -1034,7 +1094,7 @@ export function TicketMediaSection({
                         <span>{new Date(att.createdAt).toLocaleDateString()}</span>
                       </div>
                     </div>
-                    {canUpload && !isTerminalLocked && !gallerySelectMode && (
+                    {effectiveCanDelete && !isTerminalLocked && !gallerySelectMode && (
                       <button
                         type="button"
                         onClick={() => void handleDelete(att)}
@@ -1142,24 +1202,44 @@ export function TicketMediaSection({
             <div className="space-y-2.5 rounded-card border border-mc-border-strong bg-mc-surface p-3 shadow-sm">
               {/* Bulk Staging Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-mc-border pb-2.5">
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-mc-text">
+                    {t(
+                      `Antrean Unggah (${checkedStagedItems.length}/${stagedItems.length})`,
+                      `Upload Queue (${checkedStagedItems.length}/${stagedItems.length})`,
+                    )}
+                  </span>
+
                   <button
                     type="button"
-                    disabled={uploading}
-                    onClick={toggleCheckAllStaged}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-mc-text hover:text-mc-accent"
+                    disabled={uploading || allValidChecked || validStagedItems.length === 0}
+                    onClick={() =>
+                      setStagedItems((prev) =>
+                        prev.map((item) =>
+                          item.validationError ? item : { ...item, checked: true },
+                        ),
+                      )
+                    }
+                    className="tactile-btn-secondary inline-flex items-center gap-1 rounded-ctrl px-2 py-1 text-[11px] font-bold text-mc-text disabled:opacity-45"
                   >
-                    {allValidChecked ? (
-                      <CheckSquare className="h-4 w-4 text-mc-accent" />
-                    ) : (
-                      <Square className="h-4 w-4 text-mc-text-secondary" />
-                    )}
-                    <span>
-                      {t(
-                        `Antrean Unggah (${checkedStagedItems.length}/${stagedItems.length} tercentang)`,
-                        `Upload Queue (${checkedStagedItems.length}/${stagedItems.length} checked)`,
-                      )}
-                    </span>
+                    <CheckSquare className="h-3.5 w-3.5 text-mc-accent" />
+                    <span>{t('Tandai Semua', 'Select All')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={uploading || checkedStagedItems.length === 0}
+                    onClick={() =>
+                      setStagedItems((prev) =>
+                        prev.map((item) =>
+                          item.validationError ? item : { ...item, checked: false },
+                        ),
+                      )
+                    }
+                    className="tactile-btn-secondary inline-flex items-center gap-1 rounded-ctrl px-2 py-1 text-[11px] font-bold text-mc-text-secondary hover:text-mc-text disabled:opacity-45"
+                  >
+                    <Square className="h-3.5 w-3.5" />
+                    <span>{t('Deselect All', 'Deselect All')}</span>
                   </button>
 
                   <div className="flex items-center gap-1.5">
