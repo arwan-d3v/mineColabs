@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { CalendarClock, Clock, GraduationCap, Printer, Upload } from 'lucide-react';
 import {
   AttendanceLogDto,
   BatchImportTarget,
@@ -652,7 +653,56 @@ export default function WorkforcePage() {
   };
 
   return (
-    <AppShell breadcrumb="Roster, Attendance & Training">
+    <AppShell
+      breadcrumb="Roster, Attendance & Training"
+      actions={[
+        {
+          id: 'wf-roster',
+          label: 'Roster',
+          icon: CalendarClock,
+          variant: tab === 'roster' ? 'primary' : 'secondary',
+          primaryMobile: true,
+          onClick: () => setTab('roster'),
+        },
+        {
+          id: 'wf-attendance',
+          label: 'Attendance',
+          icon: Clock,
+          variant: tab === 'attendance' ? 'primary' : 'secondary',
+          primaryMobile: true,
+          onClick: () => setTab('attendance'),
+        },
+        {
+          id: 'wf-training',
+          label: 'Training & KIMPER',
+          shortLabel: 'Training',
+          icon: GraduationCap,
+          variant: tab === 'training' ? 'primary' : 'secondary',
+          hidden:
+            !hasPermission(PERMISSIONS.WORKFORCE_TRAINING_VIEW) &&
+            !hasPermission(PERMISSIONS.WORKFORCE_WRITE),
+          onClick: () => setTab('training'),
+        },
+        {
+          id: 'wf-export-roster',
+          label: 'Export Roster',
+          icon: Printer,
+          variant: 'secondary',
+          href: '/workforce/roster/print',
+        },
+        {
+          id: 'wf-import-cert',
+          label: 'Import KIMPER CSV',
+          icon: Upload,
+          variant: 'secondary',
+          hidden: !canWrite,
+          onClick: () => {
+            setTab('training');
+            setShowTrainingImportModal(true);
+          },
+        },
+      ]}
+    >
       {tab === 'training' && canWrite && (
         <div className="mb-3 flex items-center justify-end">
           <button

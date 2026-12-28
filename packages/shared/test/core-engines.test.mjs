@@ -927,3 +927,28 @@ test('v2.0-A resolveEffectiveDashboardConfig cascades User override > Role confi
   assert.equal(withUserOverride.defaultLandingRoute, '/fleet');
   assert.deepEqual(withUserOverride.widgets, ['FLEET_SAFETY_BOARD', 'MY_ASSIGNED_WO']);
 });
+
+test('v2.0-B collapsible sidebar navConfig, Desktop sticky contextual bar & Mobile PWA/APK action rail integrity', () => {
+  const navConfig = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/components/navigation/navConfig.ts'),
+    'utf8',
+  );
+  assert.match(navConfig, /resolveOpenNavGroups/);
+  assert.match(navConfig, /ShellActionItem/);
+  assert.match(navConfig, /PERMISSIONS\.FLEET_READ/);
+
+  const desktopShell = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/components/navigation/DesktopShell.tsx'),
+    'utf8',
+  );
+  assert.match(desktopShell, /mc_nav_groups_open/);
+  assert.match(desktopShell, /mc_sidebar_collapsed/);
+  assert.match(desktopShell, /aria-label="Module quick actions"/);
+
+  const mobileShell = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/components/navigation/MobileShell.tsx'),
+    'utf8',
+  );
+  assert.match(mobileShell, /mc_nav_groups_open/);
+  assert.match(mobileShell, /aria-label="Mobile module quick actions"/);
+});

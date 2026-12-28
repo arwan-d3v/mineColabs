@@ -1,5 +1,7 @@
+import type { ComponentType } from 'react';
 import {
   BarChart3,
+  Briefcase,
   CalendarClock,
   ClipboardList,
   Database,
@@ -11,27 +13,50 @@ import {
   UserCircle2,
   Users,
   Wallet,
+  Wrench,
 } from 'lucide-react';
 import { PERMISSIONS } from '@minecolabs/shared';
+
+export type NavGroupId = 'operations' | 'workforce' | 'governance';
 
 export interface NavItem {
   href: string;
   label: string;
   shortLabel: string;
-  icon: typeof ClipboardList;
+  icon: ComponentType<{ className?: string }>;
   show: boolean;
   primaryMobile?: boolean;
 }
 
 export interface NavGroup {
+  id: NavGroupId;
   heading: string;
+  icon: ComponentType<{ className?: string }>;
+  defaultOpen: boolean;
   items: NavItem[];
 }
 
+export interface ShellActionItem {
+  id: string;
+  label: string;
+  shortLabel?: string;
+  icon?: ComponentType<{ className?: string }>;
+  variant?: 'primary' | 'secondary' | 'danger' | 'success';
+  href?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  hidden?: boolean;
+  /** Pin this action into the Mobile PWA/APK floating contextual action rail */
+  primaryMobile?: boolean;
+}
+
 export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGroup[] {
-  return [
+  const groups: NavGroup[] = [
     {
+      id: 'operations',
       heading: 'Operations',
+      icon: Wrench,
+      defaultOpen: true,
       items: [
         {
           href: '/',
@@ -56,29 +81,18 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
           icon: BarChart3,
           show: hasPermission(PERMISSIONS.KPI_READ),
         },
-        {
-          href: '/masters',
-          label: 'Operational Masters',
-          shortLabel: 'Masters',
-          icon: Database,
-          show: hasPermission(PERMISSIONS.MASTER_READ),
-        },
-        {
-          href: '/public',
-          label: 'Public Board',
-          shortLabel: 'Public',
-          icon: Globe,
-          show: true,
-        },
       ],
     },
     {
-      heading: 'Workforce & Structure',
+      id: 'workforce',
+      heading: 'Workforce & Personal',
+      icon: Briefcase,
+      defaultOpen: true,
       items: [
         {
           href: '/workforce',
           label: 'Roster, Attendance & Training',
-          shortLabel: 'Workforce',
+          shortLabel: 'Roster',
           icon: CalendarClock,
           show:
             hasPermission(PERMISSIONS.WORKFORCE_READ) ||
@@ -112,8 +126,18 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
       ],
     },
     {
-      heading: 'Governance',
+      id: 'governance',
+      heading: 'Masters & Governance',
+      icon: ShieldCheck,
+      defaultOpen: false,
       items: [
+        {
+          href: '/masters',
+          label: 'Operational Masters',
+          shortLabel: 'Masters',
+          icon: Database,
+          show: hasPermission(PERMISSIONS.MASTER_READ),
+        },
         {
           href: '/compensation/hr',
           label: 'HR Payroll Summary',
@@ -137,9 +161,18 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
           icon: ShieldCheck,
           show: hasPermission(PERMISSIONS.AUDIT_READ),
         },
+        {
+          href: '/public',
+          label: 'Public Board',
+          shortLabel: 'Public',
+          icon: Globe,
+          show: true,
+        },
       ],
     },
-  ]
+  ];
+
+  return groups
     .map((group) => ({
       ...group,
       items: group.items.filter((i) => i.show),
@@ -163,4 +196,30 @@ export function resolveActiveNavHref(pathname: string, items: NavItem[]): string
     }
   }
   return best;
+}
+
+/**
+ * Resolves initial open/collapsed state for sidebar dropdown groups:
+ * merges saved user preferences with group defaults and ALWAYS forces
+ * the group containing the active route to stay expanded.
+ */
+export function resolveOpenNavGroups(
+  groups: readonly NavGroup[],
+  activeHref: string | null,
+  saved?: Record<string, boolean> | null,
+): Record<string, boolean> {
+  const next: Record<string, boolean> = {};
+  for (const g of groups) {
+    const containsActive = activeHref
+      ? g.items.some((item) => item.href === activeHref)
+      : false;
+    if (containsActive) {
+      next[g.id] = true;
+    } else if (saved && typeof saved[g.id] === 'boolean') {
+      next[g.id] = saved[g.id];
+    } else {
+      next[g.id] = g.defaultOpen;
+    }
+  }
+  return next;
 }

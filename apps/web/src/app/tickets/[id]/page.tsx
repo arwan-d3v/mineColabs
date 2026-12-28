@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeft,
+  Camera,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -17,6 +18,7 @@ import {
   Play,
   Plus,
   Printer,
+  RefreshCw,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -59,6 +61,7 @@ import { useAuth } from '@/lib/auth-context';
 import { triggerHaptic } from '@/lib/capacitor-bridge';
 import { useDevice } from '@/lib/device-context';
 import { useFeedback } from '@/lib/feedback-context';
+import { useI18n } from '@/lib/i18n-context';
 import { SYNC_COMPLETED_EVENT, useOfflineSync } from '@/lib/offline-sync-context';
 import { createRealtimeSocket } from '@/lib/socket';
 
@@ -68,6 +71,7 @@ export default function TicketDetailPage() {
   const { user, isLoading, hasPermission } = useAuth();
   const { isMobileLayout } = useDevice();
   const { confirm, toast } = useFeedback();
+  const { t } = useI18n();
   const { isOnline, readCache, writeCache, enqueueMutation } = useOfflineSync();
 
   const [ticket, setTicket] = useState<TicketDto | null>(null);
@@ -577,6 +581,49 @@ export default function TicketDetailPage() {
     <AppShell
       liveConnected={liveConnected}
       breadcrumb={ticket ? `Work Order ${ticket.code}` : 'Work Order'}
+      actions={
+        ticket
+          ? [
+              {
+                id: 'print-wo',
+                label: t('Print WO (A4)', 'Print WO (A4)'),
+                shortLabel: 'Print A4',
+                icon: Printer,
+                variant: 'primary',
+                hidden: !hasPermission(PERMISSIONS.TICKET_PRINT),
+                primaryMobile: true,
+                href: `/tickets/${ticket.id}/print`,
+              },
+              {
+                id: 'jump-media',
+                label: t('Foto & Dokumen', 'Photos & Docs'),
+                shortLabel: t('Foto', 'Photos'),
+                icon: Camera,
+                variant: 'secondary',
+                primaryMobile: true,
+                onClick: () => {
+                  document
+                    .getElementById('sec-6-media')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                },
+              },
+              {
+                id: 'refresh-detail',
+                label: t('Refresh', 'Refresh'),
+                icon: RefreshCw,
+                variant: 'secondary',
+                onClick: () => void loadData(),
+              },
+              {
+                id: 'back-wo-list',
+                label: t('Daftar WO', 'All WOs'),
+                icon: ArrowLeft,
+                variant: 'secondary',
+                href: '/',
+              },
+            ]
+          : undefined
+      }
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link

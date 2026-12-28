@@ -13,6 +13,8 @@ import {
   PackageSearch,
   Plus,
   Printer,
+  RefreshCw,
+  Truck,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -322,6 +324,16 @@ export default function DashboardPage() {
     }
   };
 
+  // Open Create WO modal automatically if navigated via Sticky "+ Buat WO" shortcut (/?newWo=1)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !canCreateTickets) return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('newWo') === '1') {
+      setShowCreateModal(true);
+      window.history.replaceState(null, '', '/');
+    }
+  }, [canCreateTickets]);
+
   if (isLoading || !user || !canReadTickets) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-mc-bg text-sm text-mc-text-secondary">
@@ -331,7 +343,38 @@ export default function DashboardPage() {
   }
 
   return (
-    <AppShell liveConnected={liveConnected} breadcrumb="FMS Work Orders">
+    <AppShell
+      liveConnected={liveConnected}
+      breadcrumb="FMS Work Orders"
+      actions={[
+        {
+          id: 'create-wo',
+          label: t('Buat Work Order', 'New Work Order'),
+          shortLabel: t('Buat WO', 'New WO'),
+          icon: Plus,
+          variant: 'primary',
+          hidden: !canCreateTickets,
+          primaryMobile: true,
+          onClick: () => setShowCreateModal(true),
+        },
+        {
+          id: 'goto-fleet',
+          label: t('Fleet & P2H', 'Fleet & P2H'),
+          icon: Truck,
+          variant: 'secondary',
+          hidden: !hasPermission(PERMISSIONS.FLEET_READ),
+          href: '/fleet',
+        },
+        {
+          id: 'refresh-wo',
+          label: t('Muat Ulang', 'Refresh'),
+          icon: RefreshCw,
+          variant: 'secondary',
+          primaryMobile: true,
+          onClick: () => void loadData(),
+        },
+      ]}
+    >
       <div
         className={`mb-5 flex flex-col justify-between gap-3 ${
           isMobileLayout ? '' : 'sm:flex-row sm:items-end'

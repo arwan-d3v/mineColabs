@@ -135,8 +135,10 @@ export default function FleetPage() {
   const { isOnline, readCache, writeCache, enqueueMutation } = useOfflineSync();
   const router = useRouter();
 
-  const canRead = hasPermission(PERMISSIONS.TICKET_READ);
-  const canManageFleet = hasPermission(PERMISSIONS.MASTER_WRITE);
+  const canRead = hasPermission(PERMISSIONS.FLEET_READ);
+  const canSubmitPrestart = hasPermission(PERMISSIONS.FLEET_PRESTART);
+  const canReportDefect = hasPermission(PERMISSIONS.FLEET_DEFECT);
+  const canManageFleet = hasPermission(PERMISSIONS.FLEET_MANAGE);
   const canRestore = hasPermission(PERMISSIONS.TICKET_APPROVE);
 
   const [tab, setTab] = useState<FleetTab>('units');
@@ -642,7 +644,48 @@ export default function FleetPage() {
   if (isLoading || !user || !canRead) return null;
 
   return (
-    <AppShell liveConnected={liveConnected} breadcrumb="Fleet & P2H Prestart">
+    <AppShell
+      liveConnected={liveConnected}
+      breadcrumb="Fleet & P2H Prestart"
+      actions={[
+        {
+          id: 'fleet-p2h',
+          label: t('Isi P2H Sekarang', 'Start P2H Check'),
+          shortLabel: 'Isi P2H',
+          icon: ClipboardCheck,
+          variant: 'primary',
+          hidden: !canSubmitPrestart,
+          primaryMobile: true,
+          onClick: () => setTab('prestart'),
+        },
+        {
+          id: 'fleet-defect',
+          label: t('Lapor Defect', 'Report Defect'),
+          shortLabel: 'Defect',
+          icon: AlertTriangle,
+          variant: 'secondary',
+          hidden: !canReportDefect,
+          primaryMobile: true,
+          onClick: () => setTab('defects'),
+        },
+        {
+          id: 'fleet-add',
+          label: t('Tambah Sarana', 'Add Vehicle'),
+          icon: Plus,
+          variant: 'secondary',
+          hidden: !canManageFleet,
+          onClick: () => setShowVehicleModal(true),
+        },
+        {
+          id: 'fleet-import',
+          label: t('Batch Import CSV', 'Batch Import CSV'),
+          icon: Upload,
+          variant: 'secondary',
+          hidden: !canManageFleet,
+          onClick: () => setShowImportModal(true),
+        },
+      ]}
+    >
       <div
         className={`mb-5 flex flex-col justify-between gap-3 ${
           isMobileLayout ? '' : 'sm:flex-row sm:items-end'

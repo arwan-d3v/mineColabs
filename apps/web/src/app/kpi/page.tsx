@@ -244,7 +244,38 @@ export default function KpiDashboardPage() {
   const s = kpi?.summary;
 
   return (
-    <AppShell breadcrumb="KPI & Performance">
+    <AppShell
+      breadcrumb="KPI & Performance"
+      actions={[
+        {
+          id: 'kpi-xlsx',
+          label: t('Export Excel (.xlsx)', 'Export Excel (.xlsx)'),
+          shortLabel: 'Excel',
+          icon: FileSpreadsheet,
+          variant: 'primary',
+          hidden: !hasPermission(PERMISSIONS.KPI_EXPORT),
+          primaryMobile: true,
+          onClick: () => void handleExportXlsx(),
+        },
+        {
+          id: 'kpi-pdf',
+          label: t('PDF Eksekutif & Chart', 'Executive PDF'),
+          shortLabel: 'PDF',
+          icon: Printer,
+          variant: 'secondary',
+          hidden: !hasPermission(PERMISSIONS.KPI_EXPORT),
+          primaryMobile: true,
+          onClick: handleOpenExecutivePrint,
+        },
+        {
+          id: 'kpi-refresh',
+          label: t('Muat Ulang', 'Refresh'),
+          icon: RotateCcw,
+          variant: 'secondary',
+          onClick: () => void loadKpi(),
+        },
+      ]}
+    >
       {/* Header & Report Controls (Title stays EN; Sub-content bilingual ID default / EN) */}
       <div
         className={`mb-5 flex flex-col justify-between gap-3 ${
