@@ -1970,6 +1970,7 @@ export {
   evaluatePrestartSafetyInterlock,
   formatIdr,
   getPph21TerCategory,
+  groupMediaAttachmentsForPrint,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
   normalizeImportHeaderKey,
@@ -1982,6 +1983,7 @@ export type {
   DetectedMediaFile,
   ExpiryAlertTier,
   ExpiryEvaluation,
+  GroupedPrintableMedia,
   NotificationFilterTab,
   NotificationQueueSortable,
   NotificationSortMode,
@@ -1989,4 +1991,5 @@ export type {
   PrestartAnswerResultInput,
   PrestartInterlockEvaluation,
   PrestartSeverityInput,
+  PrintableMediaLike,
 } from './engines';

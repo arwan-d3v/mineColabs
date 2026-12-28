@@ -1,10 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, FileText, Printer } from 'lucide-react';
-import { MediaAttachmentDto, MediaEntityType, TicketDto } from '@minecolabs/shared';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, Camera, FileText, MapPin, Printer } from 'lucide-react';
+import {
+  groupMediaAttachmentsForPrint,
+  MediaAttachmentDto,
+  MediaEntityType,
+  TicketDto,
+} from '@minecolabs/shared';
 import { Button } from '@/components/ui/Button';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -12,11 +17,40 @@ import { useAuth } from '@/lib/auth-context';
 /**
  * Printable A4 usable content height at 96 DPI:
  * 297mm - 24mm (12mm top + 12mm bottom @page margin) = 273mm ≈ 1031.8px.
- * Use 1005px safe threshold so slight printer/font variance never orphans Section 5.
+ * Use 1000px safe threshold so slight printer/font variance never orphans signatures or photos.
  */
-const A4_SINGLE_PAGE_MAX_PX = 1005;
+const A4_SINGLE_PAGE_MAX_PX = 1000;
 
 type PaginationMode = 'auto' | 'single' | 'split-final';
+type PhotoGridCols = 2 | 3;
+
+const STAGE_PRINT_META: Record<
+  'BEFORE' | 'PROGRESS' | 'AFTER' | 'DOCUMENT',
+  { title: string; badgeClass: string }
+> = {
+  BEFORE: {
+    title: 'BEFORE — Pre-Work / Initial Condition',
+    badgeClass: 'border-amber-400 bg-amber-50 text-amber-900',
+  },
+  PROGRESS: {
+    title: 'PROGRESS — Execution & Repair Steps',
+    badgeClass: 'border-blue-400 bg-blue-50 text-blue-900',
+  },
+  AFTER: {
+    title: 'AFTER — Post-Work Verification & Completion',
+    badgeClass: 'border-emerald-400 bg-emerald-50 text-emerald-900',
+  },
+  DOCUMENT: {
+    title: 'DOCUMENT — Supporting Visual Evidence',
+    badgeClass: 'border-slate-400 bg-slate-100 text-slate-800',
+  },
+};
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 function WorkOrderCodeMatrix({ code }: { code: string }) {
   const cells = useMemo(() => {
@@ -70,20 +104,51 @@ function WorkOrderCodeMatrix({ code }: { code: string }) {
   );
 }
 
-export default function PrintWorkOrderPage() {
+function PrintWorkOrderContent() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const { user, isLoading } = useAuth();
   const [ticket, setTicket] = useState<TicketDto | null>(null);
   const [media, setMedia] = useState<MediaAttachmentDto[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  // Print customization controls
+  const [paginationMode, setPaginationMode] = useState<PaginationMode>('auto');
+  const [includeMediaAppendix, setIncludeMediaAppendix] = useState(true);
+  const [photoCols, setPhotoCols] = useState<PhotoGridCols>(2);
+  const [useFilteredMediaIds, setUseFilteredMediaIds] = useState(true);
+
   // Smart A4 page-count measurement
   const topFlowRef = useRef<HTMLDivElement | null>(null);
   const closingBlockRef = useRef<HTMLDivElement | null>(null);
-  const [autoMultiPage, setAutoMultiPage] = useState(false);
+  const mediaAppendixRef = useRef<HTMLDivElement | null>(null);
+  const [autoMultiPageClosing, setAutoMultiPageClosing] = useState(false);
+  const [autoBreakMediaAppendix, setAutoBreakMediaAppendix] = useState(false);
   const [estimatedPages, setEstimatedPages] = useState(1);
-  const [paginationMode, setPaginationMode] = useState<PaginationMode>('auto');
+
+  const requestedMediaIds = useMemo(() => {
+    const raw = searchParams.get('mediaIds');
+    if (!raw) return null;
+    const ids = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return ids.length > 0 ? new Set(ids) : null;
+  }, [searchParams]);
+
+  const activeMedia = useMemo(() => {
+    if (!includeMediaAppendix) return [];
+    if (requestedMediaIds && useFilteredMediaIds) {
+      return media.filter((m) => requestedMediaIds.has(m.id));
+    }
+    return media;
+  }, [media, includeMediaAppendix, requestedMediaIds, useFilteredMediaIds]);
+
+  const groupedMedia = useMemo(
+    () => groupMediaAttachmentsForPrint(activeMedia),
+    [activeMedia],
+  );
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -112,16 +177,39 @@ export default function PrintWorkOrderPage() {
     if (!topFlowRef.current || !closingBlockRef.current) return;
     const topH = topFlowRef.current.getBoundingClientRect().height;
     const closingH = closingBlockRef.current.getBoundingClientRect().height;
-    const combinedH = topH + closingH + 20; // gap between top flow & closing block
+    const mediaH = mediaAppendixRef.current
+      ? mediaAppendixRef.current.getBoundingClientRect().height
+      : 0;
 
-    if (combinedH <= A4_SINGLE_PAGE_MAX_PX) {
-      setAutoMultiPage(false);
-      setEstimatedPages(1);
-    } else {
-      setAutoMultiPage(true);
+    const mainCombined = topH + closingH + 20;
+    const closingNeedsBreak = mainCombined > A4_SINGLE_PAGE_MAX_PX;
+    setAutoMultiPageClosing(closingNeedsBreak);
+
+    let pagesBeforeMedia = 1;
+    let remainingOnLastMainPage = A4_SINGLE_PAGE_MAX_PX - mainCombined;
+    if (closingNeedsBreak) {
       const pagesForTop = Math.max(1, Math.ceil(topH / A4_SINGLE_PAGE_MAX_PX));
       const pagesForClosing = Math.max(1, Math.ceil(closingH / A4_SINGLE_PAGE_MAX_PX));
-      setEstimatedPages(pagesForTop + pagesForClosing);
+      pagesBeforeMedia = pagesForTop + pagesForClosing;
+      remainingOnLastMainPage =
+        pagesForClosing * A4_SINGLE_PAGE_MAX_PX - closingH;
+    }
+
+    if (mediaH <= 0) {
+      setAutoBreakMediaAppendix(false);
+      setEstimatedPages(pagesBeforeMedia);
+      return;
+    }
+
+    // Put Section 6 Appendix on its own dedicated page whenever it wouldn't fit comfortably below Section 5
+    const mediaNeedsBreak = mediaH + 24 > remainingOnLastMainPage;
+    setAutoBreakMediaAppendix(mediaNeedsBreak);
+
+    if (mediaNeedsBreak) {
+      const pagesForMedia = Math.max(1, Math.ceil(mediaH / A4_SINGLE_PAGE_MAX_PX));
+      setEstimatedPages(pagesBeforeMedia + pagesForMedia);
+    } else {
+      setEstimatedPages(pagesBeforeMedia);
     }
   }, []);
 
@@ -135,11 +223,16 @@ export default function PrintWorkOrderPage() {
       window.removeEventListener('resize', measureLayout);
       window.removeEventListener('beforeprint', measureLayout);
     };
-  }, [ticket, measureLayout]);
+  }, [ticket, activeMedia, photoCols, includeMediaAppendix, measureLayout]);
 
   const pushClosingToFinalPage =
     paginationMode === 'split-final' ||
-    (paginationMode === 'auto' && autoMultiPage);
+    (paginationMode === 'auto' && autoMultiPageClosing);
+
+  const pushMediaToAppendixPage =
+    groupedMedia.totalCount > 0 &&
+    (paginationMode === 'split-final' ||
+      (paginationMode === 'auto' && autoBreakMediaAppendix));
 
   const totalManHours = useMemo(() => {
     return (ticket?.manpower ?? []).reduce((sum, m) => sum + (Number(m.manHours) || 0), 0);
@@ -147,11 +240,13 @@ export default function PrintWorkOrderPage() {
 
   if (isLoading || !user) return null;
 
+  let runningFigureNo = 0;
+
   return (
     <div className="min-h-screen bg-[#E9EEF4] px-4 py-6 text-[#0F172A] print:bg-white print:p-0">
       {/* Screen-only Action Toolbar */}
       <div className="no-print mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-3 rounded-panel border border-[#DCE3EB] bg-white px-4 py-3 shadow-sm">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             href={params.id ? `/tickets/${params.id}` : '/'}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#172333] hover:text-[#2478D4]"
@@ -163,14 +258,55 @@ export default function PrintWorkOrderPage() {
           {ticket && (
             <span className="inline-flex items-center gap-1.5 rounded-ctrl border border-[#DCE3EB] bg-[#F2F5F9] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#172333] tabular-nums">
               <FileText className="h-3.5 w-3.5 text-[#2478D4]" aria-hidden="true" />
-              {pushClosingToFinalPage
-                ? `Multi-Page (~${Math.max(2, estimatedPages)} pg) · Sec 4 & 5 on Final Page`
-                : 'Single Page (1 A4 · Proportional)'}
+              {estimatedPages === 1
+                ? '1 A4 Page (Proportional)'
+                : `~${estimatedPages} A4 Pages${
+                    pushMediaToAppendixPage ? ' · Sec 6 Photo Appendix' : ''
+                  }`}
             </span>
+          )}
+
+          {requestedMediaIds && (
+            <button
+              type="button"
+              onClick={() => setUseFilteredMediaIds((prev) => !prev)}
+              className="rounded-ctrl border border-[#2478D4]/40 bg-[#EDF5FE] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#1D63B8] hover:bg-[#DCEBFC]"
+            >
+              {useFilteredMediaIds
+                ? `Checklist Filter (${activeMedia.length}/${media.length}) · Show All`
+                : `Showing All (${media.length}) · Use Checklist`}
+            </button>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {media.length > 0 && (
+            <>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-ctrl border border-[#C2CDD9] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#172333]">
+                <input
+                  type="checkbox"
+                  checked={includeMediaAppendix}
+                  onChange={(e) => setIncludeMediaAppendix(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#2478D4]"
+                />
+                <Camera className="h-3.5 w-3.5 text-[#2478D4]" aria-hidden="true" />
+                <span>Lampiran ({media.length})</span>
+              </label>
+
+              {includeMediaAppendix && groupedMedia.photos.length > 0 && (
+                <select
+                  value={photoCols}
+                  onChange={(e) => setPhotoCols(Number(e.target.value) as PhotoGridCols)}
+                  aria-label="Photo grid columns"
+                  className="rounded-ctrl border border-[#C2CDD9] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172333]"
+                >
+                  <option value={2}>Foto: 2 Kolom (Besar / Jelas)</option>
+                  <option value={3}>Foto: 3 Kolom (Ringkas)</option>
+                </select>
+              )}
+            </>
+          )}
+
           <select
             value={paginationMode}
             onChange={(e) => setPaginationMode(e.target.value as PaginationMode)}
@@ -178,8 +314,8 @@ export default function PrintWorkOrderPage() {
             className="rounded-ctrl border border-[#C2CDD9] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172333]"
           >
             <option value="auto">Pagination: Auto (Smart A4)</option>
-            <option value="single">Force Continuous (1-Page Fit)</option>
-            <option value="split-final">Force Sec 4 &amp; 5 on Final Page</option>
+            <option value="single">Force Continuous</option>
+            <option value="split-final">Force Split Final &amp; Appendix</option>
           </select>
 
           <Button
@@ -463,27 +599,24 @@ export default function PrintWorkOrderPage() {
             </section>
           </div>
 
-          {/* Visual Page-Break Divider on Screen ONLY when Multi-Page Final-Page Split is Active */}
+          {/* Screen-only Page Break Preview Divider for Sec 4 & 5 */}
           {pushClosingToFinalPage && (
             <div className="no-print my-6 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-[#2478D4]">
               <div className="h-px flex-1 border-t border-dashed border-[#2478D4]" />
-              <span>Page Break — Sections 4 &amp; 5 Placed on Final Page</span>
+              <span>A4 Page Break — Sections 4 &amp; 5 (Materials &amp; Signatures)</span>
               <div className="h-px flex-1 border-t border-dashed border-[#2478D4]" />
             </div>
           )}
 
-          {/* CLOSING BLOCK: 4. List Material + 5. Authorization & Approval
-              Automatically starts on the final A4 page if document > 1 page;
-              stays proportional on Page 1 when everything fits on 1 page. */}
+          {/* CLOSING BLOCK: 4. List Material + 5. Authorization & Approval */}
           <div
             ref={closingBlockRef}
             className={pushClosingToFinalPage ? 'print-break-before-page' : ''}
           >
-            {/* Compact continuation header visible ONLY when Sections 4 & 5 move to final page */}
             {pushClosingToFinalPage && (
               <div className="mb-4 flex items-center justify-between border-b border-slate-400 pb-2 text-xs">
                 <div className="font-bold uppercase tracking-wider text-[#172333]">
-                  MineColabs · Work Order Final Page — Materials &amp; Approval
+                  MineColabs · Work Order Materials &amp; Authorization
                 </div>
                 <div className="font-mono font-bold text-[#0F172A] tabular-nums">
                   {ticket.code} · {ticket.equipment?.assetCode ?? 'GEN'}
@@ -582,50 +715,201 @@ export default function PrintWorkOrderPage() {
                 ))}
               </div>
             </section>
-
-            {/* 6. FIELD PHOTO EVIDENCE APPENDIX (Rendered when attachments exist) */}
-            {media.length > 0 && (
-              <section className="print-avoid-break mt-6">
-                <h2 className="mb-2 border-b border-slate-300 pb-1 text-xs font-bold uppercase tracking-wider text-[#172333]">
-                  6. Field Photo &amp; Document Evidence ({media.length})
-                </h2>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {media.slice(0, 6).map((att) => (
-                    <div
-                      key={att.id}
-                      className="overflow-hidden rounded border border-slate-300 bg-slate-50 p-1.5 text-[10px]"
-                    >
-                      {att.mimeType === 'application/pdf' ? (
-                        <div className="flex h-24 items-center justify-center bg-slate-100 font-mono text-[10px] font-semibold text-slate-600">
-                          PDF: {att.originalFilename}
-                        </div>
-                      ) : (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={att.thumbUrl || att.url}
-                          alt={att.caption || att.originalFilename}
-                          className="h-24 w-full object-cover"
-                        />
-                      )}
-                      <div className="mt-1 flex items-center justify-between gap-1 font-mono font-bold text-[#172333]">
-                        <span>{att.category}</span>
-                        {att.gpsLat !== null && att.gpsLng !== null && (
-                          <span className="text-[9px] text-slate-500">
-                            {att.gpsLat.toFixed(4)}, {att.gpsLng.toFixed(4)}
-                          </span>
-                        )}
-                      </div>
-                      {att.caption && (
-                        <div className="truncate text-slate-600">{att.caption}</div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
           </div>
+
+          {/* 6. FIELD PHOTO & DOCUMENT EVIDENCE APPENDIX
+              Grouped cleanly by stage (BEFORE -> PROGRESS -> AFTER -> DOCUMENT),
+              with dedicated A4 page break & per-card break-inside: avoid so NO photo is sliced! */}
+          {groupedMedia.totalCount > 0 && (
+            <>
+              {pushMediaToAppendixPage && (
+                <div className="no-print my-6 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-[#2478D4]">
+                  <div className="h-px flex-1 border-t border-dashed border-[#2478D4]" />
+                  <span>
+                    A4 Page Break — Section 6 Photo &amp; Document Evidence Appendix ({groupedMedia.totalCount} Files)
+                  </span>
+                  <div className="h-px flex-1 border-t border-dashed border-[#2478D4]" />
+                </div>
+              )}
+
+              <div
+                ref={mediaAppendixRef}
+                className={pushMediaToAppendixPage ? 'print-break-before-page' : 'mt-6'}
+              >
+                {pushMediaToAppendixPage && (
+                  <div className="mb-4 flex items-center justify-between border-b-2 border-[#172333] pb-2 text-xs">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-[#2478D4]">
+                        MineColabs · Field Documentation Appendix
+                      </div>
+                      <div className="font-bold uppercase tracking-wider text-[#172333]">
+                        Work Order Photo &amp; Document Evidence
+                      </div>
+                    </div>
+                    <div className="text-right font-mono tabular-nums">
+                      <div className="font-bold text-[#0F172A]">{ticket.code}</div>
+                      <div className="text-[10.5px] text-slate-600">
+                        {ticket.equipment ? ticket.equipment.assetCode : 'GENERAL'} ·{' '}
+                        {groupedMedia.photos.length} Photo(s) · {groupedMedia.documents.length} PDF
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <section>
+                  <h2 className="wo-print-stage-heading mb-3 border-b border-slate-300 pb-1 text-xs font-bold uppercase tracking-wider text-[#172333]">
+                    6. Field Photo &amp; Document Evidence ({groupedMedia.totalCount} Attached)
+                  </h2>
+
+                  {/* Photo Evidence Stages (BEFORE -> PROGRESS -> AFTER -> DOCUMENT) */}
+                  <div className="space-y-4">
+                    {groupedMedia.photoStages.map((group) => {
+                      const stageMeta = STAGE_PRINT_META[group.stage];
+                      return (
+                        <div key={group.stage} className="space-y-2">
+                          <div className="wo-print-stage-heading flex items-center justify-between border-b border-slate-200 pb-1">
+                            <span
+                              className={`inline-block rounded border px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${stageMeta.badgeClass}`}
+                            >
+                              {stageMeta.title}
+                            </span>
+                            <span className="font-mono text-[10px] font-semibold text-slate-500 tabular-nums">
+                              {group.items.length} photo(s)
+                            </span>
+                          </div>
+
+                          <div
+                            className={`grid gap-3 ${
+                              photoCols === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                            }`}
+                          >
+                            {group.items.map((att) => {
+                              runningFigureNo += 1;
+                              const figNo = runningFigureNo;
+                              return (
+                                <figure
+                                  key={att.id}
+                                  className="wo-print-photo-card flex flex-col overflow-hidden rounded border border-slate-300 bg-white"
+                                >
+                                  <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[9.5px] font-bold text-[#172333]">
+                                    <span>
+                                      FIG {figNo} · {att.category}
+                                    </span>
+                                    <span className="font-normal text-slate-500 tabular-nums">
+                                      {new Date(att.capturedAt || att.createdAt).toLocaleString()}
+                                    </span>
+                                  </div>
+
+                                  <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-slate-100">
+                                    {/* Full-resolution eager image so actual A4 paper print is sharp & never blank */}
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={att.url}
+                                      alt={att.caption || att.originalFilename}
+                                      loading="eager"
+                                      onLoad={measureLayout}
+                                      className="h-full w-full object-contain"
+                                    />
+                                  </div>
+
+                                  <figcaption className="space-y-1 border-t border-slate-200 bg-white p-2 text-[10.5px] leading-snug">
+                                    <div className="font-semibold text-[#0F172A]">
+                                      {att.caption || att.originalFilename}
+                                    </div>
+                                    <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9.5px] text-slate-500 tabular-nums">
+                                      <span>
+                                        By: {att.uploadedBy?.fullName ?? '—'} ·{' '}
+                                        {formatFileSize(att.sizeBytes)}
+                                      </span>
+                                      {att.gpsLat !== null && att.gpsLng !== null && (
+                                        <span className="inline-flex items-center gap-0.5 text-slate-700">
+                                          <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
+                                          {att.gpsLat.toFixed(5)}, {att.gpsLng.toFixed(5)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </figcaption>
+                                </figure>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Structured Table for Attached PDF Documents */}
+                  {groupedMedia.documents.length > 0 && (
+                    <div className="mt-5">
+                      <h3 className="wo-print-stage-heading mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                        Attached PDF / Technical Documents ({groupedMedia.documents.length})
+                      </h3>
+                      <table className="w-full border-collapse border border-slate-300 text-xs">
+                        <thead>
+                          <tr className="bg-slate-100 text-left">
+                            <th className="w-8 border border-slate-300 px-2 py-1.5 text-center">
+                              No
+                            </th>
+                            <th className="border border-slate-300 px-2 py-1.5">Filename</th>
+                            <th className="border border-slate-300 px-2 py-1.5">
+                              Description / Caption
+                            </th>
+                            <th className="w-20 border border-slate-300 px-2 py-1.5 text-right">
+                              Size
+                            </th>
+                            <th className="border border-slate-300 px-2 py-1.5">Uploaded By</th>
+                            <th className="w-36 border border-slate-300 px-2 py-1.5">
+                              Timestamp
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {groupedMedia.documents.map((doc, idx) => (
+                            <tr key={doc.id}>
+                              <td className="border border-slate-300 px-2 py-1.5 text-center font-mono tabular-nums">
+                                {idx + 1}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold text-[#0F172A]">
+                                {doc.originalFilename}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1.5">
+                                {doc.caption || '—'}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1.5 text-right font-mono tabular-nums">
+                                {formatFileSize(doc.sizeBytes)}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1.5">
+                                {doc.uploadedBy?.fullName ?? '—'}
+                              </td>
+                              <td className="border border-slate-300 px-2 py-1.5 font-mono text-[10.5px] tabular-nums">
+                                {new Date(doc.capturedAt || doc.createdAt).toLocaleString()}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </div>
+            </>
+          )}
         </article>
       )}
     </div>
+  );
+}
+
+export default function PrintWorkOrderPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#E9EEF4] px-4 py-10 text-center text-sm text-slate-500">
+          Preparing printable Work Order sheet...
+        </div>
+      }
+    >
+      <PrintWorkOrderContent />
+    </Suspense>
   );
 }

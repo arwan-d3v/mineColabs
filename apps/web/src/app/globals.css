@@ -524,9 +524,15 @@ html[data-layout='mobile'] main .sm\:grid-cols-6 {
     page-break-before: always;
   }
 
-  .print-avoid-break {
+  .print-avoid-break,
+  .wo-print-photo-card {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .wo-print-stage-heading {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 
   .wo-print-doc thead {

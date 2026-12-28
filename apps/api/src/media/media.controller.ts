@@ -24,13 +24,21 @@ import { MediaService, UploadedFilePayload } from './media.service';
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 function resolveApiBaseUrl(req: Request): string {
+  const host = req.get('host') || '';
+  const isLocalRequest =
+    host.startsWith('localhost') ||
+    host.startsWith('127.0.0.1') ||
+    host.startsWith('[::1]');
   const configured = process.env.PUBLIC_API_URL?.trim();
-  if (configured) return configured.replace(/\/$/, '');
+  const isPlaceholder = Boolean(configured && /\.example\.com(?:\/|$)/i.test(configured));
+
+  if (configured && !(isLocalRequest && isPlaceholder)) {
+    return configured.replace(/\/$/, '');
+  }
   const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)
     ?.split(',')[0]
     ?.trim();
   const proto = forwardedProto || req.protocol || 'http';
-  const host = req.get('host');
   return host ? `${proto}://${host}` : '';
 }
 

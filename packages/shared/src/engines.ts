@@ -1053,3 +1053,86 @@ export function sortNotificationsQueue<T extends NotificationQueueSortable>(
     return compareWithinGroup(a, b, false);
   });
 }
+
+export interface PrintableMediaLike {
+  id: string;
+  category: string;
+  mimeType: string;
+  createdAt: string;
+}
+
+export interface GroupedPrintableMedia<T extends PrintableMediaLike> {
+  photoStages: Array<{
+    stage: 'BEFORE' | 'PROGRESS' | 'AFTER' | 'DOCUMENT';
+    items: T[];
+  }>;
+  photos: T[];
+  documents: T[];
+  totalCount: number;
+}
+
+const PRINT_PHOTO_STAGE_ORDER: Array<'BEFORE' | 'PROGRESS' | 'AFTER' | 'DOCUMENT'> = [
+  'BEFORE',
+  'PROGRESS',
+  'AFTER',
+  'DOCUMENT',
+];
+
+/**
+ * Organizes field media attachments cleanly for Work Order A4 printing:
+ * - Image evidence grouped sequentially by operational stage (BEFORE -> PROGRESS -> AFTER -> DOCUMENT),
+ *   ordered oldest-to-newest inside each stage so field progression reads naturally.
+ * - PDF / non-image documents separated into a clean structured document table.
+ */
+export function groupMediaAttachmentsForPrint<T extends PrintableMediaLike>(
+  items: readonly T[],
+): GroupedPrintableMedia<T> {
+  const byTimeAsc = (a: T, b: T) => {
+    const ta = Date.parse(a.createdAt) || 0;
+    const tb = Date.parse(b.createdAt) || 0;
+    return ta - tb;
+  };
+
+  const documents: T[] = [];
+  const stageBuckets: Record<'BEFORE' | 'PROGRESS' | 'AFTER' | 'DOCUMENT', T[]> = {
+    BEFORE: [],
+    PROGRESS: [],
+    AFTER: [],
+    DOCUMENT: [],
+  };
+
+  for (const item of items) {
+    if (item.mimeType === 'application/pdf') {
+      documents.push(item);
+      continue;
+    }
+    const key =
+      item.category === 'BEFORE' ||
+      item.category === 'PROGRESS' ||
+      item.category === 'AFTER' ||
+      item.category === 'DOCUMENT'
+        ? item.category
+        : 'PROGRESS';
+    stageBuckets[key].push(item);
+  }
+
+  documents.sort(byTimeAsc);
+
+  const photoStages: GroupedPrintableMedia<T>['photoStages'] = [];
+  const photos: T[] = [];
+
+  for (const stage of PRINT_PHOTO_STAGE_ORDER) {
+    const bucket = stageBuckets[stage].sort(byTimeAsc);
+    if (bucket.length > 0) {
+      photoStages.push({ stage, items: bucket });
+      photos.push(...bucket);
+    }
+  }
+
+  return {
+    photoStages,
+    photos,
+    documents,
+    totalCount: photos.length + documents.length,
+  };
+}

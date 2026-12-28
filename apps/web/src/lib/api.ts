@@ -198,3 +198,114 @@ export async function apiFetchBlob(
 
   return res.blob();
 }
+
+export interface UploadProgressEvent {
+  loaded: number;
+  total: number;
+  percent: number;
+}
+
+/**
+ * Multipart FormData upload powered by XMLHttpRequest so the UI gets real byte-level
+ * upload progress (`0% -> 100%`), clean timeout/network error classification, and
+ * single-flight 401 token refresh retry.
+ */
+export async function apiUploadWithProgress<T>(
+  path: string,
+  formData: FormData,
+  opts: {
+    headers?: Record<string, string>;
+    onProgress?: (progress: UploadProgressEvent) => void;
+    timeoutMs?: number;
+  } = {},
+  retryOnAuth = true,
+): Promise<T> {
+  const token = getAccessToken();
+
+  const sendAttempt = (): Promise<{ status: number; responseText: string }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE}/api${path}`, true);
+      xhr.timeout = opts.timeoutMs ?? 60_000;
+
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+      if (opts.headers) {
+        for (const [k, v] of Object.entries(opts.headers)) {
+          xhr.setRequestHeader(k, v);
+        }
+      }
+
+      xhr.upload.onprogress = (ev) => {
+        if (!opts.onProgress) return;
+        const total = ev.lengthComputable && ev.total > 0 ? ev.total : 0;
+        const percent =
+          total > 0 ? Math.min(99, Math.max(1, Math.round((ev.loaded / total) * 100))) : 50;
+        opts.onProgress({ loaded: ev.loaded, total, percent });
+      };
+
+      xhr.onload = () => {
+        if (opts.onProgress && xhr.status >= 200 && xhr.status < 300) {
+          opts.onProgress({ loaded: 1, total: 1, percent: 100 });
+        }
+        resolve({ status: xhr.status, responseText: xhr.responseText });
+      };
+
+      xhr.onerror = () => {
+        reject(
+          new ApiError('Koneksi jaringan terputus saat mengunggah file.', {
+            status: 0,
+            isNetworkError: true,
+          }),
+        );
+      };
+
+      xhr.ontimeout = () => {
+        reject(
+          new ApiError('Waktu unggah habis (timeout). Periksa koneksi jaringan Anda.', {
+            status: 0,
+            isNetworkError: true,
+          }),
+        );
+      };
+
+      xhr.send(formData);
+    });
+
+  const { status, responseText } = await sendAttempt();
+
+  if (status === 401 && retryOnAuth) {
+    const refreshed = await tryRefreshTokens();
+    if (refreshed) {
+      return apiUploadWithProgress<T>(path, formData, opts, false);
+    }
+  }
+
+  let parsed: unknown = undefined;
+  if (responseText) {
+    try {
+      parsed = JSON.parse(responseText);
+    } catch {
+      // non-json response
+    }
+  }
+
+  if (status < 200 || status >= 300) {
+    const errBody =
+      parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : undefined;
+    let message = `Upload gagal (HTTP ${status})`;
+    if (errBody?.message) {
+      message = Array.isArray(errBody.message)
+        ? errBody.message.join(', ')
+        : String(errBody.message);
+    }
+    throw new ApiError(message, {
+      status,
+      code: typeof errBody?.code === 'string' ? errBody.code : undefined,
+      data: errBody,
+    });
+  }
+
+  return parsed as T;
+}

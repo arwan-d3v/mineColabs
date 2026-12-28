@@ -22,6 +22,7 @@ import {
   parseFlexibleImportDate,
   sanitizeMediaFilename,
   sortNotificationsQueue,
+  groupMediaAttachmentsForPrint,
 } from '../src/engines.ts';
 import {
   buildS3PresignedGetUrl,
@@ -833,4 +834,33 @@ test('Notification Center sortNotificationsQueue separates All/Unread/Read and s
   const allAfter = sortNotificationsQueue(afterReading, 'all', 'date');
   const firstReadIdx = allAfter.findIndex((x) => x.isRead);
   assert.equal(allAfter[firstReadIdx].id, 'i-first');
+});
+
+test('groupMediaAttachmentsForPrint orders photos BEFORE -> PROGRESS -> AFTER chronologically and separates PDFs without dropping >6 items', () => {
+  const sampleMedia = [
+    { id: 'a2', category: 'AFTER', mimeType: 'image/webp', createdAt: '2026-12-28T10:10:00.000Z' },
+    { id: 'p2', category: 'PROGRESS', mimeType: 'image/webp', createdAt: '2026-12-28T09:30:00.000Z' },
+    { id: 'doc1', category: 'DOCUMENT', mimeType: 'application/pdf', createdAt: '2026-12-28T08:00:00.000Z' },
+    { id: 'b2', category: 'BEFORE', mimeType: 'image/jpeg', createdAt: '2026-12-28T08:20:00.000Z' },
+    { id: 'b1', category: 'BEFORE', mimeType: 'image/png', createdAt: '2026-12-28T08:05:00.000Z' },
+    { id: 'p1', category: 'PROGRESS', mimeType: 'image/webp', createdAt: '2026-12-28T09:00:00.000Z' },
+    { id: 'a1', category: 'AFTER', mimeType: 'image/webp', createdAt: '2026-12-28T10:00:00.000Z' },
+    { id: 'doc2', category: 'BEFORE', mimeType: 'application/pdf', createdAt: '2026-12-28T10:30:00.000Z' },
+    { id: 'p3', category: 'PROGRESS', mimeType: 'image/webp', createdAt: '2026-12-28T09:45:00.000Z' },
+  ];
+
+  const grouped = groupMediaAttachmentsForPrint(sampleMedia);
+  assert.equal(grouped.totalCount, 9, 'All 9 attachments must be preserved for printing');
+  assert.deepEqual(
+    grouped.photoStages.map((s) => s.stage),
+    ['BEFORE', 'PROGRESS', 'AFTER'],
+  );
+  assert.deepEqual(
+    grouped.photos.map((p) => p.id),
+    ['b1', 'b2', 'p1', 'p2', 'p3', 'a1', 'a2'],
+  );
+  assert.deepEqual(
+    grouped.documents.map((d) => d.id),
+    ['doc1', 'doc2'],
+  );
 });
