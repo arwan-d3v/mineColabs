@@ -21,6 +21,7 @@ import {
   parseDelimitedText,
   parseFlexibleImportDate,
   sanitizeMediaFilename,
+  sortNotificationsQueue,
 } from '../src/engines.ts';
 import {
   buildS3PresignedGetUrl,
@@ -735,4 +736,46 @@ test('v1.5 PWA PNG icons, manifest shortcuts, Service Worker v6 & Capacitor APK 
   );
   assert.ok(mobilePkg.dependencies['@capacitor/app'], 'APK must include @capacitor/app');
   assert.ok(mobilePkg.dependencies['@capacitor/haptics'], 'APK must include @capacitor/haptics');
+});
+
+test('Notification Center sortNotificationsQueue separates All/Unread/Read and queues priority + first-in at bottom', () => {
+  const sample = [
+    { id: 'w-old', severity: 'WARNING', isRead: false, createdAt: '2026-12-27T08:00:00.000Z' },
+    { id: 'c-old', severity: 'CRITICAL', isRead: false, createdAt: '2026-12-27T08:10:00.000Z' },
+    { id: 'w-new', severity: 'WARNING', isRead: false, createdAt: '2026-12-27T09:30:00.000Z' },
+    { id: 'c-new', severity: 'CRITICAL', isRead: false, createdAt: '2026-12-27T10:00:00.000Z' },
+    { id: 'i-old', severity: 'INFO', isRead: false, createdAt: '2026-12-27T07:00:00.000Z' },
+    {
+      id: 'r-1',
+      severity: 'CRITICAL',
+      isRead: true,
+      createdAt: '2026-12-27T06:00:00.000Z',
+      readAt: '2026-12-27T09:00:00.000Z',
+    },
+    {
+      id: 'r-2',
+      severity: 'INFO',
+      isRead: true,
+      createdAt: '2026-12-27T06:30:00.000Z',
+      readAt: '2026-12-27T11:00:00.000Z',
+    },
+  ];
+
+  // Unread tab: CRITICAL (newest -> oldest), then WARNING (newest -> oldest), then INFO (first-in at bottom)
+  assert.deepEqual(
+    sortNotificationsQueue(sample, 'unread').map((x) => x.id),
+    ['c-new', 'c-old', 'w-new', 'w-old', 'i-old'],
+  );
+
+  // Read tab: most recently read at top, earliest at bottom
+  assert.deepEqual(
+    sortNotificationsQueue(sample, 'read').map((x) => x.id),
+    ['r-2', 'r-1'],
+  );
+
+  // All tab: Unread outstanding queued first by priority + time (first-in at bottom), followed by Read
+  assert.deepEqual(
+    sortNotificationsQueue(sample, 'all').map((x) => x.id),
+    ['c-new', 'c-old', 'w-new', 'w-old', 'i-old', 'r-1', 'r-2'],
+  );
 });

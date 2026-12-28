@@ -312,9 +312,9 @@
 
   @supports (backdrop-filter: blur(20px)) {
     .frosted-dialog {
-      background-color: color-mix(in srgb, var(--mc-glass-dock-bg) 92%, transparent);
-      backdrop-filter: blur(20px) saturate(160%);
-      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      background-color: color-mix(in srgb, var(--mc-surface) 96%, transparent);
+      backdrop-filter: blur(20px) saturate(155%);
+      -webkit-backdrop-filter: blur(20px) saturate(155%);
     }
   }
 

@@ -957,3 +957,63 @@ export function parseFlexibleImportDate(raw: string | null | undefined): string 
   }
   return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
+
+export type NotificationFilterTab = 'all' | 'unread' | 'read';
+
+export interface NotificationQueueSortable {
+  id: string;
+  severity: string;
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+const NOTIFICATION_SEVERITY_RANK: Record<string, number> = {
+  CRITICAL: 3,
+  WARNING: 2,
+  INFO: 1,
+};
+
+/**
+ * Filters & orders operational notifications for the Notification Center tabs:
+ * - `unread`: outstanding alerts queued by Priority (CRITICAL > WARNING > INFO), then newest first
+ *   so the earliest / first-in alert appears at the bottom.
+ * - `all`: outstanding (unread) alerts queued above read items, each ordered by Priority then newest first
+ *   (first-in at bottom).
+ * - `read`: opened/read history ordered by most recently read/created first (oldest at bottom).
+ */
+export function sortNotificationsQueue<T extends NotificationQueueSortable>(
+  items: readonly T[],
+  tab: NotificationFilterTab,
+): T[] {
+  const rank = (sev: string) => NOTIFICATION_SEVERITY_RANK[sev] ?? 0;
+  const ts = (iso: string | null | undefined) => {
+    if (!iso) return 0;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : 0;
+  };
+
+  if (tab === 'unread') {
+    return items
+      .filter((item) => !item.isRead)
+      .sort((a, b) => {
+        const prioDiff = rank(b.severity) - rank(a.severity);
+        if (prioDiff !== 0) return prioDiff;
+        return ts(b.createdAt) - ts(a.createdAt);
+      });
+  }
+
+  if (tab === 'read') {
+    return items
+      .filter((item) => item.isRead)
+      .sort((a, b) => ts(b.readAt ?? b.createdAt) - ts(a.readAt ?? a.createdAt));
+  }
+
+  // tab === 'all': Unread outstanding queued first, then Priority DESC, then newest first (first-in at bottom)
+  return [...items].sort((a, b) => {
+    if (a.isRead !== b.isRead) return a.isRead ? 1 : -1;
+    const prioDiff = rank(b.severity) - rank(a.severity);
+    if (prioDiff !== 0) return prioDiff;
+    return ts(b.createdAt) - ts(a.createdAt);
+  });
+}

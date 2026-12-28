@@ -1976,11 +1976,14 @@ export {
   parseDelimitedText,
   parseFlexibleImportDate,
   sanitizeMediaFilename,
+  sortNotificationsQueue,
 } from './engines';
 export type {
   DetectedMediaFile,
   ExpiryAlertTier,
   ExpiryEvaluation,
+  NotificationFilterTab,
+  NotificationQueueSortable,
   ParsedTabularResult,
   PrestartAnswerResultInput,
   PrestartInterlockEvaluation,
