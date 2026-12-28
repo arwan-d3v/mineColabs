@@ -104,7 +104,7 @@ export function buildNavGroups(hasPermission: (perm: string) => boolean): NavGro
       items: [
         {
           href: '/workforce',
-          label: 'Roster, Attendance & Training',
+          label: 'Attendance, Roster & Training',
           shortLabel: 'Roster',
           icon: CalendarClock,
           show:

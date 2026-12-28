@@ -67,7 +67,7 @@ export default function WorkforcePage() {
     user?.role === RoleCode.ADMIN ||
     user?.role === RoleCode.SUPER_ADMIN;
 
-  const [tab, setTab] = useState<WorkforceTab>('roster');
+  const [tab, setTab] = useState<WorkforceTab>('attendance');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -654,16 +654,8 @@ export default function WorkforcePage() {
 
   return (
     <AppShell
-      breadcrumb="Roster, Attendance & Training"
+      breadcrumb="Attendance, Roster & Training"
       actions={[
-        {
-          id: 'wf-roster',
-          label: 'Roster',
-          icon: CalendarClock,
-          variant: tab === 'roster' ? 'primary' : 'secondary',
-          primaryMobile: true,
-          onClick: () => setTab('roster'),
-        },
         {
           id: 'wf-attendance',
           label: 'Attendance',
@@ -671,6 +663,14 @@ export default function WorkforcePage() {
           variant: tab === 'attendance' ? 'primary' : 'secondary',
           primaryMobile: true,
           onClick: () => setTab('attendance'),
+        },
+        {
+          id: 'wf-roster',
+          label: 'Roster',
+          icon: CalendarClock,
+          variant: tab === 'roster' ? 'primary' : 'secondary',
+          primaryMobile: true,
+          onClick: () => setTab('roster'),
         },
         {
           id: 'wf-training',

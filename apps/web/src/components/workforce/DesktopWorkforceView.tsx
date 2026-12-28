@@ -227,8 +227,8 @@ export default function DesktopWorkforceView(props: WorkforceViewProps) {
         className="mb-5 flex flex-wrap gap-2 border-b border-mc-border pb-3"
       >
         {[
-          { key: 'roster' as const, label: 'Roster, Tutup Buku & Cycles', icon: CalendarClock },
           { key: 'attendance' as const, label: `Attendance (${attendance.length})`, icon: Clock },
+          { key: 'roster' as const, label: 'Roster, Tutup Buku & Cycles', icon: CalendarClock },
           { key: 'oncall' as const, label: `On-Call & Callouts (${onCalls.length})`, icon: PhoneCall },
           {
             key: 'training' as const,

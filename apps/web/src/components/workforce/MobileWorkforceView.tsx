@@ -117,8 +117,8 @@ export default function MobileWorkforceView(props: WorkforceViewProps) {
         className="glass-surface grid grid-cols-4 gap-1 rounded-[12px] p-1"
       >
         {[
-          { key: 'roster' as const, label: 'Roster', icon: CalendarClock },
           { key: 'attendance' as const, label: 'Absen', icon: Clock },
+          { key: 'roster' as const, label: 'Roster', icon: CalendarClock },
           { key: 'oncall' as const, label: 'On-Call', icon: PhoneCall },
           { key: 'training' as const, label: 'Training', icon: Award },
         ].map((t) => {
