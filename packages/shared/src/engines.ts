@@ -959,6 +959,7 @@ export function parseFlexibleImportDate(raw: string | null | undefined): string 
 }
 
 export type NotificationFilterTab = 'all' | 'unread' | 'read';
+export type NotificationSortMode = 'priority' | 'date' | 'day';
 
 export interface NotificationQueueSortable {
   id: string;
@@ -974,17 +975,28 @@ const NOTIFICATION_SEVERITY_RANK: Record<string, number> = {
   INFO: 1,
 };
 
+function defaultNotificationDayKey(iso: string | null | undefined): string {
+  if (!iso) return '0000-00-00';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '0000-00-00';
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 /**
  * Filters & orders operational notifications for the Notification Center tabs:
- * - `unread`: outstanding alerts queued by Priority (CRITICAL > WARNING > INFO), then newest first
- *   so the earliest / first-in alert appears at the bottom.
- * - `all`: outstanding (unread) alerts queued above read items, each ordered by Priority then newest first
- *   (first-in at bottom).
- * - `read`: opened/read history ordered by most recently read/created first (oldest at bottom).
+ * - `unread`: outstanding unread alerts; supports sort by `priority`, `date`, or `day`.
+ *   Newer items are placed above older items so the earliest (first-in) alert sits at the bottom.
+ * - `read`: opened/read history; defaults to `date` (`readAt ?? createdAt` DESC) so the most
+ *   recently read alert lands at the very top of the Read tab, while also supporting `priority` and `day`.
+ * - `all`: Unread alerts always stay above Read alerts. Marking an alert read automatically moves it
+ *   down into the Read section (sorted with most recently read first for `date`/`day`, or priority + readAt)
+ *   and puts it at the top of the Read tab.
  */
 export function sortNotificationsQueue<T extends NotificationQueueSortable>(
   items: readonly T[],
   tab: NotificationFilterTab,
+  sortMode: NotificationSortMode = tab === 'read' ? 'date' : 'priority',
+  dayKeyFn: (iso: string) => string = defaultNotificationDayKey,
 ): T[] {
   const rank = (sev: string) => NOTIFICATION_SEVERITY_RANK[sev] ?? 0;
   const ts = (iso: string | null | undefined) => {
@@ -992,28 +1004,52 @@ export function sortNotificationsQueue<T extends NotificationQueueSortable>(
     const ms = Date.parse(iso);
     return Number.isFinite(ms) ? ms : 0;
   };
+  const effectiveIso = (item: T, useReadTimestamp: boolean) =>
+    useReadTimestamp ? (item.readAt ?? item.createdAt) : item.createdAt;
+
+  const compareWithinGroup = (a: T, b: T, useReadTimestamp: boolean): number => {
+    const isoA = effectiveIso(a, useReadTimestamp);
+    const isoB = effectiveIso(b, useReadTimestamp);
+    const timeDiff = ts(isoB) - ts(isoA);
+    const prioDiff = rank(b.severity) - rank(a.severity);
+
+    if (sortMode === 'date') {
+      if (timeDiff !== 0) return timeDiff;
+      return prioDiff;
+    }
+
+    if (sortMode === 'day') {
+      const dayA = dayKeyFn(isoA);
+      const dayB = dayKeyFn(isoB);
+      if (dayA !== dayB) return dayB.localeCompare(dayA);
+      if (prioDiff !== 0) return prioDiff;
+      return timeDiff;
+    }
+
+    // sortMode === 'priority'
+    if (prioDiff !== 0) return prioDiff;
+    return timeDiff;
+  };
 
   if (tab === 'unread') {
     return items
       .filter((item) => !item.isRead)
-      .sort((a, b) => {
-        const prioDiff = rank(b.severity) - rank(a.severity);
-        if (prioDiff !== 0) return prioDiff;
-        return ts(b.createdAt) - ts(a.createdAt);
-      });
+      .sort((a, b) => compareWithinGroup(a, b, false));
   }
 
   if (tab === 'read') {
     return items
       .filter((item) => item.isRead)
-      .sort((a, b) => ts(b.readAt ?? b.createdAt) - ts(a.readAt ?? a.createdAt));
+      .sort((a, b) => compareWithinGroup(a, b, true));
   }
 
-  // tab === 'all': Unread outstanding queued first, then Priority DESC, then newest first (first-in at bottom)
+  // tab === 'all': Unread always above Read; newly read drops down into Read section (most recently read first)
   return [...items].sort((a, b) => {
     if (a.isRead !== b.isRead) return a.isRead ? 1 : -1;
-    const prioDiff = rank(b.severity) - rank(a.severity);
-    if (prioDiff !== 0) return prioDiff;
-    return ts(b.createdAt) - ts(a.createdAt);
+    if (a.isRead) {
+      // Read section at bottom of All: follow selected sort using readAt timestamp so newly read stays prominent
+      return compareWithinGroup(a, b, true);
+    }
+    return compareWithinGroup(a, b, false);
   });
 }

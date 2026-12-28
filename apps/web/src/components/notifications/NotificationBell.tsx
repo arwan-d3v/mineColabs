@@ -1,28 +1,37 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import {
   AlertOctagon,
   AlertTriangle,
+  ArrowDownUp,
   ArrowUpRight,
   Bell,
   BellOff,
   BellRing,
   Calendar,
+  CalendarDays,
   Check,
   CheckCheck,
   Clock,
+  Flame,
   Info,
   Loader2,
+  Monitor,
   Radar,
+  Search,
   Send,
   ShieldCheck,
+  Smartphone,
+  X,
 } from 'lucide-react';
 import {
   NotificationFilterTab,
   NotificationInboxDto,
   NotificationSeverity,
+  NotificationSortMode,
   PushChannel,
   RoleCode,
   SOCKET_EVENTS,
@@ -34,16 +43,22 @@ import { GlassModal } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
+  getNativePushPermissionState,
   isNativeCapacitorApp,
+  NativePushPermissionState,
   registerNativeFcmPush,
   triggerHaptic,
 } from '@/lib/capacitor-bridge';
 import { useDevice } from '@/lib/device-context';
 import { useFeedback } from '@/lib/feedback-context';
 import { useI18n } from '@/lib/i18n-context';
+import { usePwa } from '@/lib/pwa-context';
 import { createRealtimeSocket } from '@/lib/socket';
 
 const DEVICE_PUSH_OPTIN_KEY = 'mc_device_push_enabled';
+const PUSH_PROMPT_SNOOZE_KEY = 'mc_push_prompt_dismissed_at';
+const PUSH_PROMPT_NEVER_KEY = 'mc_push_prompt_never';
+const PUSH_PROMPT_SNOOZE_MS = 24 * 60 * 60 * 1000;
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -58,7 +73,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * Displays a real OS-level notification via the active PWA Service Worker
+ * Displays a real OS-level pop-up notification via the active PWA Service Worker
  * (required by Android/iOS PWA & Chrome desktop) or falls back to `new Notification(...)`.
  */
 async function showNativeDeviceNotification(params: {
@@ -74,7 +89,7 @@ async function showNativeDeviceNotification(params: {
 
   const targetUrl = params.url || '/';
 
-  // Preferred path: ServiceWorkerRegistration.showNotification (works on Desktop Chrome/Edge/Firefox AND installed Android/iOS PWA)
+  // Preferred path: ServiceWorkerRegistration.showNotification (Desktop Chrome/Edge/Firefox + installed Android/iOS PWA)
   if ('serviceWorker' in navigator) {
     try {
       const reg = await navigator.serviceWorker.ready;
@@ -115,21 +130,50 @@ async function showNativeDeviceNotification(params: {
   }
 }
 
-function formatNotificationDateTime(iso: string, locale: 'id' | 'en') {
+function getLocalDayKey(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '0000-00-00';
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+interface NotificationDateMeta {
+  dayKey: string;
+  dayName: string;
+  dayBadge: string;
+  dayRecency: 'today' | 'yesterday' | 'older';
+  dateLabel: string;
+  timeLabel: string;
+  relative: string;
+  isFresh: boolean;
+}
+
+function formatNotificationMeta(iso: string, locale: 'id' | 'en'): NotificationDateMeta {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
-    return { dayDate: '—', time: '—', relative: '', isToday: false };
+    return {
+      dayKey: '0000-00-00',
+      dayName: '—',
+      dayBadge: '—',
+      dayRecency: 'older',
+      dateLabel: '—',
+      timeLabel: '—',
+      relative: '',
+      isFresh: false,
+    };
   }
 
   const localeTag = locale === 'id' ? 'id-ID' : 'en-GB';
-  const dayDate = new Intl.DateTimeFormat(localeTag, {
-    weekday: 'short',
+  const dayName = new Intl.DateTimeFormat(localeTag, { weekday: 'long' }).format(date);
+  const dayShort = new Intl.DateTimeFormat(localeTag, { weekday: 'short' }).format(date);
+  const dateLabel = new Intl.DateTimeFormat(localeTag, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   }).format(date);
-
-  const time = new Intl.DateTimeFormat(localeTag, {
+  const timeLabel = new Intl.DateTimeFormat(localeTag, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -137,10 +181,20 @@ function formatNotificationDateTime(iso: string, locale: 'id' | 'en') {
   }).format(date);
 
   const now = new Date();
-  const isToday =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
+  const todayKey = getLocalDayKey(now.toISOString());
+  const yesterday = new Date(now.getTime() - 86_400_000);
+  const yesterdayKey = getLocalDayKey(yesterday.toISOString());
+  const dayKey = getLocalDayKey(iso);
+
+  let dayRecency: 'today' | 'yesterday' | 'older' = 'older';
+  let dayBadge = dayShort;
+  if (dayKey === todayKey) {
+    dayRecency = 'today';
+    dayBadge = locale === 'id' ? `HARI INI · ${dayShort}` : `TODAY · ${dayShort}`;
+  } else if (dayKey === yesterdayKey) {
+    dayRecency = 'yesterday';
+    dayBadge = locale === 'id' ? `KEMARIN · ${dayShort}` : `YESTERDAY · ${dayShort}`;
+  }
 
   const diffMin = Math.floor((now.getTime() - date.getTime()) / 60_000);
   let relative = '';
@@ -156,27 +210,64 @@ function formatNotificationDateTime(iso: string, locale: 'id' | 'en') {
     relative = locale === 'id' ? `${days}h lalu` : `${days}d ago`;
   }
 
-  return { dayDate, time, relative, isToday };
+  return {
+    dayKey,
+    dayName,
+    dayBadge,
+    dayRecency,
+    dateLabel,
+    timeLabel,
+    relative,
+    isFresh: diffMin >= 0 && diffMin <= 15,
+  };
+}
+
+function getDayRecencyPillClass(recency: 'today' | 'yesterday' | 'older') {
+  if (recency === 'today') {
+    return 'border-status-success-border bg-status-success-bg text-status-success';
+  }
+  if (recency === 'yesterday') {
+    return 'border-status-warning-border bg-status-warning-bg text-status-warning';
+  }
+  return 'border-mc-border-strong bg-mc-secondary text-mc-text';
 }
 
 export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const { user } = useAuth();
-  const { isMobileLayout, runtime } = useDevice();
+  const { isMobileLayout, runtime, isHydrated } = useDevice();
+  const { isIosSafari } = usePwa();
   const { toast, isOnline } = useFeedback();
   const { locale, t } = useI18n();
   const router = useRouter();
 
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<NotificationFilterTab>('all');
+  const [sortByTab, setSortByTab] = useState<
+    Record<NotificationFilterTab, NotificationSortMode>
+  >({
+    all: 'priority',
+    unread: 'priority',
+    read: 'date',
+  });
+  const [severityFilter, setSeverityFilter] = useState<NotificationSeverity | 'ALL'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+
   const [inbox, setInbox] = useState<NotificationInboxDto | null>(null);
   const [busyPush, setBusyPush] = useState(false);
   const [testingPush, setTestingPush] = useState(false);
   const [scanning, setScanning] = useState(false);
+
   const [browserPermission, setBrowserPermission] = useState<
     NotificationPermission | 'unsupported'
   >('default');
+  const [nativePermission, setNativePermission] =
+    useState<NativePushPermissionState>('unsupported');
   const [hasSwPushSubscription, setHasSwPushSubscription] = useState(false);
   const [devicePushEnabled, setDevicePushEnabled] = useState(false);
+  const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
+
+  const activeSort = sortByTab[activeTab];
 
   const canScanAlerts =
     user?.role === RoleCode.SUPER_ADMIN ||
@@ -184,8 +275,19 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
     user?.role === RoleCode.SUPERVISOR ||
     user?.role === RoleCode.FOREMAN;
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const syncDevicePushState = useCallback(async () => {
     if (typeof window === 'undefined') return;
+
+    if (isNativeCapacitorApp()) {
+      const capPerm = await getNativePushPermissionState();
+      setNativePermission(capPerm);
+      setDevicePushEnabled(capPerm === 'granted');
+      return;
+    }
 
     if (!('Notification' in window)) {
       setBrowserPermission('unsupported');
@@ -197,7 +299,6 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
     setBrowserPermission(perm);
 
     const optIn = localStorage.getItem(DEVICE_PUSH_OPTIN_KEY);
-    // If browser already granted permission, default to enabled unless explicitly disabled
     const enabled = perm === 'granted' && optIn !== '0';
     setDevicePushEnabled(enabled);
 
@@ -215,35 +316,118 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const loadInbox = useCallback(async () => {
     if (!user || !isOnline) return;
     try {
-      const data = await apiFetch<NotificationInboxDto>('/notifications?limit=80');
+      const data = await apiFetch<NotificationInboxDto>('/notifications?limit=120');
       setInbox(data);
     } catch {
       // ignore offline/transient fetch errors
     }
   }, [user, isOnline]);
 
+  const registerApkPushBridge = useCallback(
+    async (requestIfPrompt: boolean) => {
+      const result = await registerNativeFcmPush({
+        requestIfPrompt,
+        onToken: async (deviceToken) => {
+          await apiFetch('/notifications/subscriptions', {
+            method: 'POST',
+            body: JSON.stringify({
+              channel: PushChannel.FCM_ANDROID,
+              deviceToken,
+              userAgent:
+                typeof navigator !== 'undefined' ? navigator.userAgent : 'Capacitor-Android',
+            }),
+          }).catch(() => undefined);
+        },
+        onForegroundNotification: (payload) => {
+          const sev = String(payload.data?.severity || '').toUpperCase();
+          toast({
+            tone:
+              sev === 'CRITICAL' ? 'danger' : sev === 'WARNING' ? 'warning' : 'info',
+            title: payload.title,
+            description: payload.body,
+            durationMs: sev === 'CRITICAL' ? 7500 : 5000,
+          });
+          void loadInbox();
+        },
+        onNotificationAction: (actionUrl) => {
+          if (actionUrl) {
+            setOpen(false);
+            router.push(actionUrl);
+          } else {
+            setOpen(true);
+          }
+        },
+      });
+      setNativePermission(result.permission);
+      if (result.ok) {
+        setDevicePushEnabled(true);
+      }
+      return result;
+    },
+    [toast, loadInbox, router],
+  );
+
   useEffect(() => {
     void syncDevicePushState();
   }, [syncDevicePushState]);
 
+  // Proactive Pre-Permission Pop-Up for Desktop Web, Mobile/Desktop PWA & Capacitor Android APK
+  useEffect(() => {
+    if (!user || !isHydrated || typeof window === 'undefined') return;
+
+    const neverAsk = localStorage.getItem(PUSH_PROMPT_NEVER_KEY) === '1';
+    if (neverAsk) return;
+
+    const snoozedAt = Number(localStorage.getItem(PUSH_PROMPT_SNOOZE_KEY) || '0');
+    if (snoozedAt > 0 && Date.now() - snoozedAt < PUSH_PROMPT_SNOOZE_MS) return;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        if (cancelled) return;
+
+        // 1) Capacitor Android APK: only prompt if Android OS permission is still `prompt`
+        if (isNativeCapacitorApp()) {
+          const capPerm = await getNativePushPermissionState();
+          if (cancelled) return;
+          setNativePermission(capPerm);
+          if (capPerm === 'prompt') {
+            setShowPermissionPrompt(true);
+          }
+          return;
+        }
+
+        // 2) iOS Safari browser (not yet added to Home Screen): show 2-step PWA install guidance
+        if (isIosSafari) {
+          setShowPermissionPrompt(true);
+          return;
+        }
+
+        // 3) Desktop Web & Installed PWA (Android/Desktop/iOS 16.4+ PWA): ask politely if permission is `default`
+        if ('Notification' in window && Notification.permission === 'default') {
+          setShowPermissionPrompt(true);
+        }
+      })();
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [user, isHydrated, isIosSafari]);
+
   useEffect(() => {
     if (!user) {
       setInbox(null);
+      setShowPermissionPrompt(false);
       return;
     }
     void loadInbox();
 
-    // Auto-register Android APK FCM device token when running inside Capacitor shell
-    void registerNativeFcmPush(async (deviceToken) => {
-      await apiFetch('/notifications/subscriptions', {
-        method: 'POST',
-        body: JSON.stringify({
-          channel: PushChannel.FCM_ANDROID,
-          deviceToken,
-          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'Capacitor-Android',
-        }),
-      }).catch(() => undefined);
-    });
+    // If inside Capacitor APK and permission is ALREADY granted, attach FCM & foreground listeners silently
+    if (isNativeCapacitorApp()) {
+      void registerApkPushBridge(false);
+    }
 
     const socket = createRealtimeSocket();
     if (!socket) return;
@@ -264,9 +448,13 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
         return {
           ...prev,
           unreadCount: prev.unreadCount + 1,
-          items: [notif, ...prev.items].slice(0, 100),
+          items: [notif, ...prev.items].slice(0, 150),
         };
       });
+
+      void triggerHaptic(
+        notif.severity === NotificationSeverity.CRITICAL ? 'error' : 'warning',
+      );
 
       toast({
         tone:
@@ -275,9 +463,9 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
             : notif.severity === NotificationSeverity.WARNING
               ? 'warning'
               : 'info',
-        title: notif.title,
+        title: `[${notif.severity}] ${notif.title}`,
         description: notif.body,
-        durationMs: notif.severity === NotificationSeverity.CRITICAL ? 7000 : 4500,
+        durationMs: notif.severity === NotificationSeverity.CRITICAL ? 7500 : 4800,
       });
 
       // Bridge live operational alerts directly to native Desktop Browser / PWA OS Notification tray
@@ -304,7 +492,20 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
     return () => {
       socket.disconnect();
     };
-  }, [user, loadInbox, toast, router]);
+  }, [user, loadInbox, toast, router, registerApkPushBridge]);
+
+  const dismissPermissionPrompt = (permanent = false) => {
+    setShowPermissionPrompt(false);
+    try {
+      if (permanent) {
+        localStorage.setItem(PUSH_PROMPT_NEVER_KEY, '1');
+      } else {
+        localStorage.setItem(PUSH_PROMPT_SNOOZE_KEY, String(Date.now()));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const markItemReadOnly = async (item: UserNotificationDto) => {
     if (item.isRead) return;
@@ -354,26 +555,18 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const handleEnableDevicePush = async () => {
     setBusyPush(true);
     try {
-      // 1) Capacitor Android Native APK -> register native FCM push directly
+      // 1) Capacitor Android Native APK -> request OS permission + register FCM + channel
       if (isNativeCapacitorApp()) {
-        const ok = await registerNativeFcmPush(async (deviceToken) => {
-          await apiFetch('/notifications/subscriptions', {
-            method: 'POST',
-            body: JSON.stringify({
-              channel: PushChannel.FCM_ANDROID,
-              deviceToken,
-              userAgent: navigator.userAgent,
-            }),
-          });
-        });
-        if (ok) {
+        const res = await registerApkPushBridge(true);
+        if (res.ok) {
+          setShowPermissionPrompt(false);
           void triggerHaptic('success');
           toast({
             tone: 'success',
             title: t('Push Android APK Aktif', 'Android APK Push Enabled'),
             description: t(
-              'Perangkat Android ini telah terhubung ke sistem alert MineColabs.',
-              'This Android device is now linked to MineColabs alerts.',
+              'Perangkat Android ini telah terhubung ke alert pop-up MineColabs (FCM & Foreground).',
+              'This Android device is now linked to MineColabs pop-up alerts (FCM & Foreground).',
             ),
           });
           await loadInbox();
@@ -382,9 +575,10 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
             tone: 'warning',
             title: t('Izin Push Android Belum Diberikan', 'Android Push Permission Needed'),
             description: t(
-              'Izinkan notifikasi untuk MineColabs di Pengaturan Aplikasi Android.',
-              'Allow notifications for MineColabs in Android App Settings.',
+              'Izinkan notifikasi untuk MineColabs di Pengaturan Aplikasi Android → Notifikasi.',
+              'Allow notifications for MineColabs in Android App Settings → Notifications.',
             ),
+            durationMs: 6500,
           });
         }
         return;
@@ -396,9 +590,10 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
           tone: 'warning',
           title: t('Notifikasi Tidak Didukung Browser Ini', 'Notifications Not Supported'),
           description: t(
-            'Pada iOS, tambahkan MineColabs ke Home Screen (PWA) terlebih dahulu untuk mengaktifkan push.',
-            'On iOS, install MineColabs to Home Screen (PWA) first to enable push notifications.',
+            'Pada iOS, ketuk Share → Add to Home Screen (PWA) terlebih dahulu untuk mengaktifkan pop-up push.',
+            'On iOS, tap Share → Add to Home Screen (PWA) first to enable pop-up push notifications.',
           ),
+          durationMs: 6500,
         });
         return;
       }
@@ -410,6 +605,7 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
       setBrowserPermission(perm);
 
       if (perm !== 'granted') {
+        setShowPermissionPrompt(false);
         toast({
           tone: 'warning',
           title: t('Izin Notifikasi Ditolak Browser', 'Browser Notification Permission Blocked'),
@@ -422,6 +618,7 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
         return;
       }
 
+      setShowPermissionPrompt(false);
       localStorage.setItem(DEVICE_PUSH_OPTIN_KEY, '1');
       setDevicePushEnabled(true);
 
@@ -470,8 +667,8 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
               'Operational alerts and background Web Push VAPID are active on this device.',
             )
           : t(
-              'Notifikasi desktop/PWA aktif — alert CRITICAL, P2H, dan SLA akan tampil langsung di perangkat ini.',
-              'Desktop/PWA notifications active — CRITICAL, P2H, and SLA alerts will pop up natively.',
+              'Pop-up notifikasi desktop/PWA aktif — alert CRITICAL, P2H, dan SLA akan tampil langsung.',
+              'Desktop/PWA pop-up notifications active — CRITICAL, P2H, and SLA alerts will pop up natively.',
             ),
         url: '/fleet',
         tag: 'minecolabs-push-connected',
@@ -483,15 +680,15 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
         tone: 'success',
         title: vapidLinked
           ? t('Push Browser & Background VAPID Aktif', 'Browser & Background VAPID Push Active')
-          : t('Notifikasi Desktop / PWA Aktif', 'Desktop / PWA Notifications Connected'),
+          : t('Pop-Up Notifikasi Desktop / PWA Aktif', 'Desktop / PWA Pop-Up Notifications Active'),
         description: vapidLinked
           ? t(
               'Perangkat ini terhubung penuh (real-time + background push saat tab tertutup).',
               'This device is fully connected (real-time + background push when closed).',
             )
           : t(
-              'Terkoneksi ke notifikasi bawaan browser/PWA. Untuk push saat browser tertutup total, set VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY di .env server.',
-              'Connected to native browser/PWA notifications. For closed-browser background push, configure VAPID keys in server .env.',
+              'Terkoneksi ke pop-up notifikasi bawaan perangkat. Untuk push saat tab tertutup total, isi VAPID key di .env server.',
+              'Connected to native device pop-up notifications. Configure server VAPID keys for closed-tab background push.',
             ),
         durationMs: 5500,
       });
@@ -511,11 +708,24 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const handleTestNativeNotification = async () => {
     setTestingPush(true);
     try {
+      if (isNativeCapacitorApp()) {
+        void triggerHaptic('success');
+        toast({
+          tone: 'success',
+          title: t('Push Android APK Siap', 'Android APK Push Ready'),
+          description: t(
+            'Izin notifikasi Android aktif dan siap menerima push FCM & alert foreground.',
+            'Android notification permission is granted and ready for FCM & foreground alerts.',
+          ),
+        });
+        return;
+      }
+
       const shown = await showNativeDeviceNotification({
         title: t('Test Alert MineColabs FMS', 'MineColabs FMS Test Alert'),
         body: t(
-          'Koneksi notifikasi browser/PWA bawaan perangkat berjalan normal.',
-          'Native browser/PWA device notification connection is working properly.',
+          'Koneksi pop-up notifikasi browser/PWA bawaan perangkat berjalan normal.',
+          'Native browser/PWA device pop-up notification connection is working properly.',
         ),
         url: '/',
         tag: `minecolabs-test-${Date.now()}`,
@@ -568,6 +778,7 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
   };
 
   const allItems = useMemo(() => inbox?.items ?? [], [inbox]);
+
   const unreadItemsCount = useMemo(
     () => allItems.filter((item) => !item.isRead).length,
     [allItems],
@@ -576,18 +787,129 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
     () => allItems.filter((item) => item.isRead).length,
     [allItems],
   );
+
+  const unreadSeverityStats = useMemo(() => {
+    let critical = 0;
+    let warning = 0;
+    let info = 0;
+    for (const item of allItems) {
+      if (item.isRead) continue;
+      if (item.severity === NotificationSeverity.CRITICAL) critical += 1;
+      else if (item.severity === NotificationSeverity.WARNING) warning += 1;
+      else info += 1;
+    }
+    return { critical, warning, info };
+  }, [allItems]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allItems.filter((item) => {
+      if (severityFilter !== 'ALL' && item.severity !== severityFilter) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.body.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        (item.entityType ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [allItems, severityFilter, searchQuery]);
+
   const visibleItems = useMemo(
-    () => sortNotificationsQueue(allItems, activeTab),
-    [allItems, activeTab],
+    () => sortNotificationsQueue(filteredItems, activeTab, activeSort, getLocalDayKey),
+    [filteredItems, activeTab, activeSort],
+  );
+
+  const visibleUnreadCount = useMemo(
+    () => visibleItems.filter((item) => !item.isRead).length,
+    [visibleItems],
+  );
+  const visibleReadCount = useMemo(
+    () => visibleItems.filter((item) => item.isRead).length,
+    [visibleItems],
   );
 
   if (!user) return null;
 
   const unreadBadgeCount = inbox?.unreadCount ?? unreadItemsCount;
-  const isDevicePushConnected =
-    (browserPermission === 'granted' && devicePushEnabled) ||
-    hasSwPushSubscription ||
-    (isNativeCapacitorApp() && (inbox?.activeSubscriptionsCount ?? 0) > 0);
+  const isApk = isNativeCapacitorApp() || runtime === 'apk';
+  const isPermissionBlocked = isApk
+    ? nativePermission === 'denied'
+    : browserPermission === 'denied';
+  const isDevicePushConnected = isApk
+    ? nativePermission === 'granted' || (inbox?.activeSubscriptionsCount ?? 0) > 0
+    : (browserPermission === 'granted' && devicePushEnabled) || hasSwPushSubscription;
+
+  const runtimeLabel = isApk
+    ? t('Android APK (Capacitor)', 'Android APK (Capacitor)')
+    : runtime === 'pwa'
+      ? t('PWA (Terinstal)', 'Installed PWA')
+      : t('Desktop / Mobile Web', 'Desktop / Mobile Web');
+
+  const sortOptions: Array<{
+    key: NotificationSortMode;
+    label: string;
+    icon: typeof Flame;
+  }> = [
+    { key: 'priority', label: t('Priority', 'Priority'), icon: Flame },
+    { key: 'date', label: t('Date', 'Date'), icon: Calendar },
+    { key: 'day', label: t('Day', 'Day'), icon: CalendarDays },
+  ];
+
+  const sortOrderCaption = (() => {
+    if (activeTab === 'read') {
+      if (activeSort === 'date') {
+        return t(
+          'Baru saja dibaca otomatis masuk paling atas · Riwayat terlama di paling bawah.',
+          'Most recently read lands at the top · Oldest read history at the bottom.',
+        );
+      }
+      if (activeSort === 'day') {
+        return t(
+          'Dikelompokkan per hari dibaca (Hari Ini di atas) → Prioritas → Terbaru dibaca.',
+          'Grouped by read day (Today on top) → Priority → Most recently read.',
+        );
+      }
+      return t(
+        'Diurutkan berdasarkan Prioritas (CRITICAL → WARNING → INFO), lalu terbaru dibaca di atas.',
+        'Ordered by Priority (CRITICAL → WARNING → INFO), then most recently read on top.',
+      );
+    }
+
+    if (activeSort === 'day') {
+      return activeTab === 'all'
+        ? t(
+            'Unread per Hari (Hari Ini di atas, pertama masuk di bawah) · Item yang dibaca otomatis turun ke bagian Read & masuk teratas di tab Read.',
+            'Unread grouped by Day (Today on top, first-in at bottom) · Read items auto-drop to Read section & top of Read tab.',
+          )
+        : t(
+            'Dikelompokkan per Hari (Hari Ini di atas → Prioritas) · Notifikasi pertama masuk di paling bawah.',
+            'Grouped by Day (Today on top → Priority) · Earliest / first-in notification at the bottom.',
+          );
+    }
+
+    if (activeSort === 'date') {
+      return activeTab === 'all'
+        ? t(
+            'Terbaru di atas, pertama masuk di bawah · Item yang dibaca otomatis turun ke bagian Read & masuk paling atas tab Read.',
+            'Newest on top, first-in at bottom · Read items auto-drop into Read section & top of Read tab.',
+          )
+        : t(
+            'Urutan tanggal & jam terbaru di atas · Notifikasi yang pertama masuk berada di paling bawah.',
+            'Newest date & time on top · First-in notification stays at the bottom.',
+          );
+    }
+
+    return activeTab === 'all'
+      ? t(
+          'Unread di atas (CRITICAL → WARNING → INFO, pertama masuk di bawah) · Setelah dibaca auto turun ke bawah & masuk paling atas tab Read.',
+          'Unread on top (CRITICAL → WARNING → INFO, first-in at bottom) · After reading, auto-drops below & lands at top of Read tab.',
+        )
+      : t(
+          'Prioritas tertinggi (CRITICAL → WARNING → INFO) & terbaru di atas · Pertama masuk di paling bawah.',
+          'Highest priority (CRITICAL → WARNING → INFO) & newest on top · First-in at the bottom.',
+        );
+  })();
 
   return (
     <>
@@ -620,152 +942,352 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
         )}
       </button>
 
+      {/* Proactive Native Notification Permission Pop-Up (Desktop Web / PWA / Capacitor Android APK) */}
+      {mounted &&
+        showPermissionPrompt &&
+        !open &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="false"
+            aria-label={t('Izin Pop-Up Notifikasi', 'Notification Pop-Up Permission')}
+            className={`frosted-dialog mc-toast-in fixed z-[85] rounded-card border-2 border-mc-accent/50 p-4 shadow-2xl ${
+              isMobileLayout
+                ? 'mobile-safe-offset inset-x-3 mx-auto max-w-md'
+                : 'bottom-5 right-5 w-[420px]'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-card border border-status-info-border bg-status-info-bg text-status-info">
+                <BellRing className="h-5 w-5" aria-hidden="true" />
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-ctrl border border-mc-border-strong bg-mc-secondary px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-mc-text">
+                    {isApk || runtime === 'pwa' ? (
+                      <Smartphone className="h-3 w-3 text-mc-accent" aria-hidden="true" />
+                    ) : (
+                      <Monitor className="h-3 w-3 text-mc-accent" aria-hidden="true" />
+                    )}
+                    <span>{runtimeLabel}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => dismissPermissionPrompt(false)}
+                    aria-label={t('Tutup permintaan izin', 'Close permission prompt')}
+                    className="rounded-ctrl p-1 text-mc-text-secondary hover:bg-mc-secondary hover:text-mc-text"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <h3 className="text-sm font-bold leading-snug text-mc-text">
+                  {isIosSafari
+                    ? t(
+                        'Pasang PWA iOS untuk Pop-Up Notifikasi',
+                        'Install iOS PWA for Pop-Up Notifications',
+                      )
+                    : t(
+                        'Izinkan Pop-Up Notifikasi Real-Time?',
+                        'Allow Real-Time Pop-Up Notifications?',
+                      )}
+                </h3>
+
+                <p className="text-xs leading-relaxed text-mc-text-secondary">
+                  {isIosSafari
+                    ? t(
+                        'Safari iOS memerlukan mode PWA: ketuk ikon Share → Add to Home Screen, lalu buka MineColabs dari layar utama untuk mengaktifkan pop-up alert.',
+                        'iOS Safari requires PWA mode: tap Share → Add to Home Screen, then launch MineColabs from your Home Screen to enable pop-up alerts.',
+                      )
+                    : isApk
+                      ? t(
+                          'Berikan izin notifikasi Android agar Work Order CRITICAL, P2H Safety Interlock, dan alert SLA langsung muncul sebagai pop-up perangkat.',
+                          'Grant Android notification permission so CRITICAL Work Orders, P2H Safety Interlock, and SLA alerts pop up immediately on your device.',
+                        )
+                      : t(
+                          'Aktifkan izin pop-up notifikasi browser/PWA agar alert CRITICAL, P2H, dan kedaluwarsa sertifikat langsung terlihat meski Anda di tab lain.',
+                          'Enable native browser/PWA notification pop-ups so CRITICAL, P2H, and expiry alerts appear immediately even while working in other tabs.',
+                        )}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                  {!isIosSafari && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={busyPush}
+                      onClick={() => void handleEnableDevicePush()}
+                      className={isMobileLayout ? 'min-h-[40px] flex-1' : ''}
+                    >
+                      {busyPush ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <BellRing className="h-3.5 w-3.5" />
+                      )}
+                      <span>{t('Izinkan Pop-Up', 'Allow Pop-Ups')}</span>
+                    </Button>
+                  )}
+
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => dismissPermissionPrompt(false)}
+                    className={isMobileLayout ? 'min-h-[40px]' : ''}
+                  >
+                    <span>{isIosSafari ? t('Mengerti', 'Got It') : t('Nanti Saja', 'Later')}</span>
+                  </Button>
+
+                  <button
+                    type="button"
+                    onClick={() => dismissPermissionPrompt(true)}
+                    className="ml-auto text-[11px] font-medium text-mc-text-secondary underline-offset-2 hover:text-mc-text hover:underline"
+                  >
+                    {t('Jangan tanya lagi', "Don't ask again")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Wide Desktop Monitoring Console / Touch-Friendly Mobile Sheet */}
       <GlassModal
         open={open}
         onClose={() => setOpen(false)}
-        maxWidthClass="max-w-4xl"
+        maxWidthClass="max-w-6xl"
+        dialogClassName={isMobileLayout ? '' : 'h-[min(88vh,860px)]'}
+        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-3.5 sm:px-6 sm:py-4"
         title="Notification Center"
         subtitle={t(
-          'Alert real-time Work Order CRITICAL, P2H Safety Interlock, SLA & kedaluwarsa sertifikat/sarana (H-60/H-30/H-7).',
-          'Real-time alerts for CRITICAL Work Orders, P2H Safety Interlock, SLA, and H-60/H-30/H-7 expiries.',
+          'Monitoring real-time Work Order CRITICAL, P2H Safety Interlock, SLA & kedaluwarsa sertifikat/sarana (H-60/H-30/H-7).',
+          'Real-time monitoring for CRITICAL Work Orders, P2H Safety Interlock, SLA, and H-60/H-30/H-7 expiries.',
         )}
       >
-        <div className="space-y-4">
-          {/* High-Contrast Native Device Push & Scan Control Bar */}
-          <div className="flex flex-col justify-between gap-3 rounded-card border-2 border-mc-border-strong bg-mc-surface p-3.5 text-xs shadow-sm sm:flex-row sm:items-center">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold text-mc-text">
-                  {runtime === 'apk'
-                    ? t('Push Android Native (FCM)', 'Android Native Push (FCM)')
-                    : runtime === 'pwa'
-                      ? t('Push PWA & Notifikasi Perangkat', 'PWA & Device Push Notifications')
-                      : t(
-                          'Push Browser Desktop & PWA Device',
-                          'Desktop Browser & PWA Device Push',
-                        )}
-                </span>
-
-                {isDevicePushConnected ? (
-                  <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-success-border bg-status-success-bg px-2 py-0.5 font-mono text-[10.5px] font-bold text-status-success">
-                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          {/* Row 1: Native Device Push Bar + Live Unread Priority Monitor Strip */}
+          <div className="grid shrink-0 gap-2.5 lg:grid-cols-[1fr_auto]">
+            <div className="flex flex-col justify-between gap-2.5 rounded-card border border-mc-border-strong bg-mc-surface p-3 text-xs shadow-sm sm:flex-row sm:items-center">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-mc-text sm:text-sm">
+                    {isApk || runtime === 'pwa' ? (
+                      <Smartphone className="h-4 w-4 text-mc-accent" aria-hidden="true" />
+                    ) : (
+                      <Monitor className="h-4 w-4 text-mc-accent" aria-hidden="true" />
+                    )}
                     <span>
-                      {hasSwPushSubscription
-                        ? t('TERKONEKSI (VAPID + OS)', 'CONNECTED (VAPID + OS)')
-                        : t('TERKONEKSI (OS / PWA)', 'CONNECTED (OS / PWA)')}
+                      {isApk
+                        ? t('Push Android Native (Capacitor FCM)', 'Android Native Push (Capacitor FCM)')
+                        : runtime === 'pwa'
+                          ? t('Push Pop-Up PWA & Device', 'PWA & Device Pop-Up Push')
+                          : t('Push Pop-Up Desktop Web & PWA', 'Desktop Web & PWA Pop-Up Push')}
                     </span>
                   </span>
-                ) : browserPermission === 'denied' ? (
-                  <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-critical-border bg-status-critical-bg px-2 py-0.5 font-mono text-[10.5px] font-bold text-status-critical">
-                    <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{t('DIBLOKIR BROWSER', 'BLOCKED BY BROWSER')}</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-warning-border bg-status-warning-bg px-2 py-0.5 font-mono text-[10.5px] font-bold text-status-warning">
-                    <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{t('BELUM AKTIF', 'NOT CONNECTED')}</span>
-                  </span>
-                )}
+
+                  {isDevicePushConnected ? (
+                    <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-success-border bg-status-success-bg px-2 py-0.5 font-mono text-[10px] font-bold text-status-success">
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {isApk
+                          ? t('AKTIF (ANDROID FCM)', 'ACTIVE (ANDROID FCM)')
+                          : hasSwPushSubscription
+                            ? t('AKTIF (VAPID + OS POP-UP)', 'ACTIVE (VAPID + OS POP-UP)')
+                            : t('AKTIF (OS / PWA POP-UP)', 'ACTIVE (OS / PWA POP-UP)')}
+                      </span>
+                    </span>
+                  ) : isPermissionBlocked ? (
+                    <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-critical-border bg-status-critical-bg px-2 py-0.5 font-mono text-[10px] font-bold text-status-critical">
+                      <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{t('IZIN DIBLOKIR', 'PERMISSION BLOCKED')}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-warning-border bg-status-warning-bg px-2 py-0.5 font-mono text-[10px] font-bold text-status-warning">
+                      <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{t('PERLU IZIN POP-UP', 'PERMISSION NEEDED')}</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-[11.5px] leading-snug text-mc-text-secondary">
+                  {isPermissionBlocked
+                    ? isApk
+                      ? t(
+                          'Izin diblokir di Android. Buka Pengaturan Aplikasi → MineColabs → Notifikasi → Izinkan.',
+                          'Blocked on Android. Open App Settings → MineColabs → Notifications → Allow.',
+                        )
+                      : t(
+                          'Izin diblokir browser. Klik ikon info/gembok di address bar → ubah Notifications menjadi Allow.',
+                          'Blocked by browser. Click the site info icon in the address bar → set Notifications to Allow.',
+                        )
+                    : isDevicePushConnected
+                      ? t(
+                          `Pop-up notifikasi perangkat aktif (${inbox?.activeSubscriptionsCount ?? 0} langganan background terdaftar).`,
+                          `Native device pop-up notifications active (${inbox?.activeSubscriptionsCount ?? 0} background subscription(s)).`,
+                        )
+                      : t(
+                          'Klik Izinkan Pop-Up untuk meminta izin notifikasi native di Desktop Web, PWA, maupun APK Android.',
+                          'Click Allow Pop-Ups to request native notification permission on Desktop Web, PWA, or Android APK.',
+                        )}
+                </div>
               </div>
 
-              <div className="text-[11.5px] text-mc-text-secondary">
-                {browserPermission === 'denied'
-                  ? t(
-                      'Izin notifikasi diblokir. Klik ikon info/gembok di address bar browser → ubah Notifications ke Allow.',
-                      'Notifications are blocked. Click the site info icon in your browser bar and allow Notifications.',
-                    )
-                  : isDevicePushConnected
-                    ? t(
-                        `Alert operasional terkoneksi ke tray notifikasi bawaan perangkat (${inbox?.activeSubscriptionsCount ?? 0} langganan background aktif).`,
-                        `Operational alerts are linked to native OS notifications (${inbox?.activeSubscriptionsCount ?? 0} background subscription(s)).`,
-                      )
-                    : t(
-                        'Klik Aktifkan Push untuk menghubungkan notifikasi langsung ke browser desktop atau PWA bawaan perangkat Anda.',
-                        'Click Enable Push to connect alerts directly to your desktop browser or installed PWA notification tray.',
-                      )}
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {!isDevicePushConnected ||
+                (!isApk && inbox?.vapidPublicKey && !hasSwPushSubscription) ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busyPush}
+                    onClick={() => void handleEnableDevicePush()}
+                    className={isMobileLayout ? 'min-h-[40px] flex-1' : ''}
+                  >
+                    {busyPush ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <BellRing className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {isDevicePushConnected
+                        ? t('Sinkron VAPID', 'Sync VAPID')
+                        : t('Izinkan Pop-Up', 'Allow Pop-Ups')}
+                    </span>
+                  </Button>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={testingPush}
+                    onClick={() => void handleTestNativeNotification()}
+                    className={isMobileLayout ? 'min-h-[40px]' : ''}
+                  >
+                    {testingPush ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5 text-mc-accent" />
+                    )}
+                    <span>{t('Test Pop-Up', 'Test Pop-Up')}</span>
+                  </Button>
+                )}
+
+                {canScanAlerts && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={scanning || !isOnline}
+                    onClick={() => void handleScanAlerts()}
+                    className={isMobileLayout ? 'min-h-[40px]' : ''}
+                  >
+                    {scanning ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Radar className="h-3.5 w-3.5" />
+                    )}
+                    <span>{t('Scan SLA & Expiry', 'Scan Alerts')}</span>
+                  </Button>
+                )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {!isDevicePushConnected || (inbox?.vapidPublicKey && !hasSwPushSubscription) ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={busyPush}
-                  onClick={handleEnableDevicePush}
-                  className={isMobileLayout ? 'min-h-[42px] flex-1' : ''}
-                >
-                  {busyPush ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <BellRing className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {isDevicePushConnected
-                      ? t('Sinkron VAPID Background', 'Sync VAPID Background')
-                      : t('Aktifkan Push', 'Enable Push')}
-                  </span>
-                </Button>
-              ) : (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={testingPush}
-                  onClick={handleTestNativeNotification}
-                  className={isMobileLayout ? 'min-h-[42px]' : ''}
-                >
-                  {testingPush ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Send className="h-3.5 w-3.5 text-mc-accent" />
-                  )}
-                  <span>{t('Test Notif Device', 'Test Device Push')}</span>
-                </Button>
-              )}
+            {/* Unread Priority Monitor Pills (Clickable Quick Filter) */}
+            <div className="flex flex-wrap items-center gap-1.5 rounded-card border border-mc-border-strong bg-mc-surface p-2.5 shadow-sm lg:flex-nowrap">
+              <button
+                type="button"
+                onClick={() =>
+                  setSeverityFilter((prev) =>
+                    prev === NotificationSeverity.CRITICAL ? 'ALL' : NotificationSeverity.CRITICAL,
+                  )
+                }
+                title={t('Filter CRITICAL', 'Filter CRITICAL')}
+                className={`flex flex-1 items-center justify-between gap-2 rounded-ctrl border px-2.5 py-1.5 font-mono text-[11px] font-bold transition lg:flex-initial ${
+                  severityFilter === NotificationSeverity.CRITICAL
+                    ? 'border-[var(--mc-critical)] bg-[var(--mc-critical)] text-white shadow-sm'
+                    : 'border-status-critical-border bg-status-critical-bg text-status-critical hover:brightness-95'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <AlertOctagon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>CRITICAL</span>
+                </span>
+                <span className="rounded-full bg-black/10 px-1.5 py-0.2 tabular-nums">
+                  {unreadSeverityStats.critical}
+                </span>
+              </button>
 
-              {canScanAlerts && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={scanning || !isOnline}
-                  onClick={handleScanAlerts}
-                  className={isMobileLayout ? 'min-h-[42px]' : ''}
-                >
-                  {scanning ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Radar className="h-3.5 w-3.5" />
-                  )}
-                  <span>{t('Scan SLA & Expiry', 'Scan Alerts')}</span>
-                </Button>
-              )}
+              <button
+                type="button"
+                onClick={() =>
+                  setSeverityFilter((prev) =>
+                    prev === NotificationSeverity.WARNING ? 'ALL' : NotificationSeverity.WARNING,
+                  )
+                }
+                title={t('Filter WARNING', 'Filter WARNING')}
+                className={`flex flex-1 items-center justify-between gap-2 rounded-ctrl border px-2.5 py-1.5 font-mono text-[11px] font-bold transition lg:flex-initial ${
+                  severityFilter === NotificationSeverity.WARNING
+                    ? 'border-[var(--mc-warning)] bg-[var(--mc-warning)] text-white shadow-sm'
+                    : 'border-status-warning-border bg-status-warning-bg text-status-warning hover:brightness-95'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>WARNING</span>
+                </span>
+                <span className="rounded-full bg-black/10 px-1.5 py-0.2 tabular-nums">
+                  {unreadSeverityStats.warning}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSeverityFilter((prev) =>
+                    prev === NotificationSeverity.INFO ? 'ALL' : NotificationSeverity.INFO,
+                  )
+                }
+                title={t('Filter INFO', 'Filter INFO')}
+                className={`flex flex-1 items-center justify-between gap-2 rounded-ctrl border px-2.5 py-1.5 font-mono text-[11px] font-bold transition lg:flex-initial ${
+                  severityFilter === NotificationSeverity.INFO
+                    ? 'border-[var(--mc-info)] bg-[var(--mc-info)] text-white shadow-sm'
+                    : 'border-status-info-border bg-status-info-bg text-status-info hover:brightness-95'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>INFO</span>
+                </span>
+                <span className="rounded-full bg-black/10 px-1.5 py-0.2 tabular-nums">
+                  {unreadSeverityStats.info}
+                </span>
+              </button>
             </div>
           </div>
 
-          {/* 3-Tab Filter Bar: All | Unread | Read + Bulk Mark Read */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-mc-border-strong pb-3">
+          {/* Row 2: 3 Tabs (ALL | UNREAD | READ) + Per-Tab Sort (Priority | Date | Day) + Search + Mark All Read */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-mc-border-strong pb-3">
+            {/* 3 Tabs */}
             <div
               role="tablist"
               aria-label="Notification filter tabs"
-              className="inline-flex flex-wrap items-center gap-1.5 rounded-card border border-mc-border-strong bg-mc-secondary/80 p-1"
+              className="inline-flex flex-wrap items-center gap-1 rounded-card border border-mc-border-strong bg-mc-secondary/80 p-1"
             >
               {(
                 [
                   {
                     key: 'all' as const,
-                    label: 'All',
+                    label: 'ALL',
                     count: allItems.length,
                     highlightUnread: false,
                   },
                   {
                     key: 'unread' as const,
-                    label: 'Unread',
+                    label: 'UNREAD',
                     count: unreadItemsCount,
                     highlightUnread: unreadItemsCount > 0,
                   },
                   {
                     key: 'read' as const,
-                    label: 'Read',
+                    label: 'READ',
                     count: readItemsCount,
                     highlightUnread: false,
                   },
@@ -782,7 +1304,7 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
                       void triggerHaptic('light');
                       setActiveTab(tab.key);
                     }}
-                    className={`inline-flex items-center gap-2 rounded-ctrl px-3.5 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex items-center gap-2 rounded-ctrl px-3.5 py-1.5 text-xs font-bold tracking-wide transition ${
                       isMobileLayout ? 'min-h-[38px]' : ''
                     } ${
                       active
@@ -807,12 +1329,64 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
               })}
             </div>
 
-            <div className="flex items-center gap-2">
+            {/* Per-Tab Sort Controls: Priority | Date | Day */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label={t('Urutkan notifikasi', 'Sort notifications')}
+                className="inline-flex items-center gap-1 rounded-card border border-mc-border-strong bg-mc-surface p-1"
+              >
+                <span className="hidden items-center gap-1 px-2 text-[11px] font-bold text-mc-text-secondary sm:inline-flex">
+                  <ArrowDownUp className="h-3.5 w-3.5 text-mc-accent" aria-hidden="true" />
+                  <span>{t('Sort:', 'Sort:')}</span>
+                </span>
+                {sortOptions.map((opt) => {
+                  const SortIcon = opt.icon;
+                  const selected = activeSort === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        void triggerHaptic('light');
+                        setSortByTab((prev) => ({ ...prev, [activeTab]: opt.key }));
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-ctrl px-2.5 py-1 text-[11.5px] font-bold transition ${
+                        isMobileLayout ? 'min-h-[34px]' : ''
+                      } ${
+                        selected
+                          ? 'border border-mc-accent bg-mc-accent-soft text-mc-accent shadow-sm'
+                          : 'border border-transparent text-mc-text-secondary hover:bg-mc-secondary hover:text-mc-text'
+                      }`}
+                    >
+                      <SortIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick Search for Desktop Monitoring */}
+              <div className="relative min-w-[180px] flex-1 sm:w-52 sm:flex-initial">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mc-text-secondary"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t('Cari alert / unit / WO...', 'Search alert / unit / WO...')}
+                  className="tactile-input w-full rounded-ctrl py-1.5 pl-8 pr-3 text-xs"
+                />
+              </div>
+
               {unreadItemsCount > 0 && activeTab !== 'read' && (
                 <button
                   type="button"
-                  onClick={handleMarkAllRead}
-                  className="tactile-btn-secondary inline-flex min-h-[36px] items-center gap-1.5 rounded-ctrl px-3 text-xs font-bold text-mc-accent"
+                  onClick={() => void handleMarkAllRead()}
+                  className="tactile-btn-secondary inline-flex min-h-[34px] items-center gap-1.5 rounded-ctrl px-3 text-xs font-bold text-mc-accent"
                 >
                   <CheckCheck className="h-4 w-4" />
                   <span>{t('Tandai Semua Dibaca', 'Mark All Read')}</span>
@@ -821,60 +1395,80 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
             </div>
           </div>
 
-          {/* Queue Ordering Legend for Outstanding Alerts */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-ctrl border border-mc-border bg-mc-secondary/65 px-3 py-1.5 text-[11px] font-medium text-mc-text">
-            <span className="flex items-center gap-1.5">
-              <span className="font-bold text-mc-accent">
-                {activeTab === 'read'
-                  ? t('Riwayat Dibaca:', 'Read History:')
-                  : t('Urutan Antrean:', 'Queue Order:')}
+          {/* Row 3: Active Queue Order Legend + Active Filter Chip */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-ctrl border border-mc-border bg-mc-secondary/70 px-3 py-1.5 text-[11px] font-medium text-mc-text">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded-ctrl bg-mc-accent-soft px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-mc-accent">
+                {activeTab.toUpperCase()} · {activeSort.toUpperCase()}
               </span>
-              <span className="text-mc-text-secondary">
-                {activeTab === 'read'
-                  ? t(
-                      'Notifikasi yang sudah dibuka (terbaru dibaca di atas, terlama di bawah).',
-                      'Opened notifications (most recently read at top, oldest at bottom).',
-                    )
-                  : t(
-                      'Prioritas tertinggi (CRITICAL → WARNING → INFO) & terbaru di atas · Pertama masuk di paling bawah.',
-                      'Highest priority (CRITICAL → WARNING → INFO) & newest on top · First-in at the bottom.',
-                    )}
-              </span>
-            </span>
+              <span className="text-mc-text-secondary">{sortOrderCaption}</span>
+              {severityFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setSeverityFilter('ALL')}
+                  className="inline-flex items-center gap-1 rounded-ctrl border border-mc-border-strong bg-mc-surface px-2 py-0.5 font-mono text-[10px] font-bold text-mc-text hover:border-mc-accent"
+                >
+                  <span>Filter: {severityFilter}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
             <span className="font-mono text-[10.5px] font-bold text-mc-text tabular-nums">
-              {visibleItems.length} {t('item', 'items')}
+              {visibleItems.length} {t('notifikasi', 'notifications')}
             </span>
           </div>
 
-          {/* Wide, High-Contrast Notification Queue List */}
-          <div
-            className={`space-y-2.5 overflow-y-auto pr-1 ${
-              isMobileLayout ? 'max-h-[56dvh]' : 'max-h-[58vh]'
-            }`}
-          >
+          {/* Row 4: Full-Height Spacious Scrollable Notification Queue */}
+          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
             {visibleItems.length === 0 ? (
-              <div className="rounded-card border-2 border-dashed border-mc-border-strong bg-mc-surface py-12 text-center text-xs font-medium text-mc-text-secondary">
+              <div className="rounded-card border-2 border-dashed border-mc-border-strong bg-mc-surface py-14 text-center text-xs font-medium text-mc-text-secondary">
                 {activeTab === 'unread'
                   ? t(
-                      'Tidak ada notifikasi outstanding yang belum dibaca.',
-                      'All caught up — no unread outstanding notifications.',
+                      'Semua alert sudah ditinjau — tidak ada notifikasi UNREAD.',
+                      'All caught up — no UNREAD notifications.',
                     )
                   : activeTab === 'read'
                     ? t(
-                        'Belum ada notifikasi yang dibuka atau ditandai dibaca.',
-                        'No opened or read notifications yet.',
+                        'Belum ada notifikasi di tab READ.',
+                        'No notifications in READ history yet.',
                       )
-                    : t('Belum ada notifikasi operasional.', 'No operational notifications yet.')}
+                    : t('Tidak ada notifikasi yang cocok.', 'No matching notifications found.')}
               </div>
             ) : (
               visibleItems.map((item, idx) => {
+                const prevItem = idx > 0 ? visibleItems[idx - 1] : null;
                 const isCrit = item.severity === NotificationSeverity.CRITICAL;
                 const isWarn = item.severity === NotificationSeverity.WARNING;
                 const Icon = isCrit ? AlertOctagon : isWarn ? AlertTriangle : Info;
-                const dt = formatNotificationDateTime(item.createdAt, locale);
+
+                const dt = formatNotificationMeta(item.createdAt, locale);
                 const readDt = item.readAt
-                  ? formatNotificationDateTime(item.readAt, locale)
+                  ? formatNotificationMeta(item.readAt, locale)
                   : null;
+                const groupSourceDt =
+                  (activeTab === 'read' || item.isRead) && readDt ? readDt : dt;
+                const prevGroupSourceIso =
+                  prevItem && (activeTab === 'read' || prevItem.isRead)
+                    ? (prevItem.readAt ?? prevItem.createdAt)
+                    : prevItem?.createdAt;
+                const prevDayKey = prevGroupSourceIso
+                  ? getLocalDayKey(prevGroupSourceIso)
+                  : null;
+
+                // Show visual divider in ALL tab separating Unread (top) from Read (auto-moved to bottom)
+                const showUnreadHeaderInAll =
+                  activeTab === 'all' && idx === 0 && !item.isRead && visibleReadCount > 0;
+                const showReadDividerInAll =
+                  activeTab === 'all' &&
+                  item.isRead &&
+                  (idx === 0 || (prevItem && !prevItem.isRead));
+
+                // Show Day group divider when Sort = Day
+                const showDayGroupHeader =
+                  activeSort === 'day' &&
+                  (idx === 0 ||
+                    showReadDividerInAll ||
+                    prevDayKey !== groupSourceDt.dayKey);
 
                 const leftStripe = isCrit
                   ? 'border-l-[5px] border-l-[var(--mc-critical)]'
@@ -894,116 +1488,190 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
                     ? 'border-status-warning-border bg-status-warning-bg text-status-warning'
                     : 'border-status-info-border bg-status-info-bg text-status-info';
 
-                return (
-                  <div
-                    key={item.id}
-                    className={`group rounded-card border transition ${leftStripe} ${
-                      item.isRead
-                        ? 'border-mc-border-strong bg-mc-secondary/45 hover:bg-mc-surface'
-                        : 'border-mc-border-strong bg-mc-surface shadow-sm ring-1 ring-mc-accent/20 hover:border-mc-accent'
-                    }`}
-                  >
-                    <div className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-start sm:gap-3.5">
-                      {/* Severity Icon + Queue Number */}
-                      <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-center">
-                        <div
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-card border ${iconTone}`}
-                        >
-                          <Icon className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <span className="font-mono text-[10px] font-bold text-mc-text-secondary tabular-nums">
-                          #{idx + 1}
-                        </span>
-                      </div>
+                const unreadCardSurface = isCrit
+                  ? 'border-status-critical-border bg-mc-surface shadow-sm ring-1 ring-[var(--mc-critical)]/25 hover:border-[var(--mc-critical)]'
+                  : isWarn
+                    ? 'border-status-warning-border bg-mc-surface shadow-sm ring-1 ring-[var(--mc-warning)]/25 hover:border-[var(--mc-warning)]'
+                    : 'border-status-info-border bg-mc-surface shadow-sm ring-1 ring-[var(--mc-info)]/20 hover:border-mc-accent';
 
-                      {/* Main Notification Content */}
-                      <div className="min-w-0 flex-1 space-y-2">
-                        {/* Top Row: Badges + Highlighted Day, Date & Time */}
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                const timeHighlightClass =
+                  !item.isRead && (dt.isFresh || isCrit)
+                    ? isCrit
+                      ? 'border-status-critical-border bg-status-critical-bg text-status-critical'
+                      : 'border-status-warning-border bg-status-warning-bg text-status-warning'
+                    : 'border-mc-border-strong bg-mc-surface text-mc-text';
+
+                return (
+                  <div key={item.id} className="space-y-2">
+                    {showUnreadHeaderInAll && (
+                      <div className="flex items-center gap-2 pt-0.5 text-[11px] font-bold uppercase tracking-wider text-mc-accent">
+                        <span className="h-2 w-2 rounded-full bg-[var(--mc-critical)]" />
+                        <span>
+                          {t(
+                            `Belum Dibaca / Outstanding (${visibleUnreadCount})`,
+                            `Unread / Outstanding (${visibleUnreadCount})`,
+                          )}
+                        </span>
+                        <span className="h-px flex-1 bg-mc-border-strong" />
+                      </div>
+                    )}
+
+                    {showReadDividerInAll && (
+                      <div className="flex items-center gap-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-mc-text-secondary">
+                        <CheckCheck className="h-3.5 w-3.5 text-status-success" />
+                        <span>
+                          {t(
+                            `Sudah Dibaca / Read (${visibleReadCount}) — Otomatis di Bawah`,
+                            `Read History (${visibleReadCount}) — Auto-Moved Below`,
+                          )}
+                        </span>
+                        <span className="h-px flex-1 bg-mc-border-strong" />
+                      </div>
+                    )}
+
+                    {showDayGroupHeader && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-ctrl border px-2.5 py-0.5 font-mono text-[10.5px] font-bold ${getDayRecencyPillClass(
+                            groupSourceDt.dayRecency,
+                          )}`}
+                        >
+                          <CalendarDays className="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            {groupSourceDt.dayBadge} · {groupSourceDt.dateLabel}
+                          </span>
+                        </span>
+                        <span className="h-px flex-1 bg-mc-border" />
+                      </div>
+                    )}
+
+                    <div
+                      className={`group rounded-card border transition ${leftStripe} ${
+                        item.isRead
+                          ? 'border-mc-border-strong bg-mc-secondary/45 opacity-90 hover:bg-mc-surface hover:opacity-100'
+                          : unreadCardSurface
+                      }`}
+                    >
+                      <div className="flex flex-col gap-3 p-3.5 lg:flex-row lg:items-start lg:gap-4">
+                        {/* Left Column: Severity Icon + Queue Index */}
+                        <div className="flex items-center justify-between gap-2 lg:flex-col lg:items-center lg:pt-0.5">
+                          <div
+                            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-card border ${iconTone}`}
+                          >
+                            <Icon className="h-5 w-5" aria-hidden="true" />
+                            {!item.isRead && isCrit && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute -right-1 -top-1 flex h-2.5 w-2.5"
+                              >
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--mc-critical)] opacity-75" />
+                                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[var(--mc-critical)]" />
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-[10px] font-bold text-mc-text-secondary tabular-nums">
+                            #{idx + 1}
+                          </span>
+                        </div>
+
+                        {/* Middle Column: Badges, Clear Title & Full Operational Body */}
+                        <div className="min-w-0 flex-1 space-y-2">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {/* Priority Badge (Color-Matched) */}
                             <span
-                              className={`rounded-ctrl border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide ${severityBadgeClass}`}
+                              className={`inline-flex items-center gap-1 rounded-ctrl border px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wide ${severityBadgeClass}`}
                             >
-                              {item.severity}
+                              {isCrit && <Flame className="h-3 w-3" aria-hidden="true" />}
+                              <span>{item.severity}</span>
                             </span>
+
+                            {/* Operational Category Badge */}
                             <span className="rounded-ctrl border border-mc-border-strong bg-mc-secondary px-2 py-0.5 font-mono text-[10px] font-semibold text-mc-text">
                               {item.category}
                             </span>
+
+                            {item.entityType && (
+                              <span className="rounded-ctrl border border-mc-border bg-mc-surface px-2 py-0.5 font-mono text-[10px] font-semibold text-mc-text-secondary">
+                                {item.entityType}
+                              </span>
+                            )}
+
+                            {/* Read / Unread State */}
                             {!item.isRead ? (
                               <span className="inline-flex items-center gap-1 rounded-ctrl bg-mc-accent px-2 py-0.5 font-mono text-[10px] font-bold text-white">
                                 <span className="h-1.5 w-1.5 rounded-full bg-white" />
                                 UNREAD
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 rounded-ctrl border border-mc-border-strong bg-mc-surface px-2 py-0.5 font-mono text-[10px] font-semibold text-mc-text-secondary">
-                                <Check className="h-3 w-3 text-status-success" />
+                              <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-success-border bg-status-success-bg px-2 py-0.5 font-mono text-[10px] font-bold text-status-success">
+                                <Check className="h-3 w-3" />
                                 READ
                               </span>
                             )}
                           </div>
 
-                          {/* Highlighted Day, Date & Time Pills */}
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-ctrl border px-2 py-0.5 font-bold ${
-                                dt.isToday
-                                  ? 'border-mc-accent/60 bg-mc-accent-soft text-mc-accent'
-                                  : 'border-mc-border-strong bg-mc-secondary text-mc-text'
-                              }`}
-                            >
-                              <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>{dt.dayDate}</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded-ctrl border border-mc-border-strong bg-mc-surface px-2 py-0.5 font-bold text-mc-text">
-                              <Clock className="h-3 w-3 shrink-0 text-mc-accent" aria-hidden="true" />
-                              <span>{dt.time}</span>
-                            </span>
-                            {dt.relative && (
-                              <span className="text-[10.5px] font-semibold text-mc-text-secondary">
-                                ({dt.relative})
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenNotification(item)}
+                            className="block w-full text-left focus:outline-none"
+                          >
+                            <div className="text-sm font-bold leading-snug text-mc-text group-hover:text-mc-accent sm:text-[15px]">
+                              {item.title}
+                            </div>
+                            <p className="mt-1 text-xs leading-relaxed text-mc-text-secondary sm:text-[13px]">
+                              {item.body}
+                            </p>
+                          </button>
+
+                          {item.isRead && readDt && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 font-mono text-[10.5px] text-mc-text-secondary tabular-nums">
+                              <Check className="h-3 w-3 text-status-success" />
+                              <span>
+                                {t('Dibaca:', 'Read:')} {readDt.dayName}, {readDt.dateLabel} ·{' '}
+                                {readDt.timeLabel}
                               </span>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
 
-                        {/* Title & Description */}
-                        <button
-                          type="button"
-                          onClick={() => void handleOpenNotification(item)}
-                          className="block w-full text-left focus:outline-none"
-                        >
-                          <div className="text-sm font-bold leading-snug text-mc-text group-hover:text-mc-accent">
-                            {item.title}
-                          </div>
-                          <p className="mt-1 text-xs leading-relaxed text-mc-text-secondary">
-                            {item.body}
-                          </p>
-                        </button>
+                        {/* Right Column: Color-Highlighted Day, Date & Time Strip + Actions */}
+                        <div className="flex shrink-0 flex-col justify-between gap-2.5 border-t border-mc-border pt-2.5 lg:w-[270px] lg:items-end lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums lg:justify-end">
+                            {/* Highlighted DAY Badge */}
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-ctrl border px-2 py-0.5 font-bold ${getDayRecencyPillClass(
+                                dt.dayRecency,
+                              )}`}
+                            >
+                              <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>{dt.dayBadge}</span>
+                            </span>
 
-                        {/* Footer Action Row */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-mc-border pt-2">
-                          <div className="text-[11px] text-mc-text-secondary">
-                            {item.isRead && readDt ? (
-                              <span className="font-mono tabular-nums">
-                                {t('Dibaca:', 'Read:')} {readDt.dayDate} · {readDt.time}
-                              </span>
-                            ) : (
-                              <span className="font-medium text-mc-text">
-                                {t(
-                                  'Menunggu ditinjau oleh operator',
-                                  'Pending operator review',
-                                )}
-                              </span>
-                            )}
+                            {/* Highlighted DATE Badge */}
+                            <span className="inline-flex items-center gap-1 rounded-ctrl border border-status-info-border bg-status-info-bg px-2 py-0.5 font-bold text-status-info">
+                              <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>{dt.dateLabel}</span>
+                            </span>
+
+                            {/* Highlighted TIME + Relative Badge */}
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-ctrl border px-2 py-0.5 font-bold ${timeHighlightClass}`}
+                            >
+                              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>{dt.timeLabel}</span>
+                              {dt.relative && (
+                                <span className="opacity-80">({dt.relative})</span>
+                              )}
+                            </span>
                           </div>
 
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
                             {!item.isRead && (
                               <button
                                 type="button"
                                 onClick={() => void markItemReadOnly(item)}
-                                className={`tactile-btn-secondary inline-flex items-center gap-1 rounded-ctrl px-2.5 py-1 text-[11px] font-bold text-mc-text ${
-                                  isMobileLayout ? 'min-h-[36px]' : ''
+                                className={`tactile-btn-secondary inline-flex items-center gap-1 rounded-ctrl px-2.5 py-1.5 text-[11.5px] font-bold text-mc-text ${
+                                  isMobileLayout ? 'min-h-[38px] flex-1 justify-center' : ''
                                 }`}
                               >
                                 <Check className="h-3.5 w-3.5 text-status-success" />
@@ -1014,11 +1682,11 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
                               <button
                                 type="button"
                                 onClick={() => void handleOpenNotification(item)}
-                                className={`tactile-btn-primary inline-flex items-center gap-1 rounded-ctrl px-2.5 py-1 text-[11px] font-bold ${
-                                  isMobileLayout ? 'min-h-[36px]' : ''
+                                className={`tactile-btn-primary inline-flex items-center gap-1 rounded-ctrl px-3 py-1.5 text-[11.5px] font-bold ${
+                                  isMobileLayout ? 'min-h-[38px] flex-1 justify-center' : ''
                                 }`}
                               >
-                                <span>{t('Buka Detail', 'Open')}</span>
+                                <span>{t('Buka Detail', 'Open Detail')}</span>
                                 <ArrowUpRight className="h-3.5 w-3.5" />
                               </button>
                             )}

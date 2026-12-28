@@ -1,9 +1,27 @@
+export type NativePushPermissionState = 'granted' | 'denied' | 'prompt' | 'unsupported';
+
+interface CapacitorPushNotificationSchema {
+  id?: string;
+  title?: string;
+  body?: string;
+  data?: Record<string, unknown>;
+}
+
 interface CapacitorPushPluginLike {
+  checkPermissions?: () => Promise<{ receive?: string }>;
   requestPermissions?: () => Promise<{ receive?: string }>;
   register?: () => Promise<void>;
+  createChannel?: (channel: {
+    id: string;
+    name: string;
+    description?: string;
+    importance?: number;
+    visibility?: number;
+    vibration?: boolean;
+  }) => Promise<void>;
   addListener?: (
     eventName: string,
-    listener: (payload: { value?: string }) => void,
+    listener: (payload: Record<string, unknown>) => void,
   ) => Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -214,33 +232,145 @@ export function setupAndroidBackButton(options: {
   };
 }
 
+function mapCapacitorPermission(raw?: string): NativePushPermissionState {
+  if (raw === 'granted') return 'granted';
+  if (raw === 'denied') return 'denied';
+  if (raw === 'prompt' || raw === 'prompt-with-rationale') return 'prompt';
+  return 'prompt';
+}
+
 /**
- * Registers Firebase Cloud Messaging (FCM) device token when running inside
- * the MineColabs Capacitor Android APK shell. No-op in standard web browsers.
+ * Checks native Android/iOS Capacitor PushNotifications permission state WITHOUT
+ * triggering the OS prompt prematurely, so the UI can show a pre-permission dialog first.
+ */
+export async function getNativePushPermissionState(): Promise<NativePushPermissionState> {
+  const cap = getCapacitor();
+  if (!cap?.isNativePlatform?.()) return 'unsupported';
+  const push = cap.Plugins?.PushNotifications;
+  if (!push) return 'unsupported';
+
+  try {
+    if (push.checkPermissions) {
+      const res = await push.checkPermissions();
+      return mapCapacitorPermission(res?.receive);
+    }
+    return 'prompt';
+  } catch {
+    return 'prompt';
+  }
+}
+
+export interface RegisterNativeFcmOptions {
+  onToken: (deviceToken: string) => Promise<void> | void;
+  onForegroundNotification?: (payload: {
+    title: string;
+    body: string;
+    data?: Record<string, unknown>;
+  }) => void;
+  onNotificationAction?: (actionUrl: string | null, data?: Record<string, unknown>) => void;
+  /**
+   * When false, only registers if Android/iOS OS permission is already `granted`
+   * (avoiding unexpected raw OS dialogs before our user-friendly permission pop-up).
+   */
+  requestIfPrompt?: boolean;
+}
+
+let activePushHandles: Array<{ remove: () => Promise<void> }> = [];
+
+async function clearActivePushListeners() {
+  const prev = activePushHandles;
+  activePushHandles = [];
+  await Promise.all(prev.map((h) => h.remove().catch(() => undefined)));
+}
+
+/**
+ * Registers Firebase Cloud Messaging (FCM) device token + Android Notification Channel +
+ * foreground & notification-tap listeners inside the MineColabs Capacitor Android APK shell.
+ * No-op in standard web browsers.
  */
 export async function registerNativeFcmPush(
-  onToken: (deviceToken: string) => Promise<void> | void,
-): Promise<boolean> {
+  input: ((deviceToken: string) => Promise<void> | void) | RegisterNativeFcmOptions,
+): Promise<{ ok: boolean; permission: NativePushPermissionState }> {
+  const options: RegisterNativeFcmOptions =
+    typeof input === 'function' ? { onToken: input, requestIfPrompt: true } : input;
+
   const cap = getCapacitor();
-  if (!cap?.isNativePlatform?.()) return false;
+  if (!cap?.isNativePlatform?.()) {
+    return { ok: false, permission: 'unsupported' };
+  }
   const push = cap.Plugins?.PushNotifications;
   if (!push?.requestPermissions || !push?.register || !push?.addListener) {
-    return false;
+    return { ok: false, permission: 'unsupported' };
   }
 
   try {
-    const perm = await push.requestPermissions();
-    if (perm?.receive !== 'granted') return false;
+    let permission = await getNativePushPermissionState();
+    if (permission !== 'granted') {
+      if (options.requestIfPrompt === false) {
+        return { ok: false, permission };
+      }
+      const req = await push.requestPermissions();
+      permission = mapCapacitorPermission(req?.receive);
+      if (permission !== 'granted') {
+        return { ok: false, permission };
+      }
+    }
 
-    await push.addListener('registration', (token) => {
-      if (token?.value) {
-        void onToken(token.value);
+    // Create high-importance Android 8+ notification channel so CRITICAL alerts pop up heads-up
+    if (push.createChannel) {
+      await push
+        .createChannel({
+          id: 'minecolabs_alerts',
+          name: 'MineColabs Operational Alerts',
+          description: 'CRITICAL Work Orders, P2H Safety Interlock, SLA & Expiry Alerts',
+          importance: 5,
+          visibility: 1,
+          vibration: true,
+        })
+        .catch(() => undefined);
+    }
+
+    await clearActivePushListeners();
+
+    const regHandle = await push.addListener('registration', (token) => {
+      const val = typeof token?.value === 'string' ? token.value : '';
+      if (val) {
+        void options.onToken(val);
       }
     });
+    activePushHandles.push(regHandle);
+
+    if (options.onForegroundNotification) {
+      const fgHandle = await push.addListener('pushNotificationReceived', (raw) => {
+        const notif = raw as unknown as CapacitorPushNotificationSchema;
+        options.onForegroundNotification?.({
+          title: notif.title || 'MineColabs Operational Alert',
+          body: notif.body || '',
+          data: notif.data,
+        });
+      });
+      activePushHandles.push(fgHandle);
+    }
+
+    if (options.onNotificationAction) {
+      const actionHandle = await push.addListener('pushNotificationActionPerformed', (raw) => {
+        const notification = raw?.notification as CapacitorPushNotificationSchema | undefined;
+        const data = notification?.data ?? (raw?.data as Record<string, unknown> | undefined);
+        const actionUrl =
+          typeof data?.actionUrl === 'string'
+            ? data.actionUrl
+            : typeof data?.url === 'string'
+              ? data.url
+              : null;
+        options.onNotificationAction?.(actionUrl, data);
+      });
+      activePushHandles.push(actionHandle);
+    }
+
     await push.register();
-    return true;
+    return { ok: true, permission: 'granted' };
   } catch {
-    return false;
+    return { ok: false, permission: 'denied' };
   }
 }
 

@@ -1984,6 +1984,7 @@ export type {
   ExpiryEvaluation,
   NotificationFilterTab,
   NotificationQueueSortable,
+  NotificationSortMode,
   ParsedTabularResult,
   PrestartAnswerResultInput,
   PrestartInterlockEvaluation,

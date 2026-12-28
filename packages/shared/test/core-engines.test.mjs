@@ -695,7 +695,7 @@ test('Batch Import parseFlexibleImportDate parses ISO, DD/MM/YYYY, DD-MM-YYYY an
   assert.equal(parseFlexibleImportDate(''), null);
 });
 
-test('v1.5 PWA PNG icons, manifest shortcuts, Service Worker v6 & Capacitor APK plugins integrity', () => {
+test('v1.5 PWA PNG icons, manifest shortcuts, Service Worker v7 & Capacitor APK plugins integrity', () => {
   const webPublic = resolve(import.meta.dirname, '../../../apps/web/public');
   const expectedIcons = [
     { file: 'icon-192.png', size: 192 },
@@ -727,7 +727,7 @@ test('v1.5 PWA PNG icons, manifest shortcuts, Service Worker v6 & Capacitor APK 
   );
 
   const sw = readFileSync(resolve(webPublic, 'sw.js'), 'utf8');
-  assert.match(sw, /minecolabs-shell-v6/);
+  assert.match(sw, /minecolabs-shell-v7/);
   assert.match(sw, /SKIP_WAITING/);
   assert.match(sw, /\/icon-192\.png/);
 
@@ -736,46 +736,101 @@ test('v1.5 PWA PNG icons, manifest shortcuts, Service Worker v6 & Capacitor APK 
   );
   assert.ok(mobilePkg.dependencies['@capacitor/app'], 'APK must include @capacitor/app');
   assert.ok(mobilePkg.dependencies['@capacitor/haptics'], 'APK must include @capacitor/haptics');
+  assert.ok(
+    mobilePkg.dependencies['@capacitor/push-notifications'],
+    'APK must include @capacitor/push-notifications',
+  );
+
+  const capBridge = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/lib/capacitor-bridge.ts'),
+    'utf8',
+  );
+  assert.match(capBridge, /getNativePushPermissionState/);
+  assert.match(capBridge, /pushNotificationReceived/);
+  assert.match(capBridge, /pushNotificationActionPerformed/);
 });
 
-test('Notification Center sortNotificationsQueue separates All/Unread/Read and queues priority + first-in at bottom', () => {
+test('Notification Center sortNotificationsQueue separates All/Unread/Read and supports Priority, Date & Day sorting', () => {
   const sample = [
-    { id: 'w-old', severity: 'WARNING', isRead: false, createdAt: '2026-12-27T08:00:00.000Z' },
-    { id: 'c-old', severity: 'CRITICAL', isRead: false, createdAt: '2026-12-27T08:10:00.000Z' },
-    { id: 'w-new', severity: 'WARNING', isRead: false, createdAt: '2026-12-27T09:30:00.000Z' },
-    { id: 'c-new', severity: 'CRITICAL', isRead: false, createdAt: '2026-12-27T10:00:00.000Z' },
-    { id: 'i-old', severity: 'INFO', isRead: false, createdAt: '2026-12-27T07:00:00.000Z' },
+    { id: 'w-day1', severity: 'WARNING', isRead: false, createdAt: '2026-12-27T08:00:00.000Z' },
+    { id: 'c-day1', severity: 'CRITICAL', isRead: false, createdAt: '2026-12-27T08:10:00.000Z' },
+    { id: 'w-day2', severity: 'WARNING', isRead: false, createdAt: '2026-12-28T09:30:00.000Z' },
+    { id: 'c-day2', severity: 'CRITICAL', isRead: false, createdAt: '2026-12-28T10:00:00.000Z' },
+    { id: 'i-first', severity: 'INFO', isRead: false, createdAt: '2026-12-26T07:00:00.000Z' },
     {
-      id: 'r-1',
+      id: 'r-old-crit',
       severity: 'CRITICAL',
       isRead: true,
-      createdAt: '2026-12-27T06:00:00.000Z',
+      createdAt: '2026-12-26T06:00:00.000Z',
       readAt: '2026-12-27T09:00:00.000Z',
     },
     {
-      id: 'r-2',
+      id: 'r-new-info',
       severity: 'INFO',
       isRead: true,
-      createdAt: '2026-12-27T06:30:00.000Z',
-      readAt: '2026-12-27T11:00:00.000Z',
+      createdAt: '2026-12-26T06:30:00.000Z',
+      readAt: '2026-12-28T11:00:00.000Z',
     },
   ];
 
-  // Unread tab: CRITICAL (newest -> oldest), then WARNING (newest -> oldest), then INFO (first-in at bottom)
+  // Unread tab — Priority mode (default): CRITICAL -> WARNING -> INFO, newest first, first-in at bottom
   assert.deepEqual(
-    sortNotificationsQueue(sample, 'unread').map((x) => x.id),
-    ['c-new', 'c-old', 'w-new', 'w-old', 'i-old'],
+    sortNotificationsQueue(sample, 'unread', 'priority').map((x) => x.id),
+    ['c-day2', 'c-day1', 'w-day2', 'w-day1', 'i-first'],
   );
 
-  // Read tab: most recently read at top, earliest at bottom
+  // Unread tab — Date mode: strictly newest first, first-in (i-first) at bottom
+  assert.deepEqual(
+    sortNotificationsQueue(sample, 'unread', 'date').map((x) => x.id),
+    ['c-day2', 'w-day2', 'c-day1', 'w-day1', 'i-first'],
+  );
+
+  // Unread tab — Day mode: newest day bucket first (2026-12-28 -> 2026-12-27 -> 2026-12-26), priority inside day
+  assert.deepEqual(
+    sortNotificationsQueue(sample, 'unread', 'day').map((x) => x.id),
+    ['c-day2', 'w-day2', 'c-day1', 'w-day1', 'i-first'],
+  );
+
+  // Read tab — Date mode (default): most recently read enters at the very top
   assert.deepEqual(
     sortNotificationsQueue(sample, 'read').map((x) => x.id),
-    ['r-2', 'r-1'],
+    ['r-new-info', 'r-old-crit'],
   );
 
-  // All tab: Unread outstanding queued first by priority + time (first-in at bottom), followed by Read
+  // Read tab — Priority mode: CRITICAL read above INFO read
   assert.deepEqual(
-    sortNotificationsQueue(sample, 'all').map((x) => x.id),
-    ['c-new', 'c-old', 'w-new', 'w-old', 'i-old', 'r-1', 'r-2'],
+    sortNotificationsQueue(sample, 'read', 'priority').map((x) => x.id),
+    ['r-old-crit', 'r-new-info'],
   );
+
+  // Read tab — Day mode: most recent read day first (2026-12-28 -> 2026-12-27)
+  assert.deepEqual(
+    sortNotificationsQueue(sample, 'read', 'day').map((x) => x.id),
+    ['r-new-info', 'r-old-crit'],
+  );
+
+  // All tab — Unread always above Read; once marked read, drops to bottom of All and rises to top of Read
+  assert.deepEqual(
+    sortNotificationsQueue(sample, 'all', 'date').map((x) => x.id),
+    ['c-day2', 'w-day2', 'c-day1', 'w-day1', 'i-first', 'r-new-info', 'r-old-crit'],
+  );
+  assert.deepEqual(
+    sortNotificationsQueue(sample, 'all', 'priority').map((x) => x.id),
+    ['c-day2', 'c-day1', 'w-day2', 'w-day1', 'i-first', 'r-old-crit', 'r-new-info'],
+  );
+
+  // Simulate marking the earliest unread alert (`i-first`) as read right now:
+  const afterReading = sample.map((item) =>
+    item.id === 'i-first'
+      ? { ...item, isRead: true, readAt: '2026-12-28T12:00:00.000Z' }
+      : item,
+  );
+  // In Unread tab: removed immediately
+  assert.ok(!sortNotificationsQueue(afterReading, 'unread', 'priority').some((x) => x.id === 'i-first'));
+  // In Read tab (default date): jumps to index 0 (very top)
+  assert.equal(sortNotificationsQueue(afterReading, 'read')[0].id, 'i-first');
+  // In All tab (date mode): drops into Read group right below all Unread items
+  const allAfter = sortNotificationsQueue(afterReading, 'all', 'date');
+  const firstReadIdx = allAfter.findIndex((x) => x.isRead);
+  assert.equal(allAfter[firstReadIdx].id, 'i-first');
 });

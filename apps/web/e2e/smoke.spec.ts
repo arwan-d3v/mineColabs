@@ -13,7 +13,7 @@ test.describe('MineColabs Production Smoke Suite', () => {
     await expect(page.locator('input[type="password"]')).toBeVisible();
   });
 
-  test('serves valid PWA manifest and Service Worker v6', async ({ request }) => {
+  test('serves valid PWA manifest and Service Worker v7', async ({ request }) => {
     const manifestRes = await request.get('/manifest.webmanifest');
     expect(manifestRes.status()).toBe(200);
     const manifest = await manifestRes.json();
@@ -27,7 +27,7 @@ test.describe('MineColabs Production Smoke Suite', () => {
     const swRes = await request.get('/sw.js');
     expect(swRes.status()).toBe(200);
     const swText = await swRes.text();
-    expect(swText).toContain('minecolabs-shell-v6');
+    expect(swText).toContain('minecolabs-shell-v7');
     expect(swText).toContain("addEventListener('push'");
     expect(swText).toContain('SKIP_WAITING');
   });

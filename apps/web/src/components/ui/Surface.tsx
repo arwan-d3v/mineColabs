@@ -53,6 +53,8 @@ interface GlassModalProps {
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
+  dialogClassName?: string;
+  bodyClassName?: string;
   children: React.ReactNode;
 }
 
@@ -62,6 +64,8 @@ export function GlassModal({
   title,
   subtitle,
   maxWidthClass = 'max-w-lg',
+  dialogClassName = '',
+  bodyClassName = '',
   children,
 }: GlassModalProps) {
   const { isMobileLayout } = useDevice();
@@ -108,7 +112,7 @@ export function GlassModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="glass-sheet mc-sheet-up safe-pb flex max-h-[90dvh] w-full max-w-xl flex-col rounded-t-[20px]">
+      <div className={`glass-sheet mc-sheet-up safe-pb flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-[20px] ${dialogClassName}`}>
         <div className="flex justify-center pb-1 pt-2.5">
           <span className="h-1 w-10 rounded-full bg-mc-border-strong" aria-hidden="true" />
         </div>
@@ -130,7 +134,7 @@ export function GlassModal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-4 py-4">{children}</div>
+        <div className={bodyClassName || 'flex-1 overflow-y-auto px-4 py-4'}>{children}</div>
       </div>
     </div>
   ) : (
@@ -144,7 +148,7 @@ export function GlassModal({
       }}
     >
       <div
-        className={`frosted-dialog mc-modal-pop my-6 max-h-[90vh] w-full ${maxWidthClass} flex flex-col rounded-overlay`}
+        className={`frosted-dialog mc-modal-pop my-4 max-h-[92vh] w-full ${maxWidthClass} flex flex-col rounded-overlay ${dialogClassName}`}
       >
         <div className="flex items-start justify-between gap-4 border-b border-mc-border px-6 py-4">
           <div className="min-w-0">
@@ -162,7 +166,7 @@ export function GlassModal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className={bodyClassName || 'overflow-y-auto px-6 py-5'}>{children}</div>
       </div>
     </div>
   );

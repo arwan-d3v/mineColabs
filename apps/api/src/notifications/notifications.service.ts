@@ -301,14 +301,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getInbox(userId: string, limit = 40): Promise<NotificationInboxDto> {
-    const safeLimit = Math.min(Math.max(limit, 1), 100);
+    const safeLimit = Math.min(Math.max(limit, 1), 200);
     const [unreadCount, rows, activeSubscriptionsCount] = await Promise.all([
       this.prisma.userNotification.count({
         where: { userId, isRead: false },
       }),
       this.prisma.userNotification.findMany({
         where: { userId },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ isRead: 'asc' }, { createdAt: 'desc' }],
         take: safeLimit,
       }),
       this.prisma.pushSubscription.count({
