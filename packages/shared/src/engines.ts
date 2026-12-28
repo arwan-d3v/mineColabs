@@ -1451,3 +1451,29 @@ export function resolvePostLoginRoute(
   if (canAccessRoute('/fleet')) return '/fleet';
   return '/public';
 }
+
+export type NotificationSoundMode = 'ALL' | 'CRITICAL_WARNING' | 'MUTE';
+
+export const ALLOWED_NOTIFICATION_SOUND_MODES: readonly NotificationSoundMode[] = [
+  'ALL',
+  'CRITICAL_WARNING',
+  'MUTE',
+] as const;
+
+/**
+ * Pure policy deciding whether an incoming operational notification should play
+ * an audible alert tone given the user's configured sound mode.
+ */
+export function shouldPlayNotificationSound(
+  mode: NotificationSoundMode | string | null | undefined,
+  severity: string | null | undefined,
+): boolean {
+  const normalizedMode = String(mode ?? 'ALL').toUpperCase();
+  if (normalizedMode === 'MUTE' || normalizedMode === 'OFF') return false;
+  if (normalizedMode === 'ALL') return true;
+  if (normalizedMode === 'CRITICAL_WARNING') {
+    const sev = String(severity ?? '').toUpperCase();
+    return sev === 'CRITICAL' || sev === 'WARNING';
+  }
+  return false;
+}

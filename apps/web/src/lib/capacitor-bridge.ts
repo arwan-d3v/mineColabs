@@ -17,6 +17,7 @@ interface CapacitorPushPluginLike {
     description?: string;
     importance?: number;
     visibility?: number;
+    sound?: string;
     vibration?: boolean;
   }) => Promise<void>;
   addListener?: (
@@ -316,18 +317,33 @@ export async function registerNativeFcmPush(
       }
     }
 
-    // Create high-importance Android 8+ notification channel so CRITICAL alerts pop up heads-up
+    // Create high-importance Android 8+ notification channels with audible sound & vibration
+    // so CRITICAL / WARNING alerts ring reliably in foreground, background, and lock-screen
     if (push.createChannel) {
-      await push
-        .createChannel({
-          id: 'minecolabs_alerts',
-          name: 'MineColabs Operational Alerts',
-          description: 'CRITICAL Work Orders, P2H Safety Interlock, SLA & Expiry Alerts',
-          importance: 5,
-          visibility: 1,
-          vibration: true,
-        })
-        .catch(() => undefined);
+      await Promise.all([
+        push
+          .createChannel({
+            id: 'minecolabs_alerts',
+            name: 'MineColabs Operational Alerts',
+            description: 'Work Orders, P2H Safety Interlock, SLA & Expiry Alerts',
+            importance: 5,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+          })
+          .catch(() => undefined),
+        push
+          .createChannel({
+            id: 'minecolabs_critical',
+            name: 'MineColabs Critical Alarms',
+            description: 'High-priority audible alarms for CRITICAL Work Orders & Grounded Units',
+            importance: 5,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+          })
+          .catch(() => undefined),
+      ]);
     }
 
     await clearActivePushListeners();

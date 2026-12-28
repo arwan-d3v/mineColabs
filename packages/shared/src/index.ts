@@ -2097,6 +2097,7 @@ export interface SyncBootstrapDto {
 export {
   ALL_DASHBOARD_WIDGET_IDS,
   ALLOWED_DASHBOARD_LANDING_ROUTES,
+  ALLOWED_NOTIFICATION_SOUND_MODES,
   calculatePayrollTotals,
   canRoleDeleteMedia,
   computeDailyOvertimeBreakdown,
@@ -2124,6 +2125,7 @@ export {
   resolveEffectivePermissions,
   resolvePostLoginRoute,
   sanitizeMediaFilename,
+  shouldPlayNotificationSound,
   sortNotificationsQueue,
 } from './engines';
 export type {
@@ -2136,6 +2138,7 @@ export type {
   NotificationFilterTab,
   NotificationQueueSortable,
   NotificationSortMode,
+  NotificationSoundMode,
   ParsedTabularResult,
   PermissionOverrideInput,
   PrestartAnswerResultInput,

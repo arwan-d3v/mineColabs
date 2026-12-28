@@ -58,6 +58,7 @@ export default function WorkforcePage() {
   const router = useRouter();
 
   const canRead = hasPermission(PERMISSIONS.WORKFORCE_READ);
+  const canReadEmployees = hasPermission(PERMISSIONS.EMPLOYEE_READ);
   const canWrite = hasPermission(PERMISSIONS.WORKFORCE_WRITE);
   const canApproveLeave = hasPermission(PERMISSIONS.WORKFORCE_APPROVE);
   const canPayrollAdmin = hasPermission(PERMISSIONS.PAYROLL_ADMIN);
@@ -160,7 +161,9 @@ export default function WorkforcePage() {
     setError(null);
     try {
       const [emps, sh, pats, perList, lvs, att, ocs, cos, trm, tks] = await Promise.all([
-        apiFetch<EmployeeDto[]>('/employees').catch(() => [] as EmployeeDto[]),
+        canReadEmployees
+          ? apiFetch<EmployeeDto[]>('/employees').catch(() => [] as EmployeeDto[])
+          : Promise.resolve([] as EmployeeDto[]),
         apiFetch<ShiftTemplateDto[]>('/workforce/shifts'),
         apiFetch<WorkCyclePatternDto[]>('/workforce/patterns'),
         apiFetch<RosterPeriodDto[]>('/workforce/periods').catch(() => [] as RosterPeriodDto[]),
@@ -219,7 +222,7 @@ export default function WorkforcePage() {
     } finally {
       setLoading(false);
     }
-  }, [buildRosterQuery, selectedPeriodId, readCache, writeCache]);
+  }, [buildRosterQuery, canReadEmployees, selectedPeriodId, readCache, writeCache]);
 
   useEffect(() => {
     if (user && canRead) loadAll();
@@ -688,7 +691,7 @@ export default function WorkforcePage() {
           label: 'Export Roster',
           icon: Printer,
           variant: 'secondary',
-          href: '/workforce/roster/print',
+          href: '/workforce/print',
         },
         {
           id: 'wf-import-cert',

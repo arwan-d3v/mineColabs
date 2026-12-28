@@ -112,11 +112,19 @@ export function GlassModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`glass-sheet mc-sheet-up safe-pb flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-[20px] ${dialogClassName}`}>
-        <div className="flex justify-center pb-1 pt-2.5">
+      <div
+        className={`glass-sheet mc-sheet-up safe-pb flex w-full max-w-xl flex-col rounded-t-[20px] ${
+          dialogClassName.includes('max-h-') ? '' : 'max-h-[92dvh]'
+        } ${dialogClassName}`}
+      >
+        <div className="flex justify-center pb-1 pt-2">
           <span className="h-1 w-10 rounded-full bg-mc-border-strong" aria-hidden="true" />
         </div>
-        <div className="flex items-start justify-between gap-3 border-b border-mc-border px-4 pb-3 pt-1">
+        <div
+          className={`flex items-start justify-between gap-3 border-b border-mc-border px-4 ${
+            subtitle ? 'pb-3 pt-1' : 'pb-2 pt-0.5'
+          }`}
+        >
           <div className="min-w-0">
             <h2 className="text-base font-bold text-mc-text">{title}</h2>
             {subtitle && (

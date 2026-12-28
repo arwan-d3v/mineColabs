@@ -29,6 +29,7 @@ import {
   getDefaultDashboardConfigForRole,
   filterDashboardWidgetsForPermissions,
   resolvePostLoginRoute,
+  shouldPlayNotificationSound,
 } from '../src/engines.ts';
 import {
   buildS3PresignedGetUrl,
@@ -1013,4 +1014,41 @@ test('v2.0-C Main Dashboard widget RBAC filtering, post-login landing route reso
     'utf8',
   );
   assert.match(ticketsPage, /Work Order &amp; Job Queue Control/);
+});
+
+test('v2.0-D Sound Notifier policy, Web Audio synthesizer, Capacitor critical sound channel & compact mobile sheet', () => {
+  assert.equal(shouldPlayNotificationSound('ALL', 'CRITICAL'), true);
+  assert.equal(shouldPlayNotificationSound('ALL', 'WARNING'), true);
+  assert.equal(shouldPlayNotificationSound('ALL', 'INFO'), true);
+
+  assert.equal(shouldPlayNotificationSound('CRITICAL_WARNING', 'CRITICAL'), true);
+  assert.equal(shouldPlayNotificationSound('CRITICAL_WARNING', 'WARNING'), true);
+  assert.equal(shouldPlayNotificationSound('CRITICAL_WARNING', 'INFO'), false);
+
+  assert.equal(shouldPlayNotificationSound('MUTE', 'CRITICAL'), false);
+  assert.equal(shouldPlayNotificationSound('MUTE', 'WARNING'), false);
+  assert.equal(shouldPlayNotificationSound('MUTE', 'INFO'), false);
+
+  const soundLib = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/lib/sound-notifier.ts'),
+    'utf8',
+  );
+  assert.match(soundLib, /mc_notif_sound_mode/);
+  assert.match(soundLib, /unlockNotificationAudio/);
+  assert.match(soundLib, /playOperationalAlertTone/);
+
+  const capBridge = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/lib/capacitor-bridge.ts'),
+    'utf8',
+  );
+  assert.match(capBridge, /minecolabs_critical/);
+  assert.match(capBridge, /sound:\s*'default'/);
+
+  const notifBell = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/components/notifications/NotificationBell.tsx'),
+    'utf8',
+  );
+  assert.match(notifBell, /h-\[95dvh\] max-h-\[95dvh\]/);
+  assert.match(notifBell, /handleCycleMobileSoundMode/);
+  assert.match(notifBell, /playOperationalAlertTone/);
 });
