@@ -351,7 +351,7 @@ export default function NetworkMapClient({
 
   return (
     <div
-      className={`relative h-full w-full overflow-hidden rounded-panel border border-cyan-500/25 bg-[#09121c] shadow-lg ${
+      className={`relative isolate z-0 h-full w-full overflow-hidden rounded-panel border border-cyan-500/25 bg-[#09121c] shadow-lg ${
         layer === 'topology' ? 'mc-topo-dark-map' : ''
       }`}
     >
