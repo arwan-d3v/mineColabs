@@ -144,7 +144,9 @@ function inferDeviceTypeFromLibreNms(dev) {
 
 async function collectFromLibreNms(syncType) {
   if (!CONFIG.librenmsToken) {
-    throw new Error('LIBRENMS_API_TOKEN is required when running in --mode=librenms');
+    throw new Error(
+      'LIBRENMS_API_TOKEN belum diisi di .env — buka http://localhost:8000 -> Settings -> API -> Create Token, masukkan ke .env, lalu restart container bridge.',
+    );
   }
 
   const devJson = await librenmsFetch('/api/v0/devices');
@@ -154,9 +156,10 @@ async function collectFromLibreNms(syncType) {
   const clientsByDeviceId = new Map();
 
   if (syncType === 'full') {
-    const [linksRes, fdbRes] = await Promise.allSettled([
+    const [linksRes, fdbRes, arpRes] = await Promise.allSettled([
       librenmsFetch('/api/v0/resources/links'),
       librenmsFetch('/api/v0/resources/fdb'),
+      librenmsFetch('/api/v0/resources/ip/arp/all'),
     ]);
 
     if (linksRes.status === 'fulfilled' && Array.isArray(linksRes.value?.links)) {
@@ -173,19 +176,33 @@ async function collectFromLibreNms(syncType) {
       links = [];
     }
 
+    const pushClient = (devId, entry) => {
+      if (!devId) return;
+      const arr = clientsByDeviceId.get(devId) ?? [];
+      if (arr.length >= 100) return;
+      const key = `${entry.mac || ''}|${entry.ip || ''}`;
+      if (arr.some((x) => `${x.mac || ''}|${x.ip || ''}` === key)) return;
+      arr.push(entry);
+      clientsByDeviceId.set(devId, arr);
+    };
+
     if (fdbRes.status === 'fulfilled' && Array.isArray(fdbRes.value?.ports_fdb)) {
       for (const row of fdbRes.value.ports_fdb) {
-        const devId = Number(row.device_id);
-        if (!devId) continue;
-        const arr = clientsByDeviceId.get(devId) ?? [];
-        if (arr.length < 100) {
-          arr.push({
-            mac: row.mac_address || undefined,
-            ip: row.ipv4_address || undefined,
-            name: row.hostname || row.mac_address || 'LAN Client',
-          });
-          clientsByDeviceId.set(devId, arr);
-        }
+        pushClient(Number(row.device_id), {
+          mac: row.mac_address || undefined,
+          ip: row.ipv4_address || undefined,
+          name: row.hostname || row.mac_address || 'LAN Client',
+        });
+      }
+    }
+
+    if (arpRes.status === 'fulfilled' && Array.isArray(arpRes.value?.arp)) {
+      for (const row of arpRes.value.arp) {
+        pushClient(Number(row.device_id), {
+          mac: row.mac_address || undefined,
+          ip: row.ipv4_address || undefined,
+          name: row.ipv4_address || row.mac_address || 'ARP Client',
+        });
       }
     }
   }
@@ -229,9 +246,22 @@ async function collectFromLibreNms(syncType) {
 // ---------------------------------------------------------------------------
 // MODE 2: Laptop / Mini-PC Local LAN Probe (Works on Home Wi-Fi/LAN immediately!)
 // ---------------------------------------------------------------------------
+function isDockerOrVirtualIp(ip) {
+  if (!ip) return true;
+  if (ip.startsWith('127.')) return true;
+  // Filter default Docker bridge subnets 172.16.0.0/12
+  const m = /^172\.(\d+)\./.exec(ip);
+  if (m) {
+    const second = Number(m[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
 async function pingTarget(host) {
   const isWin = process.platform === 'win32';
-  const pingArgs = isWin ? ['-n', '3', '-w', '1200', host] : ['-c', '3', '-W', '1', '-i', '0.2', host];
+  // Compatible with both Linux iputils-ping and Alpine BusyBox ping (no `-i` fractional flag)
+  const pingArgs = isWin ? ['-n', '2', '-w', '1200', host] : ['-c', '2', '-W', '1', host];
   try {
     const { stdout } = await execFileAsync('ping', pingArgs, { timeout: 5000 });
     const rtts = [];
@@ -278,22 +308,27 @@ async function detectLanNeighbors() {
   try {
     const { stdout } = await execFileAsync('ip', ['neigh', 'show'], { timeout: 2500 });
     for (const line of stdout.split('\n')) {
-      const m = /^([\d.]+)\s+dev\s+\S+\s+lladdr\s+([0-9a-f:]+)\s+(\S+)/i.exec(line.trim());
+      const m = /^([\d.]+)\s+dev\s+(\S+)\s+lladdr\s+([0-9a-f:]+)\s+(\S+)/i.exec(line.trim());
       if (m) {
-        const [, ip, mac, state] = m;
-        if (state !== 'FAILED') {
+        const [, ip, devName, mac, state] = m;
+        if (
+          state !== 'FAILED' &&
+          !isDockerOrVirtualIp(ip) &&
+          !/^(docker|br-|veth|virbr)/i.test(devName)
+        ) {
           clients.push({ ip, mac: mac.toUpperCase(), name: `LAN-${ip.split('.').slice(-1)[0]} (${state})` });
         }
       }
     }
   } catch {
-    // fallback: local network interfaces
+    // fallback: local physical network interfaces
   }
   if (clients.length === 0) {
     const ifaces = os.networkInterfaces();
     for (const [name, list] of Object.entries(ifaces)) {
+      if (/^(docker|br-|veth|virbr|lo)/i.test(name)) continue;
       for (const info of list ?? []) {
-        if (info.family === 'IPv4' && !info.internal) {
+        if (info.family === 'IPv4' && !info.internal && !isDockerOrVirtualIp(info.address)) {
           clients.push({ ip: info.address, mac: info.mac.toUpperCase(), name: `${os.hostname()} (${name})` });
         }
       }
@@ -306,10 +341,13 @@ async function collectFromLocalProbe(syncType) {
   const gatewayIp = await detectDefaultGateway();
   const lanClients = await detectLanNeighbors();
 
-  // Detect local laptop IP
+  // Detect local physical laptop IP (skip Docker virtual bridges)
   let laptopIp = '127.0.0.1';
-  for (const list of Object.values(os.networkInterfaces())) {
-    const found = (list ?? []).find((x) => x.family === 'IPv4' && !x.internal);
+  for (const [ifaceName, list] of Object.entries(os.networkInterfaces())) {
+    if (/^(docker|br-|veth|virbr|lo)/i.test(ifaceName)) continue;
+    const found = (list ?? []).find(
+      (x) => x.family === 'IPv4' && !x.internal && !isDockerOrVirtualIp(x.address),
+    );
     if (found) {
       laptopIp = found.address;
       break;

@@ -30,8 +30,8 @@ const TILE_LAYERS: Record<
   { url: string; attribution: string; maxZoom: number; label: string }
 > = {
   topology: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; OpenStreetMap contributors',
     maxZoom: 19,
     label: 'Topology',
   },
@@ -350,7 +350,11 @@ export default function NetworkMapClient({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-panel border border-cyan-500/25 bg-[#09121c] shadow-lg">
+    <div
+      className={`relative h-full w-full overflow-hidden rounded-panel border border-cyan-500/25 bg-[#09121c] shadow-lg ${
+        layer === 'topology' ? 'mc-topo-dark-map' : ''
+      }`}
+    >
       {/* Live Leaflet Canvas */}
       <div ref={containerRef} className="h-full w-full" />
 

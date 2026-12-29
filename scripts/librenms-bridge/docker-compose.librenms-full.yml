@@ -1,0 +1,126 @@
+# ==============================================================================
+# MineColabs Full On-Premise Site Collector Stack (Linux Mint / Site Mini-Server)
+# Includes: MariaDB + Redis + LibreNMS + LibreNMS Dispatcher + MineColabs Bridge
+#
+# Outbound Push Only (HTTPS 443 -> https://api.official-arwan.info/api/monitoring/ingest)
+# LibreNMS Web UI is bound strictly to local host http://127.0.0.1:8000 (not public).
+#
+# Quick Start on Linux Mint:
+#   1. cp .env.example .env && nano .env
+#      (set COLLECTOR_MODE=librenms, MINECOLABS_API_URL, MONITORING_AGENT_TOKEN)
+#   2. docker compose -f docker-compose.librenms-full.yml up -d
+#   3. Open http://localhost:8000 in Linux Mint browser -> finish LibreNMS setup
+#   4. Add router / switch / laptop snmpd devices in LibreNMS
+#   5. LibreNMS -> Settings -> API -> API Settings -> Create API Token
+#   6. Put LIBRENMS_API_TOKEN=<token> in `.env` & restart bridge:
+#      docker compose -f docker-compose.librenms-full.yml restart bridge
+# ==============================================================================
+
+services:
+  mariadb:
+    image: mariadb:10.11
+    container_name: librenms-db
+    restart: unless-stopped
+    command:
+      - "mysqld"
+      - "--innodb-file-per-table=1"
+      - "--lower-case-table-names=0"
+      - "--character-set-server=utf8mb4"
+      - "--collation-server=utf8mb4_unicode_ci"
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      MYSQL_ALLOW_EMPTY_PASSWORD: "no"
+      MYSQL_DATABASE: ${LIBRENMS_DB_NAME:-librenms}
+      MYSQL_USER: ${LIBRENMS_DB_USER:-librenms}
+      MYSQL_PASSWORD: ${LIBRENMS_DB_PASSWORD:-LibreNmsLocalPass2026}
+      MYSQL_ROOT_PASSWORD: ${LIBRENMS_DB_ROOT_PASSWORD:-LibreNmsRootPass2026}
+    volumes:
+      - librenms_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: librenms-redis
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+
+  librenms:
+    image: librenms/librenms:latest
+    container_name: librenms
+    hostname: librenms
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      PUID: 1000
+      PGID: 1000
+      DB_HOST: mariadb
+      DB_NAME: ${LIBRENMS_DB_NAME:-librenms}
+      DB_USER: ${LIBRENMS_DB_USER:-librenms}
+      DB_PASSWORD: ${LIBRENMS_DB_PASSWORD:-LibreNmsLocalPass2026}
+      DB_TIMEOUT: 60
+      CACHE_DRIVER: redis
+      SESSION_DRIVER: redis
+      REDIS_HOST: redis
+      LIBRENMS_WEATHERMAP: "false"
+    volumes:
+      - librenms_data:/data
+
+  librenms-dispatcher:
+    image: librenms/librenms:latest
+    container_name: librenms-dispatcher
+    hostname: librenms-dispatcher
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    depends_on:
+      - librenms
+      - redis
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      PUID: 1000
+      PGID: 1000
+      DB_HOST: mariadb
+      DB_NAME: ${LIBRENMS_DB_NAME:-librenms}
+      DB_USER: ${LIBRENMS_DB_USER:-librenms}
+      DB_PASSWORD: ${LIBRENMS_DB_PASSWORD:-LibreNmsLocalPass2026}
+      CACHE_DRIVER: redis
+      SESSION_DRIVER: redis
+      REDIS_HOST: redis
+      SIDECAR_DISPATCHER: 1
+      DISPATCHER_NODE_ID: site-dispatcher-1
+    volumes:
+      - librenms_data:/data
+
+  bridge:
+    image: node:20-alpine
+    container_name: minecolabs-site-bridge
+    restart: unless-stopped
+    depends_on:
+      - librenms
+    working_dir: /bridge
+    environment:
+      COLLECTOR_MODE: ${COLLECTOR_MODE:-librenms}
+      LIBRENMS_URL: http://librenms:8000
+    volumes:
+      - ./:/bridge:ro
+    command: ["node", "bridge.mjs"]
+
+volumes:
+  librenms_db:
+  librenms_data:

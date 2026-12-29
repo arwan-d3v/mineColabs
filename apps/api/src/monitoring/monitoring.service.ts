@@ -288,7 +288,12 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       });
 
       const hostname = node.hostname?.trim() || prev?.hostname || `dev-${node.librenmsDeviceId}`;
-      const displayName = prev?.displayName || node.displayName?.trim() || hostname;
+      const incomingDisplayName = node.displayName?.trim() || hostname;
+      // Refresh displayName automatically if the device hostname changed; otherwise preserve manual labels
+      const displayName =
+        prev && prev.hostname === hostname
+          ? prev.displayName
+          : incomingDisplayName;
       const ipAddress = node.ipAddress?.trim() || prev?.ipAddress || '0.0.0.0';
       const deviceType = prev?.deviceType || node.deviceType || 'ROUTER';
       const siteArea = prev?.siteArea || node.siteArea?.trim() || site.name;
@@ -316,10 +321,15 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
           : undefined;
 
       const saved = await this.prisma.networkAsset.upsert({
-        where: { librenmsDeviceId: node.librenmsDeviceId },
+        where: {
+          siteId_librenmsDeviceId: {
+            siteId: site.id,
+            librenmsDeviceId: node.librenmsDeviceId,
+          },
+        },
         update: {
-          siteId: site.id,
           hostname,
+          displayName,
           ipAddress,
           status: effectiveStatus,
           pingMs: node.pingMs !== undefined ? node.pingMs : prev?.pingMs ?? null,
