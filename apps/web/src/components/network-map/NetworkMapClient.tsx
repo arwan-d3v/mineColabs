@@ -7,6 +7,7 @@ import 'leaflet/dist/leaflet.css';
 import {
   Activity,
   AlertOctagon,
+  Cable,
   ChevronDown,
   ChevronUp,
   Crosshair,
@@ -14,13 +15,22 @@ import {
   MapPin,
   Mountain,
   Network,
+  Pencil,
   Radio,
   Satellite,
+  Save,
+  Trash2,
   Users,
+  Wifi,
   Wrench,
   X,
 } from 'lucide-react';
-import { NetworkAssetDto, NetworkLinkDto } from '@minecolabs/shared';
+import {
+  NetworkAssetDto,
+  NetworkDeviceType,
+  NetworkLinkDto,
+  NetworkLinkType,
+} from '@minecolabs/shared';
 import { Button } from '@/components/ui/Button';
 
 export type NetworkMapLayer = 'topology' | 'satellite' | 'terrain';
@@ -66,10 +76,46 @@ function getDeviceGlyph(deviceType: string): string {
       return 'SW';
     case 'AP':
       return 'AP';
+    case 'MESH':
+      return 'MS';
     case 'ROUTER':
     default:
       return 'RT';
   }
+}
+
+function getNormalizedLinkType(linkType?: string | null): NetworkLinkType {
+  const upper = String(linkType || 'LAN').toUpperCase();
+  if (upper === 'MESH') return 'MESH';
+  if (upper === 'WLAN') return 'WLAN';
+  return 'LAN';
+}
+
+function getLinkVisualStyle(link: NetworkLinkDto): {
+  color: string;
+  dashArray?: string;
+  weight: number;
+  opacity: number;
+  linkType: NetworkLinkType;
+} {
+  const linkType = getNormalizedLinkType(link.linkType);
+  const status = String(link.status || 'UP').toUpperCase();
+  const baseDash =
+    linkType === 'MESH' ? '6 5 2 5' : linkType === 'WLAN' ? '10 6' : undefined;
+
+  if (status === 'DOWN') {
+    return { color: '#ef4444', dashArray: '8 8', weight: 3.5, opacity: 0.95, linkType };
+  }
+  if (status === 'WARNING') {
+    return { color: '#f59e0b', dashArray: baseDash, weight: 3.2, opacity: 0.9, linkType };
+  }
+  if (linkType === 'MESH') {
+    return { color: '#a855f7', dashArray: baseDash, weight: 3.2, opacity: 0.88, linkType };
+  }
+  if (linkType === 'WLAN') {
+    return { color: '#38bdf8', dashArray: baseDash, weight: 3, opacity: 0.86, linkType };
+  }
+  return { color: '#22d3ee', dashArray: undefined, weight: 3, opacity: 0.84, linkType };
 }
 
 function buildTicketHref(node: NetworkAssetDto): string {
@@ -108,11 +154,18 @@ export interface NetworkMapProps {
   links: NetworkLinkDto[];
   layer: NetworkMapLayer;
   onLayerChange: (next: NetworkMapLayer) => void;
+  visibleLinkTypes?: Record<NetworkLinkType, boolean>;
+  onToggleLinkType?: (type: NetworkLinkType) => void;
   selectedAssetId: string | null;
   onSelectAsset: (assetId: string | null) => void;
   pinningAssetId: string | null;
   onStartPinAsset?: (assetId: string | null) => void;
   onPinCoordinates?: (assetId: string, lat: number, lng: number) => Promise<void>;
+  onUpdateAsset?: (
+    assetId: string,
+    patch: { displayName: string; deviceType: NetworkDeviceType; siteArea: string },
+  ) => Promise<void>;
+  onDeleteAsset?: (assetId: string) => Promise<void>;
   canManage: boolean;
   canCreateTicket: boolean;
   isMobileLayout: boolean;
@@ -124,11 +177,15 @@ export default function NetworkMapClient({
   links,
   layer,
   onLayerChange,
+  visibleLinkTypes,
+  onToggleLinkType,
   selectedAssetId,
   onSelectAsset,
   pinningAssetId,
   onStartPinAsset,
   onPinCoordinates,
+  onUpdateAsset,
+  onDeleteAsset,
   canManage,
   canCreateTicket,
   isMobileLayout,
@@ -141,6 +198,12 @@ export default function NetworkMapClient({
   const didInitialFitRef = useRef(false);
 
   const [clientsExpanded, setClientsExpanded] = useState(false);
+  const [clientTab, setClientTab] = useState<'ALL' | 'LAN' | 'WLAN'>('ALL');
+  const [editingNode, setEditingNode] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editType, setEditType] = useState<NetworkDeviceType>('ROUTER');
+  const [editArea, setEditArea] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const placedNodes = useMemo(
     () => nodes.filter((n) => n.latitude != null && n.longitude != null),
@@ -159,7 +222,16 @@ export default function NetworkMapClient({
 
   useEffect(() => {
     setClientsExpanded(false);
+    setClientTab('ALL');
+    setEditingNode(false);
   }, [selectedAssetId]);
+
+  useEffect(() => {
+    if (!selectedNode) return;
+    setEditName(selectedNode.displayName);
+    setEditType((selectedNode.deviceType as NetworkDeviceType) || 'ROUTER');
+    setEditArea(selectedNode.siteArea || '');
+  }, [selectedNode]);
 
   // 1) Initialize Leaflet map once
   useEffect(() => {
@@ -239,8 +311,13 @@ export default function NetworkMapClient({
 
     const byId = new Map(placedNodes.map((n) => [n.id, n]));
 
-    // Draw topology links underneath markers
+    // Draw topology links underneath markers (LAN solid Cyan, WLAN dashed Sky, MESH dot-dash Violet)
     for (const link of links) {
+      const style = getLinkVisualStyle(link);
+      if (visibleLinkTypes && visibleLinkTypes[style.linkType] === false) {
+        continue;
+      }
+
       const from = byId.get(link.fromAssetId);
       const to = byId.get(link.toAssetId);
       if (
@@ -254,30 +331,32 @@ export default function NetworkMapClient({
         continue;
       }
 
-      const color = getStatusColor(link.status);
-      const isDown = String(link.status).toUpperCase() === 'DOWN';
-
       const poly = L.polyline(
         [
           [from.latitude, from.longitude],
           [to.latitude, to.longitude],
         ],
         {
-          color,
-          weight: isDown ? 3.5 : 3,
-          opacity: isDown ? 0.95 : 0.82,
-          dashArray: isDown ? '8 8' : undefined,
+          color: style.color,
+          weight: style.weight,
+          opacity: style.opacity,
+          dashArray: style.dashArray,
         },
       );
 
       const portInfo =
         link.localPort || link.remotePort
           ? `${link.localPort ?? '?'} ↔ ${link.remotePort ?? '?'}`
-          : 'LLDP Link';
+          : link.isManual
+            ? 'Manual Link'
+            : 'LLDP Link';
+      const signalLabel =
+        link.signalDbm != null ? ` · ${link.signalDbm} dBm` : '';
+      const modeTag = link.isManual ? ' · MANUAL' : '';
       poly.bindTooltip(
         `<div style="font-family: ui-monospace, monospace; font-size: 11px;">
           <strong>${from.displayName} ↔ ${to.displayName}</strong><br/>
-          ${portInfo} · <span style="color:${color};font-weight:700;">${link.status}</span>
+          <span style="color:${style.color};font-weight:700;">[${style.linkType}]</span> ${portInfo}${signalLabel}${modeTag} · <span style="color:${getStatusColor(link.status)};font-weight:700;">${link.status}</span>
         </div>`,
         { sticky: true, direction: 'top', opacity: 0.94 },
       );
@@ -326,7 +405,7 @@ export default function NetworkMapClient({
       );
       map.fitBounds(bounds.pad(0.22), { maxZoom: 15 });
     }
-  }, [placedNodes, links, selectedAssetId, pinningAssetId, onSelectAsset]);
+  }, [placedNodes, links, visibleLinkTypes, selectedAssetId, pinningAssetId, onSelectAsset]);
 
   // 5) Smoothly pan when user selects a placed node from the sidebar/list
   useEffect(() => {
@@ -424,21 +503,53 @@ export default function NetworkMapClient({
         </button>
       </div>
 
-      {/* Bottom-Left Status Legend (Desktop) */}
+      {/* Bottom-Left Status & Interactive Link-Type Legend (Desktop) */}
       {!isMobileLayout && !selectedNode && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-[430] flex items-center gap-3 rounded-ctrl border border-cyan-400/20 bg-[#0b1623]/85 px-3 py-1.5 font-mono text-[10.5px] text-slate-200 backdrop-blur-md">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#22d3ee]" />
+        <div className="absolute bottom-3 left-3 z-[430] flex flex-wrap items-center gap-2.5 rounded-ctrl border border-cyan-400/20 bg-[#0b1623]/88 px-3 py-1.5 font-mono text-[10.5px] text-slate-200 shadow-lg backdrop-blur-md">
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#22d3ee]" />
             <span>UP</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#f59e0b]" />
-            <span>WARNING</span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#f59e0b]" />
+            <span>WARN</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#ef4444]" />
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#ef4444]" />
             <span>DOWN</span>
           </span>
+          <span className="h-3 w-px bg-white/15" aria-hidden="true" />
+          {(
+            [
+              { type: 'LAN' as const, color: '#22d3ee', dash: 'solid' },
+              { type: 'WLAN' as const, color: '#38bdf8', dash: 'dashed' },
+              { type: 'MESH' as const, color: '#a855f7', dash: 'dotted' },
+            ]
+          ).map((item) => {
+            const active = visibleLinkTypes ? visibleLinkTypes[item.type] : true;
+            return (
+              <button
+                key={item.type}
+                type="button"
+                onClick={() => onToggleLinkType?.(item.type)}
+                className={`inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 transition ${
+                  active
+                    ? 'bg-white/10 text-white'
+                    : 'text-slate-500 line-through opacity-60 hover:opacity-90'
+                }`}
+                title={t(`Toggle jalur ${item.type}`, `Toggle ${item.type} links`)}
+              >
+                <span
+                  className="inline-block w-3.5 border-t-2"
+                  style={{
+                    borderColor: item.color,
+                    borderTopStyle: item.dash as 'solid' | 'dashed' | 'dotted',
+                  }}
+                />
+                <span>{item.type}</span>
+              </button>
+            );
+          })}
           <span className="inline-flex items-center gap-1 text-slate-400">
             <Layers className="h-3 w-3" />
             <span>{TILE_LAYERS[layer].label}</span>
@@ -543,50 +654,203 @@ export default function NetworkMapClient({
             </div>
           )}
 
-          {/* Expandable Connected Clients List */}
-          {selectedNode.clientsJson && selectedNode.clientsJson.length > 0 && (
-            <div className="mt-2.5 rounded-ctrl border border-white/10 bg-white/5">
-              <button
-                type="button"
-                onClick={() => setClientsExpanded((prev) => !prev)}
-                className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-[11px] font-semibold text-cyan-200 hover:bg-white/5"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5" />
-                  <span>
-                    {t(
-                      `Detail Client Terhubung (${selectedNode.clientsJson.length})`,
-                      `Connected Clients (${selectedNode.clientsJson.length})`,
-                    )}
+          {/* Expandable Connected Clients List with LAN / WLAN Filter Tabs */}
+          {selectedNode.clientsJson && selectedNode.clientsJson.length > 0 && (() => {
+            const allClients = selectedNode.clientsJson;
+            const lanCount = allClients.filter((c) => c.connectionType !== 'WLAN').length;
+            const wlanCount = allClients.filter((c) => c.connectionType === 'WLAN').length;
+            const visibleClients = allClients.filter((c) => {
+              if (clientTab === 'WLAN') return c.connectionType === 'WLAN';
+              if (clientTab === 'LAN') return c.connectionType !== 'WLAN';
+              return true;
+            });
+            return (
+              <div className="mt-2.5 rounded-ctrl border border-white/10 bg-white/5">
+                <button
+                  type="button"
+                  onClick={() => setClientsExpanded((prev) => !prev)}
+                  className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-[11px] font-semibold text-cyan-200 hover:bg-white/5"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users className="h-3.5 w-3.5" />
+                    <span>
+                      {t(
+                        `Detail Client (${allClients.length})`,
+                        `Connected Clients (${allClients.length})`,
+                      )}
+                    </span>
+                    <span className="rounded bg-cyan-500/20 px-1 py-0.2 font-mono text-[9.5px] text-cyan-200">
+                      LAN {lanCount}
+                    </span>
+                    <span className="rounded bg-sky-500/20 px-1 py-0.2 font-mono text-[9.5px] text-sky-200">
+                      WLAN {wlanCount}
+                    </span>
                   </span>
-                </span>
-                {clientsExpanded ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
-              {clientsExpanded && (
-                <div className="max-h-32 divide-y divide-white/10 overflow-y-auto border-t border-white/10 px-2.5 py-1 font-mono text-[10.5px]">
-                  {selectedNode.clientsJson.map((cl, i) => (
-                    <div key={`${cl.mac ?? cl.ip ?? i}`} className="flex items-center justify-between gap-2 py-1">
-                      <span className="truncate text-slate-100">
-                        {cl.name || cl.ip || cl.mac || 'Client'}
-                      </span>
-                      <span className="shrink-0 text-slate-400">
-                        {cl.ip || cl.mac || ''}
-                      </span>
+                  {clientsExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                {clientsExpanded && (
+                  <div className="border-t border-white/10">
+                    <div className="flex items-center gap-1 border-b border-white/10 px-2.5 py-1.5">
+                      {(
+                        [
+                          { id: 'ALL' as const, label: `All (${allClients.length})` },
+                          { id: 'LAN' as const, label: `LAN (${lanCount})` },
+                          { id: 'WLAN' as const, label: `WLAN (${wlanCount})` },
+                        ]
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setClientTab(tab.id)}
+                          className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold transition ${
+                            clientTab === tab.id
+                              ? 'bg-cyan-500 text-slate-950'
+                              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                    <div className="max-h-36 divide-y divide-white/10 overflow-y-auto px-2.5 py-1 font-mono text-[10.5px]">
+                      {visibleClients.length === 0 ? (
+                        <div className="py-2 text-center text-slate-400">
+                          {t('Tidak ada client di kategori ini.', 'No clients in this category.')}
+                        </div>
+                      ) : (
+                        visibleClients.map((cl, i) => {
+                          const isWlan = cl.connectionType === 'WLAN';
+                          return (
+                            <div
+                              key={`${cl.mac ?? cl.ip ?? i}`}
+                              className="flex items-center justify-between gap-2 py-1"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-0.5 rounded px-1 py-0.2 text-[9px] font-bold ${
+                                      isWlan
+                                        ? 'bg-sky-500/20 text-sky-300'
+                                        : 'bg-cyan-500/20 text-cyan-300'
+                                    }`}
+                                  >
+                                    {isWlan ? (
+                                      <Wifi className="h-2.5 w-2.5" />
+                                    ) : (
+                                      <Cable className="h-2.5 w-2.5" />
+                                    )}
+                                    {isWlan ? 'WLAN' : 'LAN'}
+                                  </span>
+                                  <span className="truncate text-slate-100">
+                                    {cl.name || cl.ip || cl.mac || 'Client'}
+                                  </span>
+                                </div>
+                                {(cl.ssid || cl.port || cl.signalDbm != null) && (
+                                  <div className="mt-0.5 truncate text-[9.5px] text-slate-400">
+                                    {[
+                                      cl.ssid ? `SSID: ${cl.ssid}` : null,
+                                      cl.port ? `Port: ${cl.port}` : null,
+                                      cl.signalDbm != null ? `${cl.signalDbm} dBm` : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="shrink-0 text-slate-400">
+                                {cl.ip || cl.mac || ''}
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Inline Node Editor Form (monitoring:manage) */}
+          {canManage && editingNode && onUpdateAsset && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!editName.trim()) return;
+                setSavingEdit(true);
+                try {
+                  await onUpdateAsset(selectedNode.id, {
+                    displayName: editName.trim(),
+                    deviceType: editType,
+                    siteArea: editArea.trim() || selectedNode.siteArea,
+                  });
+                  setEditingNode(false);
+                } finally {
+                  setSavingEdit(false);
+                }
+              }}
+              className="mt-2.5 space-y-2 rounded-ctrl border border-cyan-400/30 bg-white/5 p-2.5 text-xs"
+            >
+              <div className="font-mono text-[10px] font-bold uppercase text-cyan-300">
+                {t('Edit Identitas Perangkat', 'Edit Device Metadata')}
+              </div>
+              <input
+                type="text"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                placeholder="Display Name"
+                className="w-full rounded-ctrl border border-white/15 bg-[#09121c] px-2.5 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                required
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={editType}
+                  onChange={(e) => setEditType(e.target.value as NetworkDeviceType)}
+                  className="rounded-ctrl border border-white/15 bg-[#09121c] px-2 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                >
+                  <option value="ROUTER">ROUTER</option>
+                  <option value="SWITCH">SWITCH</option>
+                  <option value="AP">AP (Wi-Fi)</option>
+                  <option value="MESH">MESH</option>
+                  <option value="TOWER">TOWER</option>
+                  <option value="REPEATER">REPEATER</option>
+                </select>
+                <input
+                  type="text"
+                  value={editArea}
+                  onChange={(e) => setEditArea(e.target.value)}
+                  placeholder="Site Area"
+                  className="rounded-ctrl border border-white/15 bg-[#09121c] px-2.5 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingNode(false)}
+                  className="rounded-ctrl border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:bg-white/10"
+                >
+                  {t('Batal', 'Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="inline-flex items-center gap-1 rounded-ctrl bg-cyan-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-60"
+                >
+                  <Save className="h-3 w-3" />
+                  <span>{savingEdit ? '...' : t('Simpan', 'Save')}</span>
+                </button>
+              </div>
+            </form>
           )}
 
-          {/* Actions: Pin Coordinates (monitoring:manage) + Map-to-Ticket (ticket:create) */}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* Actions: Map-to-Ticket + Pin + Edit + Delete Node */}
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
             {canCreateTicket && (
-              <Link href={buildTicketHref(selectedNode)} className="flex-1">
+              <Link href={buildTicketHref(selectedNode)} className="min-w-[155px] flex-1">
                 <Button variant="primary" size="sm" className="w-full">
                   <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{t('Buat Tiket Gangguan', 'Create Fault Ticket')}</span>
@@ -601,7 +865,27 @@ export default function NetworkMapClient({
                 title={t('Pindahkan pin koordinat di peta', 'Move node pin on map')}
               >
                 <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{t('Pin Peta', 'Pin Map')}</span>
+                <span>{t('Pin', 'Pin')}</span>
+              </button>
+            )}
+            {canManage && onUpdateAsset && (
+              <button
+                type="button"
+                onClick={() => setEditingNode((prev) => !prev)}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-ctrl border border-white/20 bg-white/10 px-2 text-xs font-semibold text-slate-100 transition hover:bg-white/20"
+                title={t('Edit nama / tipe node', 'Edit node name / type')}
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {canManage && onDeleteAsset && (
+              <button
+                type="button"
+                onClick={() => void onDeleteAsset(selectedNode.id)}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-ctrl border border-red-400/40 bg-red-500/15 px-2 text-xs font-semibold text-red-200 transition hover:bg-red-500/30"
+                title={t('Hapus node dari peta', 'Delete node from topology')}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>

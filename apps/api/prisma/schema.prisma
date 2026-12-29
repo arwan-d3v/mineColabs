@@ -1405,8 +1405,11 @@ model NetworkLink {
   toAssetId   String
   fromAsset   NetworkAsset @relation("LinkFrom", fields: [fromAssetId], references: [id], onDelete: Cascade)
   toAsset     NetworkAsset @relation("LinkTo", fields: [toAssetId], references: [id], onDelete: Cascade)
+  linkType    String       @default("LAN") // LAN | WLAN | MESH
   localPort   String?
   remotePort  String?
+  signalDbm   Float?
+  isManual    Boolean      @default(false)
   status      String       @default("UP") // UP | WARNING | DOWN
   updatedAt   DateTime     @updatedAt
 

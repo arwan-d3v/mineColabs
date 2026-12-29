@@ -33,6 +33,20 @@ export class IngestNetworkClientDto {
   @IsOptional()
   @IsNumber()
   signalDbm?: number;
+
+  @IsOptional()
+  @IsIn(['LAN', 'WLAN'])
+  connectionType?: 'LAN' | 'WLAN';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  port?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  ssid?: string;
 }
 
 export class IngestNetworkNodeDto {
@@ -56,8 +70,8 @@ export class IngestNetworkNodeDto {
   ipAddress?: string;
 
   @IsOptional()
-  @IsIn(['ROUTER', 'TOWER', 'REPEATER', 'SWITCH', 'AP'])
-  deviceType?: 'ROUTER' | 'TOWER' | 'REPEATER' | 'SWITCH' | 'AP';
+  @IsIn(['ROUTER', 'TOWER', 'REPEATER', 'SWITCH', 'AP', 'MESH'])
+  deviceType?: 'ROUTER' | 'TOWER' | 'REPEATER' | 'SWITCH' | 'AP' | 'MESH';
 
   @IsOptional()
   @IsString()
@@ -135,6 +149,16 @@ export class IngestNetworkLinkDto {
   @IsString()
   @MaxLength(24)
   status?: string;
+
+  @IsOptional()
+  @IsIn(['LAN', 'WLAN', 'MESH'])
+  linkType?: 'LAN' | 'WLAN' | 'MESH';
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-120)
+  @Max(0)
+  signalDbm?: number;
 }
 
 export class IngestMonitoringPayloadDto {
@@ -175,8 +199,8 @@ export class UpdateNetworkAssetDto {
   displayName?: string;
 
   @IsOptional()
-  @IsIn(['ROUTER', 'TOWER', 'REPEATER', 'SWITCH', 'AP'])
-  deviceType?: 'ROUTER' | 'TOWER' | 'REPEATER' | 'SWITCH' | 'AP';
+  @IsIn(['ROUTER', 'TOWER', 'REPEATER', 'SWITCH', 'AP', 'MESH'])
+  deviceType?: 'ROUTER' | 'TOWER' | 'REPEATER' | 'SWITCH' | 'AP' | 'MESH';
 
   @IsOptional()
   @IsString()
@@ -195,4 +219,36 @@ export class UpdateNetworkAssetDto {
   @Min(-180)
   @Max(180)
   longitude?: number | null;
+}
+
+export class CreateManualNetworkLinkDto {
+  @IsString()
+  @MinLength(4)
+  @MaxLength(64)
+  fromAssetId!: string;
+
+  @IsString()
+  @MinLength(4)
+  @MaxLength(64)
+  toAssetId!: string;
+
+  @IsOptional()
+  @IsIn(['LAN', 'WLAN', 'MESH'])
+  linkType?: 'LAN' | 'WLAN' | 'MESH';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  localPort?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  remotePort?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-120)
+  @Max(0)
+  signalDbm?: number | null;
 }

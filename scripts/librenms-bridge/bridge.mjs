@@ -133,6 +133,7 @@ async function librenmsFetch(path) {
 
 function inferDeviceTypeFromLibreNms(dev) {
   const text = `${dev.type || ''} ${dev.os || ''} ${dev.hostname || ''} ${dev.sysName || ''}`.toLowerCase();
+  if (text.includes('mesh') || text.includes('deco') || text.includes('batman')) return 'MESH';
   if (text.includes('tower')) return 'TOWER';
   if (text.includes('repeat') || text.includes('ubnt') || text.includes('airmax') || text.includes('cambium')) {
     return 'REPEATER';
@@ -140,6 +141,40 @@ function inferDeviceTypeFromLibreNms(dev) {
   if (text.includes('ap') || text.includes('unifi') || text.includes('wireless')) return 'AP';
   if (text.includes('switch') || text.includes('sw-')) return 'SWITCH';
   return 'ROUTER';
+}
+
+function inferLinkTypeFromMeta({ localPort, remotePort, fromType, toType, signalDbm }) {
+  const text = `${localPort || ''} ${remotePort || ''}`.toLowerCase();
+  const ft = String(fromType || '').toUpperCase();
+  const tt = String(toType || '').toUpperCase();
+  if (
+    text.includes('mesh') ||
+    text.includes('backhaul') ||
+    text.includes('ring') ||
+    text.includes('wds') ||
+    ft === 'MESH' ||
+    tt === 'MESH'
+  ) {
+    return 'MESH';
+  }
+  if (
+    text.includes('wlan') ||
+    text.includes('wifi') ||
+    text.includes('ptp') ||
+    text.includes('radio') ||
+    text.includes('ath') ||
+    text.includes('sta') ||
+    signalDbm != null ||
+    ft === 'TOWER' ||
+    tt === 'TOWER' ||
+    ft === 'REPEATER' ||
+    tt === 'REPEATER' ||
+    ft === 'AP' ||
+    tt === 'AP'
+  ) {
+    return 'WLAN';
+  }
+  return 'LAN';
 }
 
 async function collectFromLibreNms(syncType) {
@@ -151,27 +186,49 @@ async function collectFromLibreNms(syncType) {
 
   const devJson = await librenmsFetch('/api/v0/devices');
   const devices = Array.isArray(devJson?.devices) ? devJson.devices : [];
+  const deviceTypeById = new Map(
+    devices.map((d) => [Number(d.device_id), inferDeviceTypeFromLibreNms(d)]),
+  );
 
   let links = undefined;
   const clientsByDeviceId = new Map();
+  const wirelessClientCountByDeviceId = new Map();
 
   if (syncType === 'full') {
-    const [linksRes, fdbRes, arpRes] = await Promise.allSettled([
+    const [linksRes, fdbRes, arpRes, ...wirelessResults] = await Promise.allSettled([
       librenmsFetch('/api/v0/resources/links'),
       librenmsFetch('/api/v0/resources/fdb'),
       librenmsFetch('/api/v0/resources/ip/arp/all'),
+      ...devices.slice(0, 30).map((d) =>
+        librenmsFetch(`/api/v0/devices/${Number(d.device_id)}/wireless`).then((data) => ({
+          deviceId: Number(d.device_id),
+          data,
+        })),
+      ),
     ]);
 
     if (linksRes.status === 'fulfilled' && Array.isArray(linksRes.value?.links)) {
       links = linksRes.value.links
         .filter((l) => Number(l.local_device_id) > 0 && Number(l.remote_device_id) > 0)
-        .map((l) => ({
-          fromDeviceId: Number(l.local_device_id),
-          toDeviceId: Number(l.remote_device_id),
-          localPort: l.local_port_id ? `port-${l.local_port_id}` : undefined,
-          remotePort: l.remote_port || undefined,
-          status: 'UP',
-        }));
+        .map((l) => {
+          const fromId = Number(l.local_device_id);
+          const toId = Number(l.remote_device_id);
+          const localPort = l.local_port_id ? `port-${l.local_port_id}` : undefined;
+          const remotePort = l.remote_port || undefined;
+          return {
+            fromDeviceId: fromId,
+            toDeviceId: toId,
+            localPort,
+            remotePort,
+            linkType: inferLinkTypeFromMeta({
+              localPort,
+              remotePort,
+              fromType: deviceTypeById.get(fromId),
+              toType: deviceTypeById.get(toId),
+            }),
+            status: 'UP',
+          };
+        });
     } else {
       links = [];
     }
@@ -179,12 +236,49 @@ async function collectFromLibreNms(syncType) {
     const pushClient = (devId, entry) => {
       if (!devId) return;
       const arr = clientsByDeviceId.get(devId) ?? [];
-      if (arr.length >= 100) return;
-      const key = `${entry.mac || ''}|${entry.ip || ''}`;
-      if (arr.some((x) => `${x.mac || ''}|${x.ip || ''}` === key)) return;
+      if (arr.length >= 120) return;
+      const key = `${entry.connectionType || 'LAN'}|${entry.mac || ''}|${entry.ip || ''}|${entry.name || ''}`;
+      if (arr.some((x) => `${x.connectionType || 'LAN'}|${x.mac || ''}|${x.ip || ''}|${x.name || ''}` === key)) return;
       arr.push(entry);
       clientsByDeviceId.set(devId, arr);
     };
+
+    // Parse LibreNMS wireless sensors (MikroTik/Ubiquiti/UniFi/Cambium SSID clients & signal dBm)
+    for (const wRes of wirelessResults) {
+      if (wRes.status !== 'fulfilled') continue;
+      const { deviceId, data } = wRes.value;
+      const graphs = Array.isArray(data?.graphs) ? data.graphs : [];
+      const sensors = Array.isArray(data?.sensors) ? data.sensors : graphs;
+      let totalWlanClients = 0;
+      let bestSignal = null;
+      let detectedSsid = undefined;
+
+      for (const s of sensors) {
+        const cls = String(s.sensor_class || s.name || '').toLowerCase();
+        const desc = String(s.sensor_descr || s.desc || '').trim();
+        const cur = Number(s.sensor_current);
+        if (cls.includes('client') && Number.isFinite(cur) && cur > 0) {
+          totalWlanClients += Math.round(cur);
+          if (desc) detectedSsid = desc;
+        }
+        if ((cls.includes('signal') || cls.includes('rssi')) && Number.isFinite(cur)) {
+          bestSignal = cur;
+        }
+      }
+
+      if (totalWlanClients > 0) {
+        wirelessClientCountByDeviceId.set(deviceId, totalWlanClients);
+        const cap = Math.min(totalWlanClients, 25);
+        for (let i = 1; i <= cap; i++) {
+          pushClient(deviceId, {
+            name: `${detectedSsid || 'WLAN-Station'} #${i}`,
+            connectionType: 'WLAN',
+            ssid: detectedSsid || 'Site-Wireless',
+            ...(bestSignal != null ? { signalDbm: bestSignal } : {}),
+          });
+        }
+      }
+    }
 
     if (fdbRes.status === 'fulfilled' && Array.isArray(fdbRes.value?.ports_fdb)) {
       for (const row of fdbRes.value.ports_fdb) {
@@ -192,6 +286,8 @@ async function collectFromLibreNms(syncType) {
           mac: row.mac_address || undefined,
           ip: row.ipv4_address || undefined,
           name: row.hostname || row.mac_address || 'LAN Client',
+          connectionType: 'LAN',
+          port: row.port_id ? `port-${row.port_id}` : undefined,
         });
       }
     }
@@ -202,6 +298,8 @@ async function collectFromLibreNms(syncType) {
           mac: row.mac_address || undefined,
           ip: row.ipv4_address || undefined,
           name: row.ipv4_address || row.mac_address || 'ARP Client',
+          connectionType: 'LAN',
+          port: row.port_id ? `port-${row.port_id}` : undefined,
         });
       }
     }
@@ -214,13 +312,15 @@ async function collectFromLibreNms(syncType) {
       dev.last_ping_timetaken != null ? Number(Number(dev.last_ping_timetaken).toFixed(2)) : null;
     const jitterMs = isUp ? computeJitter(id, pingMs) : null;
     const clients = clientsByDeviceId.get(id);
+    const wlanTotal = wirelessClientCountByDeviceId.get(id) ?? 0;
+    const lanTotal = clients ? clients.filter((c) => c.connectionType !== 'WLAN').length : 0;
 
     return {
       librenmsDeviceId: id,
       hostname: String(dev.hostname || `dev-${id}`),
       displayName: String(dev.sysName || dev.display || dev.hostname || `Device ${id}`),
       ipAddress: String(dev.ip || dev.hostname || '0.0.0.0'),
-      deviceType: inferDeviceTypeFromLibreNms(dev),
+      deviceType: deviceTypeById.get(id) || 'ROUTER',
       siteArea: String(dev.location || CONFIG.siteName),
       latitude: dev.lat != null && Number.isFinite(Number(dev.lat)) ? Number(dev.lat) : null,
       longitude: dev.lng != null && Number.isFinite(Number(dev.lng)) ? Number(dev.lng) : null,
@@ -228,7 +328,7 @@ async function collectFromLibreNms(syncType) {
       pingMs: isUp ? pingMs : null,
       jitterMs,
       packetLoss: isUp ? 0 : 100,
-      clientCount: clients ? clients.length : 0,
+      clientCount: Math.max(clients ? clients.length : 0, lanTotal + wlanTotal),
       ...(clients ? { clients } : {}),
     };
   });
@@ -316,7 +416,14 @@ async function detectLanNeighbors() {
           !isDockerOrVirtualIp(ip) &&
           !/^(docker|br-|veth|virbr)/i.test(devName)
         ) {
-          clients.push({ ip, mac: mac.toUpperCase(), name: `LAN-${ip.split('.').slice(-1)[0]} (${state})` });
+          const isWirelessIface = /^(wl|wlan|wifi)/i.test(devName);
+          clients.push({
+            ip,
+            mac: mac.toUpperCase(),
+            name: `${isWirelessIface ? 'WLAN' : 'LAN'}-${ip.split('.').slice(-1)[0]} (${state})`,
+            connectionType: isWirelessIface ? 'WLAN' : 'LAN',
+            port: devName,
+          });
         }
       }
     }
@@ -450,14 +557,15 @@ async function collectFromLocalProbe(syncType) {
   const links =
     syncType === 'full'
       ? [
-          { fromDeviceId: 9001, toDeviceId: 9002, localPort: 'eth0', remotePort: 'lan1', status: 'UP' },
-          { fromDeviceId: 9002, toDeviceId: 9003, localPort: 'wan1', remotePort: 'isp-cf', status: 'UP' },
-          { fromDeviceId: 9002, toDeviceId: 9004, localPort: 'wan2', remotePort: 'isp-gg', status: 'UP' },
+          { fromDeviceId: 9001, toDeviceId: 9002, localPort: 'eth0', remotePort: 'lan1', linkType: 'LAN', status: 'UP' },
+          { fromDeviceId: 9002, toDeviceId: 9003, localPort: 'wan1', remotePort: 'isp-cf', linkType: 'LAN', status: 'UP' },
+          { fromDeviceId: 9002, toDeviceId: 9004, localPort: 'wan2', remotePort: 'isp-gg', linkType: 'LAN', status: 'UP' },
           ...peerCandidates.map((_, idx) => ({
             fromDeviceId: 9002,
             toDeviceId: 9005 + idx,
             localPort: `wlan${idx + 1}`,
             remotePort: 'sta0',
+            linkType: 'WLAN',
             status: 'UP',
           })),
         ]
@@ -494,9 +602,9 @@ function collectSimulatedSite(syncType) {
       basePing: [2, 6],
       baseJitter: [0.3, 1.4],
       clients: [
-        { mac: 'AA:11:22:33:44:01', ip: '10.40.1.10', name: 'Dispatch-Console-01' },
-        { mac: 'AA:11:22:33:44:02', ip: '10.40.1.11', name: 'Dispatch-Console-02' },
-        { mac: 'AA:11:22:33:44:03', ip: '10.40.1.25', name: 'CCTV-NVR-Office' },
+        { mac: 'AA:11:22:33:44:01', ip: '10.40.1.10', name: 'Dispatch-Console-01', connectionType: 'LAN', port: 'ether1' },
+        { mac: 'AA:11:22:33:44:02', ip: '10.40.1.11', name: 'Dispatch-Console-02', connectionType: 'LAN', port: 'ether2' },
+        { mac: 'AA:11:22:33:44:03', ip: '10.40.1.25', name: 'CCTV-NVR-Office', connectionType: 'LAN', port: 'ether3' },
       ],
     },
     {
@@ -511,26 +619,26 @@ function collectSimulatedSite(syncType) {
       basePing: [8, 22],
       baseJitter: [1.2, 5.5],
       clients: [
-        { mac: 'BB:22:33:44:55:01', ip: '10.40.10.101', name: 'FMS-Tablet-EX201' },
-        { mac: 'BB:22:33:44:55:02', ip: '10.40.10.102', name: 'FMS-Tablet-HD785-01' },
-        { mac: 'BB:22:33:44:55:03', ip: '10.40.10.105', name: 'Pit-North-Weather-Sensor' },
-        { mac: 'BB:22:33:44:55:04', ip: '10.40.10.110', name: 'LV-001-Mobile-Modem' },
+        { mac: 'BB:22:33:44:55:01', ip: '10.40.10.101', name: 'FMS-Tablet-EX201', connectionType: 'WLAN', ssid: 'MINECOLABS-PIT-N', signalDbm: -61 },
+        { mac: 'BB:22:33:44:55:02', ip: '10.40.10.102', name: 'FMS-Tablet-HD785-01', connectionType: 'WLAN', ssid: 'MINECOLABS-PIT-N', signalDbm: -68 },
+        { mac: 'BB:22:33:44:55:03', ip: '10.40.10.105', name: 'Pit-North-Weather-Sensor', connectionType: 'LAN', port: 'eth1-poe' },
+        { mac: 'BB:22:33:44:55:04', ip: '10.40.10.110', name: 'LV-001-Mobile-Modem', connectionType: 'WLAN', ssid: 'MINECOLABS-PIT-N', signalDbm: -74 },
       ],
     },
     {
       id: 103,
       hostname: 'rp-hauling-km5',
-      displayName: 'Repeater Hauling KM 5',
+      displayName: 'Mesh Repeater Hauling KM 5',
       ip: '10.40.20.5',
-      deviceType: 'REPEATER',
+      deviceType: 'MESH',
       siteArea: 'Hauling Road KM 5',
       lat: CONFIG.baseLat + 0.0068,
       lng: CONFIG.baseLng + 0.0145,
       basePing: [45, 135],
       baseJitter: [12, 36],
       clients: [
-        { mac: 'CC:33:44:55:66:01', ip: '10.40.20.41', name: 'Speed-Camera-KM5' },
-        { mac: 'CC:33:44:55:66:02', ip: '10.40.20.42', name: 'FMS-Haul-HD785-04' },
+        { mac: 'CC:33:44:55:66:01', ip: '10.40.20.41', name: 'Speed-Camera-KM5', connectionType: 'LAN', port: 'eth1-poe' },
+        { mac: 'CC:33:44:55:66:02', ip: '10.40.20.42', name: 'FMS-Haul-HD785-04', connectionType: 'WLAN', ssid: 'MINECOLABS-MESH', signalDbm: -66 },
       ],
     },
     {
@@ -545,8 +653,8 @@ function collectSimulatedSite(syncType) {
       basePing: [12, 28],
       baseJitter: [2.1, 6.2],
       clients: [
-        { mac: 'DD:44:55:66:77:01', ip: '10.40.30.12', name: 'Dewatering-PLC-Sump1' },
-        { mac: 'DD:44:55:66:77:02', ip: '10.40.30.19', name: 'FMS-Tablet-DZ375' },
+        { mac: 'DD:44:55:66:77:01', ip: '10.40.30.12', name: 'Dewatering-PLC-Sump1', connectionType: 'LAN', port: 'eth1' },
+        { mac: 'DD:44:55:66:77:02', ip: '10.40.30.19', name: 'FMS-Tablet-DZ375', connectionType: 'WLAN', ssid: 'MINECOLABS-PIT-S', signalDbm: -64 },
       ],
     },
     {
@@ -561,9 +669,9 @@ function collectSimulatedSite(syncType) {
       basePing: [3, 9],
       baseJitter: [0.4, 2.0],
       clients: [
-        { mac: 'EE:55:66:77:88:01', ip: '10.40.40.51', name: 'Workshop-Bay1-Terminal' },
-        { mac: 'EE:55:66:77:88:02', ip: '10.40.40.52', name: 'Warehouse-Scanner-01' },
-        { mac: 'EE:55:66:77:88:03', ip: '10.40.40.53', name: 'Foreman-iPad-Plant' },
+        { mac: 'EE:55:66:77:88:01', ip: '10.40.40.51', name: 'Workshop-Bay1-Terminal', connectionType: 'LAN', port: 'gi0/1' },
+        { mac: 'EE:55:66:77:88:02', ip: '10.40.40.52', name: 'Warehouse-Scanner-01', connectionType: 'WLAN', ssid: 'MINECOLABS-PLANT', signalDbm: -55 },
+        { mac: 'EE:55:66:77:88:03', ip: '10.40.40.53', name: 'Foreman-iPad-Plant', connectionType: 'WLAN', ssid: 'MINECOLABS-PLANT', signalDbm: -58 },
       ],
     },
     {
@@ -578,8 +686,8 @@ function collectSimulatedSite(syncType) {
       basePing: [16, 34],
       baseJitter: [2.5, 8.0],
       clients: [
-        { mac: 'FF:66:77:88:99:01', ip: '10.40.50.61', name: 'Conveyor-Belt-PLC' },
-        { mac: 'FF:66:77:88:99:02', ip: '10.40.50.62', name: 'Weighbridge-PC-01' },
+        { mac: 'FF:66:77:88:99:01', ip: '10.40.50.61', name: 'Conveyor-Belt-PLC', connectionType: 'LAN', port: 'eth0' },
+        { mac: 'FF:66:77:88:99:02', ip: '10.40.50.62', name: 'Weighbridge-PC-01', connectionType: 'WLAN', ssid: 'MINECOLABS-CRUSHER', signalDbm: -59 },
       ],
     },
   ];
@@ -616,12 +724,12 @@ function collectSimulatedSite(syncType) {
   const links =
     syncType === 'full'
       ? [
-          { fromDeviceId: 101, toDeviceId: 102, localPort: 'sfp1', remotePort: 'ptp-office', status: 'UP' },
-          { fromDeviceId: 101, toDeviceId: 103, localPort: 'sfp2', remotePort: 'ptp-km5', status: 'UP' },
-          { fromDeviceId: 101, toDeviceId: 104, localPort: 'sfp3', remotePort: 'ptp-south', status: 'UP' },
-          { fromDeviceId: 101, toDeviceId: 105, localPort: 'ether4', remotePort: 'uplink-1', status: 'UP' },
-          { fromDeviceId: 103, toDeviceId: 106, localPort: 'wlan-east', remotePort: 'ptp-crusher', status: 'UP' },
-          { fromDeviceId: 102, toDeviceId: 103, localPort: 'backup-ring', remotePort: 'ring-north', status: 'UP' },
+          { fromDeviceId: 101, toDeviceId: 102, localPort: 'sfp1', remotePort: 'ptp-office', linkType: 'WLAN', signalDbm: -56, status: 'UP' },
+          { fromDeviceId: 101, toDeviceId: 103, localPort: 'sfp2', remotePort: 'mesh-km5', linkType: 'MESH', signalDbm: -63, status: 'UP' },
+          { fromDeviceId: 101, toDeviceId: 104, localPort: 'sfp3', remotePort: 'ptp-south', linkType: 'WLAN', signalDbm: -59, status: 'UP' },
+          { fromDeviceId: 101, toDeviceId: 105, localPort: 'ether4', remotePort: 'uplink-1', linkType: 'LAN', status: 'UP' },
+          { fromDeviceId: 103, toDeviceId: 106, localPort: 'wlan-east', remotePort: 'ptp-crusher', linkType: 'WLAN', signalDbm: -64, status: 'UP' },
+          { fromDeviceId: 102, toDeviceId: 103, localPort: 'mesh-ring', remotePort: 'ring-north', linkType: 'MESH', signalDbm: -67, status: 'UP' },
         ]
       : undefined;
 

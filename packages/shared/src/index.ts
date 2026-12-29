@@ -1776,12 +1776,15 @@ export interface NotificationInboxDto {
 // Phase v2.1 — Real-Time Site Network Monitoring (Outbound Push Collector)
 // =============================================================================
 
-export type NetworkDeviceType = 'ROUTER' | 'TOWER' | 'REPEATER' | 'SWITCH' | 'AP';
+export type NetworkDeviceType = 'ROUTER' | 'TOWER' | 'REPEATER' | 'SWITCH' | 'AP' | 'MESH';
 
 export interface NetworkClientInfoDto {
   mac?: string | null;
   ip?: string | null;
   name?: string | null;
+  connectionType?: 'LAN' | 'WLAN';
+  port?: string | null;
+  ssid?: string | null;
   signalDbm?: number | null;
 }
 
@@ -1820,8 +1823,11 @@ export interface NetworkLinkDto {
   id: string;
   fromAssetId: string;
   toAssetId: string;
+  linkType: 'LAN' | 'WLAN' | 'MESH' | string;
   localPort: string | null;
   remotePort: string | null;
+  signalDbm: number | null;
+  isManual: boolean;
   status: 'UP' | 'WARNING' | 'DOWN' | string;
   updatedAt: string;
 }
@@ -2207,6 +2213,7 @@ export {
   getDefaultDashboardConfigForRole,
   getPph21TerCategory,
   groupMediaAttachmentsForPrint,
+  inferNetworkLinkType,
   isCollectorHeartbeatStale,
   isDashboardWidgetAllowed,
   lookupTerPph21,
@@ -2233,6 +2240,7 @@ export type {
   NotificationQueueSortable,
   NotificationSortMode,
   NotificationSoundMode,
+  NetworkLinkType,
   NetworkNodeStatus,
   NetworkNodeTelemetryInput,
   ParsedTabularResult,

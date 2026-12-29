@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'crypto';
 import {
+  BadRequestException,
   Injectable,
   Logger,
   NotFoundException,
@@ -18,6 +19,7 @@ import {
 } from '@prisma/client';
 import {
   evaluateNetworkNodeHealth,
+  inferNetworkLinkType,
   isCollectorHeartbeatStale,
   MonitoringSiteDto,
   NetworkAssetDto,
@@ -34,6 +36,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import {
+  CreateManualNetworkLinkDto,
   IngestMonitoringPayloadDto,
   UpdateNetworkAssetDto,
 } from './dto/monitoring.dto';
@@ -173,6 +176,9 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     toAssetId: string;
     localPort: string | null;
     remotePort: string | null;
+    linkType: string;
+    signalDbm: number | null;
+    isManual: boolean;
     status: string;
     updatedAt: Date;
   }): NetworkLinkDto {
@@ -182,6 +188,9 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       toAssetId: row.toAssetId,
       localPort: row.localPort,
       remotePort: row.remotePort,
+      linkType: row.linkType,
+      signalDbm: row.signalDbm,
+      isManual: row.isManual,
       status: row.status,
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -370,11 +379,28 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    // Auto-Prune orphaned nodes removed from LibreNMS / collector on FULL sync
+    if (dto.syncType === 'full' && dto.nodes.length > 0) {
+      const incomingDeviceIds = new Set(dto.nodes.map((n) => n.librenmsDeviceId));
+      const staleAssetIds = existingAssets
+        .filter((a) => !incomingDeviceIds.has(a.librenmsDeviceId))
+        .map((a) => a.id);
+      if (staleAssetIds.length > 0) {
+        await this.prisma.networkAsset.deleteMany({
+          where: { id: { in: staleAssetIds }, siteId: site.id },
+        });
+        this.logger.log(
+          `Pruned ${staleAssetIds.length} stale node(s) no longer present in full sync for site "${site.code}".`,
+        );
+      }
+    }
+
     // Re-fetch full site assets so links & broadcast payload are 100% consistent
     const allSiteAssets = await this.prisma.networkAsset.findMany({
       where: { siteId: site.id },
       orderBy: [{ deviceType: 'asc' }, { displayName: 'asc' }],
     });
+    const assetById = new Map(allSiteAssets.map((a) => [a.id, a]));
     const assetIdByDeviceId = new Map(
       allSiteAssets.map((a) => [a.librenmsDeviceId, a.id]),
     );
@@ -383,6 +409,17 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     let updatedLinks: NetworkLinkDto[] | undefined;
 
     if (dto.syncType === 'full' && Array.isArray(dto.links)) {
+      const siteAssetIds = allSiteAssets.map((a) => a.id);
+      const existingLinksBefore =
+        siteAssetIds.length > 0
+          ? await this.prisma.networkLink.findMany({
+              where: { fromAssetId: { in: siteAssetIds } },
+            })
+          : [];
+      const existingByPair = new Map(
+        existingLinksBefore.map((l) => [`${l.fromAssetId}::${l.toAssetId}`, l]),
+      );
+
       const activePairKeys = new Set<string>();
       for (const link of dto.links) {
         const fromId = assetIdByDeviceId.get(link.fromDeviceId);
@@ -403,36 +440,80 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
               ? 'WARNING'
               : 'UP';
 
-        await this.prisma.networkLink.upsert({
-          where: { fromAssetId_toAssetId: { fromAssetId: fromId, toAssetId: toId } },
-          update: {
-            localPort: link.localPort?.trim() || null,
-            remotePort: link.remotePort?.trim() || null,
-            status: linkStatus,
-          },
-          create: {
-            fromAssetId: fromId,
-            toAssetId: toId,
-            localPort: link.localPort?.trim() || null,
-            remotePort: link.remotePort?.trim() || null,
-            status: linkStatus,
-          },
+        const inferredLinkType = inferNetworkLinkType({
+          linkType: link.linkType,
+          localPort: link.localPort,
+          remotePort: link.remotePort,
+          fromDeviceType: assetById.get(fromId)?.deviceType,
+          toDeviceType: assetById.get(toId)?.deviceType,
+          signalDbm: link.signalDbm,
         });
+
+        const existingLink = existingByPair.get(pairKey);
+        if (existingLink?.isManual) {
+          // Preserve manual link type/labels while keeping real-time health status synced
+          await this.prisma.networkLink.update({
+            where: { id: existingLink.id },
+            data: {
+              status: linkStatus,
+              ...(link.signalDbm !== undefined ? { signalDbm: link.signalDbm } : {}),
+            },
+          });
+        } else {
+          await this.prisma.networkLink.upsert({
+            where: { fromAssetId_toAssetId: { fromAssetId: fromId, toAssetId: toId } },
+            update: {
+              localPort: link.localPort?.trim() || null,
+              remotePort: link.remotePort?.trim() || null,
+              linkType: inferredLinkType,
+              signalDbm: link.signalDbm ?? null,
+              status: linkStatus,
+            },
+            create: {
+              fromAssetId: fromId,
+              toAssetId: toId,
+              localPort: link.localPort?.trim() || null,
+              remotePort: link.remotePort?.trim() || null,
+              linkType: inferredLinkType,
+              signalDbm: link.signalDbm ?? null,
+              isManual: false,
+              status: linkStatus,
+            },
+          });
+        }
       }
 
-      // Remove stale links belonging to this site that are no longer reported on full sync
-      const siteAssetIds = allSiteAssets.map((a) => a.id);
+      // Remove stale auto-discovered links only (NEVER prune admin-created manual links)
       if (siteAssetIds.length > 0) {
-        const existingLinks = await this.prisma.networkLink.findMany({
-          where: { fromAssetId: { in: siteAssetIds } },
-        });
-        const staleIds = existingLinks
-          .filter((l) => !activePairKeys.has(`${l.fromAssetId}::${l.toAssetId}`))
+        const staleAutoIds = existingLinksBefore
+          .filter(
+            (l) =>
+              !l.isManual && !activePairKeys.has(`${l.fromAssetId}::${l.toAssetId}`),
+          )
           .map((l) => l.id);
-        if (staleIds.length > 0) {
+        if (staleAutoIds.length > 0) {
           await this.prisma.networkLink.deleteMany({
-            where: { id: { in: staleIds } },
+            where: { id: { in: staleAutoIds }, isManual: false },
           });
+        }
+
+        // Sync live endpoint status onto manual links not reported by LLDP
+        for (const l of existingLinksBefore) {
+          if (!l.isManual || activePairKeys.has(`${l.fromAssetId}::${l.toAssetId}`)) continue;
+          const s1 = assetStatusById.get(l.fromAssetId);
+          const s2 = assetStatusById.get(l.toAssetId);
+          const derived =
+            s1 === 'DOWN' || s2 === 'DOWN'
+              ? 'DOWN'
+              : s1 === 'WARNING' || s2 === 'WARNING'
+                ? 'WARNING'
+                : 'UP';
+          if (derived !== l.status) {
+            await this.prisma.networkLink.update({
+              where: { id: l.id },
+              data: { status: derived },
+            });
+          }
         }
       }
     } else if (allSiteAssets.length > 0) {
@@ -696,19 +777,170 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     });
 
     // Broadcast updated topology to all live viewers on the map
-    const topo = await this.getTopology(existing.site.code);
-    if (topo.site) {
-      const wsPayload: NetworkUpdateEventDto = {
-        site: topo.site,
-        syncType: 'full',
-        nodes: topo.nodes,
-        links: topo.links,
-        timestamp: new Date().toISOString(),
-      };
-      this.realtime.emitToNetworkMap(SOCKET_EVENTS.NETWORK_UPDATE, wsPayload);
-    }
+    await this.broadcastTopologySnapshot(existing.site.code);
 
     return this.mapAsset(updated);
+  }
+
+  private async broadcastTopologySnapshot(siteCode: string) {
+    const topo = await this.getTopology(siteCode);
+    if (!topo.site) return;
+    const wsPayload: NetworkUpdateEventDto = {
+      site: topo.site,
+      syncType: 'full',
+      nodes: topo.nodes,
+      links: topo.links,
+      timestamp: new Date().toISOString(),
+    };
+    this.realtime.emitToNetworkMap(SOCKET_EVENTS.NETWORK_UPDATE, wsPayload);
+  }
+
+  async createManualLink(
+    dto: CreateManualNetworkLinkDto,
+    actorId: string,
+    ipAddress?: string,
+  ): Promise<NetworkLinkDto> {
+    if (dto.fromAssetId === dto.toAssetId) {
+      throw new BadRequestException('Source and destination nodes must be different');
+    }
+
+    const [fromAsset, toAsset] = await Promise.all([
+      this.prisma.networkAsset.findUnique({
+        where: { id: dto.fromAssetId },
+        include: { site: true },
+      }),
+      this.prisma.networkAsset.findUnique({
+        where: { id: dto.toAssetId },
+      }),
+    ]);
+
+    if (!fromAsset || !toAsset) {
+      throw new NotFoundException('Source or destination network asset not found');
+    }
+    if (fromAsset.siteId !== toAsset.siteId) {
+      throw new BadRequestException('Both nodes must belong to the same monitoring site');
+    }
+
+    const linkType = inferNetworkLinkType({
+      linkType: dto.linkType,
+      localPort: dto.localPort,
+      remotePort: dto.remotePort,
+      fromDeviceType: fromAsset.deviceType,
+      toDeviceType: toAsset.deviceType,
+      signalDbm: dto.signalDbm,
+    });
+
+    const linkStatus =
+      fromAsset.status === 'DOWN' || toAsset.status === 'DOWN'
+        ? 'DOWN'
+        : fromAsset.status === 'WARNING' || toAsset.status === 'WARNING'
+          ? 'WARNING'
+          : 'UP';
+
+    const saved = await this.prisma.networkLink.upsert({
+      where: {
+        fromAssetId_toAssetId: {
+          fromAssetId: fromAsset.id,
+          toAssetId: toAsset.id,
+        },
+      },
+      update: {
+        linkType,
+        localPort: dto.localPort?.trim() || null,
+        remotePort: dto.remotePort?.trim() || null,
+        signalDbm: dto.signalDbm ?? null,
+        isManual: true,
+        status: linkStatus,
+      },
+      create: {
+        fromAssetId: fromAsset.id,
+        toAssetId: toAsset.id,
+        linkType,
+        localPort: dto.localPort?.trim() || null,
+        remotePort: dto.remotePort?.trim() || null,
+        signalDbm: dto.signalDbm ?? null,
+        isManual: true,
+        status: linkStatus,
+      },
+    });
+
+    await this.audit.record({
+      action: AuditAction.NETWORK_ASSET_UPDATED,
+      entityType: 'NetworkLink',
+      entityId: saved.id,
+      actorId,
+      ipAddress,
+      metadata: {
+        operation: 'LINK_CREATED',
+        fromAssetId: fromAsset.id,
+        toAssetId: toAsset.id,
+        linkType: saved.linkType,
+        localPort: saved.localPort,
+        remotePort: saved.remotePort,
+        signalDbm: saved.signalDbm,
+      },
+    });
+
+    await this.broadcastTopologySnapshot(fromAsset.site.code);
+    return this.mapLink(saved);
+  }
+
+  async deleteLink(id: string, actorId: string, ipAddress?: string) {
+    const existing = await this.prisma.networkLink.findUnique({
+      where: { id },
+      include: { fromAsset: { include: { site: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('Network link not found');
+    }
+
+    await this.prisma.networkLink.delete({ where: { id } });
+
+    await this.audit.record({
+      action: AuditAction.NETWORK_ASSET_UPDATED,
+      entityType: 'NetworkLink',
+      entityId: id,
+      actorId,
+      ipAddress,
+      metadata: {
+        operation: 'LINK_DELETED',
+        fromAssetId: existing.fromAssetId,
+        toAssetId: existing.toAssetId,
+        linkType: existing.linkType,
+      },
+    });
+
+    await this.broadcastTopologySnapshot(existing.fromAsset.site.code);
+    return { deleted: true, id };
+  }
+
+  async deleteAsset(id: string, actorId: string, ipAddress?: string) {
+    const existing = await this.prisma.networkAsset.findUnique({
+      where: { id },
+      include: { site: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Network asset not found');
+    }
+
+    await this.prisma.networkAsset.delete({ where: { id } });
+
+    await this.audit.record({
+      action: AuditAction.NETWORK_ASSET_UPDATED,
+      entityType: 'NetworkAsset',
+      entityId: id,
+      actorId,
+      ipAddress,
+      metadata: {
+        operation: 'ASSET_DELETED',
+        displayName: existing.displayName,
+        ipAddress: existing.ipAddress,
+        librenmsDeviceId: existing.librenmsDeviceId,
+      },
+    });
+
+    await this.broadcastTopologySnapshot(existing.site.code);
+    return { deleted: true, id };
   }
 
   private async checkStaleCollectors() {

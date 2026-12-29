@@ -16,6 +16,7 @@ import {
   evaluateOptimisticConflict,
   evaluatePrestartSafetyInterlock,
   getPph21TerCategory,
+  inferNetworkLinkType,
   isCollectorHeartbeatStale,
   lookupTerPph21,
   mergeDowntimeIntervalsHours,
@@ -1089,4 +1090,55 @@ test('v2.1 Site Network Monitoring: node health classification, 120s heartbeat w
   assert.match(bridge, /collectFromLibreNms/);
   assert.match(bridge, /collectFromLocalProbe/);
   assert.match(bridge, /collectSimulatedSite/);
+});
+
+test('v2.2 Network Monitoring: LAN/WLAN/MESH link inference, auto-prune & manual links, client breakdown & Local Collector docs', () => {
+  // Explicit override wins
+  assert.equal(inferNetworkLinkType({ linkType: 'MESH', localPort: 'ether1' }), 'MESH');
+  assert.equal(inferNetworkLinkType({ linkType: 'WLAN', localPort: 'eth0' }), 'WLAN');
+  assert.equal(inferNetworkLinkType({ linkType: 'LAN', fromDeviceType: 'MESH' }), 'LAN');
+
+  // Heuristic inference from ports / device types / signal
+  assert.equal(inferNetworkLinkType({ localPort: 'mesh-ring', remotePort: 'ring-north' }), 'MESH');
+  assert.equal(inferNetworkLinkType({ fromDeviceType: 'ROUTER', toDeviceType: 'MESH' }), 'MESH');
+  assert.equal(inferNetworkLinkType({ localPort: 'wlan1', remotePort: 'sta0' }), 'WLAN');
+  assert.equal(inferNetworkLinkType({ fromDeviceType: 'ROUTER', toDeviceType: 'TOWER' }), 'WLAN');
+  assert.equal(inferNetworkLinkType({ localPort: 'sfp1', signalDbm: -62 }), 'WLAN');
+  assert.equal(inferNetworkLinkType({ localPort: 'ether4', remotePort: 'uplink-1', fromDeviceType: 'ROUTER', toDeviceType: 'SWITCH' }), 'LAN');
+
+  // Verify backend auto-prune + manual link preservation + manual link routes
+  const monService = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/api/src/monitoring/monitoring.service.ts'),
+    'utf8',
+  );
+  assert.match(monService, /Pruned \$\{staleAssetIds\.length\} stale node/);
+  assert.match(monService, /isManual:\s*false/);
+  assert.match(monService, /async createManualLink\(/);
+  assert.match(monService, /async deleteLink\(/);
+  assert.match(monService, /async deleteAsset\(/);
+
+  // Verify frontend LAN/WLAN/MESH styles, client filter tabs & link manager modal
+  const mapClient = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/components/network-map/NetworkMapClient.tsx'),
+    'utf8',
+  );
+  assert.match(mapClient, /case 'MESH':\s*\n\s*return 'MS'/);
+  assert.match(mapClient, /#a855f7/);
+  assert.match(mapClient, /setClientTab/);
+
+  const monPage = readFileSync(
+    resolve(import.meta.dirname, '../../../apps/web/src/app/monitoring/page.tsx'),
+    'utf8',
+  );
+  assert.match(monPage, /\/monitoring\/links/);
+  assert.match(monPage, /Kelola Link Topologi/);
+
+  // Verify Local Site Collector Technical & Installation Guide exists in /docs
+  const collectorGuide = readFileSync(
+    resolve(import.meta.dirname, '../../../docs/LOCAL_SITE_COLLECTOR_TECHNICAL_GUIDE.md'),
+    'utf8',
+  );
+  assert.match(collectorGuide, /Outbound Push Only/);
+  assert.match(collectorGuide, /docker-compose\.librenms-full\.yml/);
+  assert.match(collectorGuide, /lnms device:add/);
 });

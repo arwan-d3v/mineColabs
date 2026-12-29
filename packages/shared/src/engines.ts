@@ -1539,3 +1539,48 @@ export function isCollectorHeartbeatStale(
   if (!Number.isFinite(ts)) return true;
   return nowMs - ts > thresholdSec * 1000;
 }
+
+export type NetworkLinkType = 'LAN' | 'WLAN' | 'MESH';
+
+/**
+ * Infers topology link medium (LAN / WLAN / MESH) from explicit hint, port labels,
+ * or connected device types so mining pit maps clearly distinguish Fiber/LAN, PtP WLAN, and Mesh hops.
+ */
+export function inferNetworkLinkType(input: {
+  linkType?: string | null;
+  localPort?: string | null;
+  remotePort?: string | null;
+  fromDeviceType?: string | null;
+  toDeviceType?: string | null;
+  signalDbm?: number | null;
+}): NetworkLinkType {
+  const explicit = String(input.linkType ?? '').toUpperCase();
+  if (explicit === 'LAN' || explicit === 'WLAN' || explicit === 'MESH') {
+    return explicit;
+  }
+
+  const ports = `${input.localPort ?? ''} ${input.remotePort ?? ''}`.toLowerCase();
+  const types = `${input.fromDeviceType ?? ''} ${input.toDeviceType ?? ''}`.toUpperCase();
+
+  if (/(mesh|wds|rajant|ring|backhaul)/.test(ports) || types.includes('MESH')) {
+    return 'MESH';
+  }
+  if (
+    input.signalDbm != null ||
+    /(wlan|wifi|ath\d|ra\d|ptp|airmax|radio|sta\d|wireless)/.test(ports) ||
+    types.includes('TOWER') ||
+    types.includes('REPEATER') ||
+    types.includes('AP')
+  ) {
+    // Only mark as LAN when explicitly wired SFP/Ether without wireless hints or signalDbm
+    if (
+      input.signalDbm == null &&
+      /(sfp|ether|eth\d|gi\d|fa\d|lan\d|uplink)/.test(ports) &&
+      !/(wlan|wifi|ptp|radio|sta\d|wireless)/.test(ports)
+    ) {
+      return 'LAN';
+    }
+    return 'WLAN';
+  }
+  return 'LAN';
+}

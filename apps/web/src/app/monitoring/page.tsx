@@ -6,18 +6,24 @@ import {
   AlertOctagon,
   AlertTriangle,
   CheckCircle2,
+  Link2,
   List,
   MapPin,
   Network,
+  Plus,
   Radio,
   RefreshCw,
   Terminal,
+  Trash2,
   Users,
   WifiOff,
   X,
 } from 'lucide-react';
 import {
   NetworkAssetDto,
+  NetworkDeviceType,
+  NetworkLinkDto,
+  NetworkLinkType,
   NetworkTopologyResponseDto,
   NetworkUpdateEventDto,
   PERMISSIONS,
@@ -29,8 +35,9 @@ import {
   NetworkMap,
   NetworkMapLayer,
 } from '@/components/network-map/NetworkMap';
-import { SelectInput } from '@/components/ui/FormControls';
-import { ClayCard, Panel } from '@/components/ui/Surface';
+import { Button } from '@/components/ui/Button';
+import { FieldLabel, SelectInput, TextInput } from '@/components/ui/FormControls';
+import { ClayCard, GlassModal, Panel } from '@/components/ui/Surface';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { triggerHaptic } from '@/lib/capacitor-bridge';
@@ -44,7 +51,7 @@ type StatusFilter = 'ALL' | 'DOWN' | 'WARNING' | 'UP';
 export default function MonitoringPage() {
   const { user, isLoading, hasPermission } = useAuth();
   const { isMobileLayout } = useDevice();
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const { t } = useI18n();
   const router = useRouter();
 
@@ -58,10 +65,25 @@ export default function MonitoringPage() {
   const [liveConnected, setLiveConnected] = useState(false);
 
   const [layer, setLayer] = useState<NetworkMapLayer>('topology');
+  const [visibleLinkTypes, setVisibleLinkTypes] = useState<Record<NetworkLinkType, boolean>>({
+    LAN: true,
+    WLAN: true,
+    MESH: true,
+  });
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [pinningAssetId, setPinningAssetId] = useState<string | null>(null);
   const [mobileListOpen, setMobileListOpen] = useState(false);
+
+  // Manual Link Manager Modal state
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkFromId, setLinkFromId] = useState('');
+  const [linkToId, setLinkToId] = useState('');
+  const [linkType, setLinkType] = useState<NetworkLinkType>('LAN');
+  const [linkLocalPort, setLinkLocalPort] = useState('');
+  const [linkRemotePort, setLinkRemotePort] = useState('');
+  const [linkSignalDbm, setLinkSignalDbm] = useState('');
+  const [savingLink, setSavingLink] = useState(false);
 
   useEffect(() => {
     if (!isLoading) {
@@ -210,6 +232,156 @@ export default function MonitoringPage() {
     },
     [toast, t],
   );
+
+  const handleUpdateAsset = useCallback(
+    async (
+      assetId: string,
+      patch: { displayName: string; deviceType: NetworkDeviceType; siteArea: string },
+    ) => {
+      try {
+        await apiFetch<NetworkAssetDto>(`/monitoring/assets/${assetId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        });
+        void triggerHaptic('success');
+        toast({
+          tone: 'success',
+          title: t('Perangkat Diperbarui', 'Device Updated'),
+          description: `${patch.displayName} (${patch.deviceType})`,
+        });
+        await loadTopology();
+      } catch (err) {
+        toast({
+          tone: 'danger',
+          title: t('Gagal Memperbarui Perangkat', 'Failed to Update Device'),
+          description: err instanceof Error ? err.message : 'Error',
+        });
+      }
+    },
+    [toast, t, loadTopology],
+  );
+
+  const handleDeleteAsset = useCallback(
+    async (assetId: string) => {
+      const target = topology?.nodes.find((n) => n.id === assetId);
+      const ok = await confirm({
+        title: t('Hapus Perangkat dari Peta?', 'Delete Node from Topology?'),
+        description: t(
+          `Perangkat "${target?.displayName ?? assetId}" beserta link terkait akan dihapus dari peta site.`,
+          `Node "${target?.displayName ?? assetId}" and its attached links will be removed from the topology.`,
+        ),
+        confirmLabel: t('Hapus Node', 'Delete Node'),
+        tone: 'danger',
+      });
+      if (!ok) return;
+
+      try {
+        await apiFetch<{ deleted: boolean }>(`/monitoring/assets/${assetId}`, {
+          method: 'DELETE',
+        });
+        setSelectedAssetId((prev) => (prev === assetId ? null : prev));
+        void triggerHaptic('success');
+        toast({
+          tone: 'success',
+          title: t('Perangkat Dihapus', 'Node Removed'),
+        });
+        await loadTopology();
+      } catch (err) {
+        toast({
+          tone: 'danger',
+          title: t('Gagal Menghapus Perangkat', 'Failed to Delete Node'),
+          description: err instanceof Error ? err.message : 'Error',
+        });
+      }
+    },
+    [topology?.nodes, confirm, toast, t, loadTopology],
+  );
+
+  const handleCreateManualLink = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!linkFromId || !linkToId || linkFromId === linkToId) {
+        toast({
+          tone: 'warning',
+          title: t('Pilih 2 Node Berbeda', 'Select Two Distinct Nodes'),
+        });
+        return;
+      }
+      setSavingLink(true);
+      try {
+        const parsedSignal =
+          linkSignalDbm.trim() !== '' && Number.isFinite(Number(linkSignalDbm))
+            ? Number(linkSignalDbm)
+            : undefined;
+        await apiFetch<NetworkLinkDto>('/monitoring/links', {
+          method: 'POST',
+          body: JSON.stringify({
+            fromAssetId: linkFromId,
+            toAssetId: linkToId,
+            linkType,
+            localPort: linkLocalPort.trim() || undefined,
+            remotePort: linkRemotePort.trim() || undefined,
+            ...(parsedSignal !== undefined ? { signalDbm: parsedSignal } : {}),
+          }),
+        });
+        setLinkLocalPort('');
+        setLinkRemotePort('');
+        setLinkSignalDbm('');
+        void triggerHaptic('success');
+        toast({
+          tone: 'success',
+          title: t(`Link ${linkType} Disimpan`, `${linkType} Link Saved`),
+        });
+        await loadTopology();
+      } catch (err) {
+        toast({
+          tone: 'danger',
+          title: t('Gagal Menyimpan Link', 'Failed to Save Link'),
+          description: err instanceof Error ? err.message : 'Error',
+        });
+      } finally {
+        setSavingLink(false);
+      }
+    },
+    [
+      linkFromId,
+      linkToId,
+      linkType,
+      linkLocalPort,
+      linkRemotePort,
+      linkSignalDbm,
+      toast,
+      t,
+      loadTopology,
+    ],
+  );
+
+  const handleDeleteLink = useCallback(
+    async (linkId: string) => {
+      try {
+        await apiFetch<{ deleted: boolean }>(`/monitoring/links/${linkId}`, {
+          method: 'DELETE',
+        });
+        void triggerHaptic('success');
+        toast({
+          tone: 'success',
+          title: t('Link Dihapus', 'Link Removed'),
+        });
+        await loadTopology();
+      } catch (err) {
+        toast({
+          tone: 'danger',
+          title: t('Gagal Menghapus Link', 'Failed to Delete Link'),
+          description: err instanceof Error ? err.message : 'Error',
+        });
+      }
+    },
+    [toast, t, loadTopology],
+  );
+
+  const handleToggleLinkType = useCallback((type: NetworkLinkType) => {
+    setVisibleLinkTypes((prev) => ({ ...prev, [type]: !prev[type] }));
+  }, []);
 
   const filteredNodes = useMemo(() => {
     const list = topology?.nodes ?? [];
@@ -369,6 +541,23 @@ export default function MonitoringPage() {
           hidden: !isMobileLayout,
           primaryMobile: true,
           onClick: () => setMobileListOpen(true),
+        },
+        {
+          id: 'net-manage-links',
+          label: t(
+            `Kelola Link (${topology?.links?.length ?? 0})`,
+            `Links (${topology?.links?.length ?? 0})`,
+          ),
+          shortLabel: 'Links',
+          icon: Link2,
+          variant: 'secondary',
+          hidden: !canManage || summary.totalNodes < 2,
+          onClick: () => {
+            const nodesList = topology?.nodes ?? [];
+            if (!linkFromId && nodesList[0]) setLinkFromId(nodesList[0].id);
+            if (!linkToId && nodesList[1]) setLinkToId(nodesList[1].id);
+            setLinkModalOpen(true);
+          },
         },
         {
           id: 'net-filter-down',
@@ -586,11 +775,15 @@ export default function MonitoringPage() {
               links={topology?.links ?? []}
               layer={layer}
               onLayerChange={setLayer}
+              visibleLinkTypes={visibleLinkTypes}
+              onToggleLinkType={handleToggleLinkType}
               selectedAssetId={selectedAssetId}
               onSelectAsset={setSelectedAssetId}
               pinningAssetId={pinningAssetId}
               onStartPinAsset={setPinningAssetId}
               onPinCoordinates={handlePinCoordinates}
+              onUpdateAsset={handleUpdateAsset}
+              onDeleteAsset={handleDeleteAsset}
               canManage={canManage}
               canCreateTicket={canCreateTicket}
               isMobileLayout={isMobileLayout}
@@ -606,6 +799,189 @@ export default function MonitoringPage() {
           )}
         </div>
       )}
+
+      {/* Manual Link Manager Modal (LAN / WLAN / MESH) */}
+      <GlassModal
+        open={linkModalOpen}
+        onClose={() => setLinkModalOpen(false)}
+        title={t('Kelola Link Topologi (LAN / WLAN / MESH)', 'Manage Topology Links (LAN / WLAN / MESH)')}
+        subtitle={t(
+          'Hubungkan perangkat yang tidak mendukung LLDP (misal router rumahan, Wi-Fi bridge, atau backhaul Mesh). Link manual dipertahankan saat full sync.',
+          'Connect devices without LLDP (home routers, Wi-Fi bridges, or Mesh backhauls). Manual links persist across collector full sync.',
+        )}
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleCreateManualLink} className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <FieldLabel htmlFor="link-from">
+                {t('Dari Node (Source)', 'From Node (Source)')}
+              </FieldLabel>
+              <SelectInput
+                id="link-from"
+                value={linkFromId}
+                onChange={(e) => setLinkFromId(e.target.value)}
+                required
+              >
+                <option value="">-- Pilih Node --</option>
+                {(topology?.nodes ?? []).map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.displayName} ({n.ipAddress})
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel htmlFor="link-to">
+                {t('Ke Node (Target)', 'To Node (Target)')}
+              </FieldLabel>
+              <SelectInput
+                id="link-to"
+                value={linkToId}
+                onChange={(e) => setLinkToId(e.target.value)}
+                required
+              >
+                <option value="">-- Pilih Node --</option>
+                {(topology?.nodes ?? []).map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.displayName} ({n.ipAddress})
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div>
+              <FieldLabel htmlFor="link-type">{t('Tipe Jalur', 'Link Type')}</FieldLabel>
+              <SelectInput
+                id="link-type"
+                value={linkType}
+                onChange={(e) => setLinkType(e.target.value as NetworkLinkType)}
+              >
+                <option value="LAN">LAN (Kabel / Fiber — Solid)</option>
+                <option value="WLAN">WLAN (Wi-Fi / PtP — Dashed)</option>
+                <option value="MESH">MESH (Backhaul — Dot-Dash)</option>
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel htmlFor="link-local-port">Port Lokal</FieldLabel>
+              <TextInput
+                id="link-local-port"
+                value={linkLocalPort}
+                onChange={(e) => setLinkLocalPort(e.target.value)}
+                placeholder="eth0 / wlan0"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="link-remote-port">Port Remote</FieldLabel>
+              <TextInput
+                id="link-remote-port"
+                value={linkRemotePort}
+                onChange={(e) => setLinkRemotePort(e.target.value)}
+                placeholder="lan1 / mesh0"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="link-signal">Signal (dBm)</FieldLabel>
+              <TextInput
+                id="link-signal"
+                type="number"
+                min={-120}
+                max={0}
+                value={linkSignalDbm}
+                onChange={(e) => setLinkSignalDbm(e.target.value)}
+                placeholder="-62"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" size="sm" disabled={savingLink}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {savingLink
+                  ? t('Menyimpan...', 'Saving...')
+                  : t('Simpan Link Topologi', 'Save Topology Link')}
+              </span>
+            </Button>
+          </div>
+        </form>
+
+        <div className="mt-5 border-t border-mc-border pt-4">
+          <div className="mb-2 text-xs font-bold text-mc-text">
+            {t(
+              `Daftar Link Aktif (${topology?.links?.length ?? 0})`,
+              `Active Links (${topology?.links?.length ?? 0})`,
+            )}
+          </div>
+          {(topology?.links?.length ?? 0) === 0 ? (
+            <div className="rounded-ctrl border border-mc-border bg-mc-secondary/40 p-4 text-center text-xs text-mc-text-secondary">
+              {t(
+                'Belum ada link topologi. Buat link manual di atas atau aktifkan SNMP LLDP di perangkat site.',
+                'No links yet. Add a manual link above or enable SNMP LLDP on site devices.',
+              )}
+            </div>
+          ) : (
+            <div className="max-h-60 divide-y divide-mc-border overflow-y-auto rounded-ctrl border border-mc-border">
+              {(topology?.links ?? []).map((l) => {
+                const from = topology?.nodes.find((n) => n.id === l.fromAssetId);
+                const to = topology?.nodes.find((n) => n.id === l.toAssetId);
+                const lt = String(l.linkType || 'LAN').toUpperCase();
+                const badgeCls =
+                  lt === 'MESH'
+                    ? 'border-purple-400/40 bg-purple-500/15 text-purple-400'
+                    : lt === 'WLAN'
+                      ? 'border-sky-400/40 bg-sky-500/15 text-sky-400'
+                      : 'border-cyan-400/40 bg-cyan-500/15 text-cyan-400';
+                return (
+                  <div
+                    key={l.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded border px-1.5 py-0.2 font-mono text-[10px] font-bold ${badgeCls}`}
+                        >
+                          {lt}
+                        </span>
+                        <span className="truncate font-semibold text-mc-text">
+                          {from?.displayName ?? l.fromAssetId} ↔ {to?.displayName ?? l.toAssetId}
+                        </span>
+                        {l.isManual && (
+                          <span className="rounded bg-mc-secondary px-1.5 py-0.2 font-mono text-[9.5px] text-mc-text-secondary">
+                            Manual
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[10.5px] text-mc-text-secondary">
+                        {[
+                          l.localPort || l.remotePort
+                            ? `${l.localPort ?? '?'} ↔ ${l.remotePort ?? '?'}`
+                            : null,
+                          l.signalDbm != null ? `${l.signalDbm} dBm` : null,
+                          `Status: ${l.status}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteLink(l.id)}
+                      className="tactile-btn-secondary inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ctrl text-status-critical hover:bg-status-critical-bg"
+                      title={t('Hapus link', 'Delete link')}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </GlassModal>
 
       {/* Mobile Slide-Up Node Directory Sheet */}
       {isMobileLayout && mobileListOpen && (
